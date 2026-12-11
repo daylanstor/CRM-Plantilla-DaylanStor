@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { listInbox } from "@/lib/conversations";
 import { getSession } from "@/lib/auth";
+import { aiConfigured } from "@/lib/ai-provider";
 
 export async function GET(request: NextRequest) {
   const user = await getSession(request);
@@ -9,7 +10,7 @@ export async function GET(request: NextRequest) {
   const conversations = live;
   return NextResponse.json({
     source: "live",
-    integrations: { ycloud: Boolean(process.env.YCLOUD_API_KEY && process.env.YCLOUD_WHATSAPP_NUMBER && process.env.YCLOUD_WEBHOOK_SECRET), ai: Boolean(process.env.GOOGLE_AI_API_KEY && process.env.GOOGLE_AI_MODEL) },
+    integrations: { ycloud: Boolean(process.env.YCLOUD_API_KEY && process.env.YCLOUD_WHATSAPP_NUMBER && process.env.YCLOUD_WEBHOOK_SECRET), ai: aiConfigured() },
     currentUser: { name: user.name, role: user.role },
     conversations,
     metrics: {

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { configured } from "@/lib/env";
+import { aiConfigured, aiProvider } from "@/lib/ai-provider";
 import { databaseHealth } from "@/lib/database";
 
 export async function GET() {
@@ -17,6 +18,7 @@ export async function GET() {
     status: healthy ? "ok" : "degraded",
     database,
     ycloud: configured("YCLOUD_API_KEY") && configured("YCLOUD_WEBHOOK_SECRET") ? "configured" : "not_configured",
-    ai: configured("GOOGLE_AI_API_KEY") && configured("GOOGLE_AI_MODEL") ? "configured" : "not_configured",
+    ai: aiConfigured() ? "configured" : "not_configured",
+    aiProvider: aiProvider() ?? "none",
   }, { status: healthy ? 200 : 503 });
 }

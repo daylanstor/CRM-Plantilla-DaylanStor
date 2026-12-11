@@ -1,4 +1,5 @@
 import { db } from "@/lib/database";
+import { aiProvider } from "@/lib/ai-provider";
 import { classifyReferral, entryExpiry } from "@/lib/whatsapp-pricing";
 
 type InboundMessage = { id: string; from: string; name?: string; text: string; contentType?: string; mediaUrl?: string | null; payload: unknown; referral?: { source_type?: unknown; source_id?: unknown; headline?: unknown } | null; sentAt?: string };
@@ -119,7 +120,7 @@ export async function persistAiUsage(input: { conversationId: string; model: str
   const inputRate = Number(process.env.GOOGLE_AI_INPUT_COST_PER_MILLION ?? 0);
   const outputRate = Number(process.env.GOOGLE_AI_OUTPUT_COST_PER_MILLION ?? 0);
   const cost = input.inputTokens * inputRate / 1_000_000 + input.outputTokens * outputRate / 1_000_000;
-  await db()`INSERT INTO ai_usage (conversation_id, provider, model, input_tokens, output_tokens, cost_usd) VALUES (${input.conversationId}, 'google', ${input.model}, ${input.inputTokens}, ${input.outputTokens}, ${cost})`;
+  await db()`INSERT INTO ai_usage (conversation_id, provider, model, input_tokens, output_tokens, cost_usd) VALUES (${input.conversationId}, ${aiProvider() ?? 'google'}, ${input.model}, ${input.inputTokens}, ${input.outputTokens}, ${cost})`;
 }
 
 export async function recordAgentMilestones(input: { conversationId: string; sourceMessageId: string; interestProduct?: string | null; purchaseIntent: boolean }) {
