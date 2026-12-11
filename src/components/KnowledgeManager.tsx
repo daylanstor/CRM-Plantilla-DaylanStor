@@ -32,6 +32,15 @@ export default function KnowledgeManager() {
       const data = await response.json();
       if (!Array.isArray(data.entries)) throw new Error("El servidor devolvió una respuesta inesperada.");
       setEntries(data.entries);
+      // Enlaces desde Productos: ?producto=<id> abre esa ficha, ?nuevo=producto abre una ficha nueva.
+      const params = new URLSearchParams(window.location.search);
+      const requested = params.get("producto");
+      if (requested || params.get("nuevo") === "producto") {
+        setView("PRODUCTO");
+        const found = requested ? (data.entries as Entry[]).find(item => item.id === requested) : undefined;
+        setEntry(current => current ?? (found ? { ...found } : requested ? null : newEntry("PRODUCTO")));
+        window.history.replaceState(null, "", window.location.pathname);
+      }
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : "No se pudo cargar la información.");
     } finally { setLoading(false); }

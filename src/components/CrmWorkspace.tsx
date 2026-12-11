@@ -7,18 +7,30 @@ import ContactPanel from "@/components/ContactPanel";
 import WindowChip from "@/components/WindowChip";
 import { BRAND } from "@/lib/brand";
 
-const filters: Array<{ id: "ALL" | InboxState; label: string; badge?: number }> = [
+type View = "ALL" | "SALES" | "ATTENTION";
+const views: Array<{ id: View; label: string }> = [
   { id: "ALL", label: "Todas" },
-  { id: "UNREAD", label: "Sin leer", badge: 3 },
-  { id: "PENDING_REPLY", label: "Por responder", badge: 1 },
-  { id: "IN_PROGRESS", label: "En gestión" },
-  { id: "RESPONDED", label: "Respondidas" },
+  { id: "SALES", label: "Ventas" },
+  { id: "ATTENTION", label: "Necesita atención" },
 ];
+const viewFromUrl = (value: string | null): View => value === "ventas" ? "SALES" : value === "atencion" ? "ATTENTION" : "ALL";
+const viewToUrl: Record<View, string> = { ALL: "", SALES: "ventas", ATTENTION: "atencion" };
+// Mismas reglas que /api/nav-counts (contadores del menú).
+const needsAttention = (item: { state: string; unread: number; automationMode?: string }) => item.state === "UNREAD" || item.state === "PENDING_REPLY" || item.unread > 0 || item.automationMode === "ESCALATED";
+const isSale = (item: { leadLevel?: string }) => ["HOT", "PAYMENT_PENDING", "WON"].includes(item.leadLevel || "");
+const stateOptions: Array<["ALL" | InboxState, string]> = [["ALL", "Todos los estados"], ["UNREAD", "Sin leer"], ["PENDING_REPLY", "Por responder"], ["IN_PROGRESS", "En gestión"], ["RESPONDED", "Respondidas"]];
 const leadLabels: Record<string, string> = { NEW: "Nuevo", INTERESTED: "Interesado", POTENTIAL: "Potencial", HOT: "Cliente listo", PAYMENT_PENDING: "Pago pendiente", WON: "Ganado", LOST: "Perdido" };
 
 export default function CrmWorkspace() {
   const [filter, setFilter] = useState<"ALL" | InboxState>("ALL");
-  const [searchOpen, setSearchOpen] = useState(false);
+  const [view, setViewState] = useState<View>("ALL");
+  useEffect(() => { setViewState(viewFromUrl(new URLSearchParams(window.location.search).get("vista"))); }, []);
+  const setView = (next: View) => {
+    setViewState(next);
+    const url = new URL(window.location.href);
+    if (viewToUrl[next]) url.searchParams.set("vista", viewToUrl[next]); else url.searchParams.delete("vista");
+    window.history.replaceState(null, "", url);
+  };
   const [searchTerm, setSearchTerm] = useState("");
   const [sourceFilter, setSourceFilter] = useState<"ALL" | "META_AD" | "META_POST" | "FREE_ENTRY">("ALL");
   const [allConversations, setAllConversations] = useState<typeof DEMO_CONVERSATIONS>([]);
@@ -122,15 +134,13 @@ export default function CrmWorkspace() {
   }, [liveMode, selectedId]);
 
   const conversations = useMemo(() => allConversations.filter((item) =>
+    (view === "ALL" || (view === "SALES" ? isSale(item) : needsAttention(item))) &&
     (filter === "ALL" || item.state === filter || (filter === "UNREAD" && item.unread > 0)) &&
     (sourceFilter === "ALL" || (sourceFilter === "FREE_ENTRY" ? Boolean(item.freeEntryExpiresAt && new Date(item.freeEntryExpiresAt).getTime() > Date.now()) : item.entrySource === sourceFilter)) &&
     `${item.contact} ${item.phone} ${item.lastMessage}`.toLocaleLowerCase().includes(searchTerm.toLocaleLowerCase())),
-  [filter, sourceFilter, allConversations, searchTerm]);
+  [view, filter, sourceFilter, allConversations, searchTerm]);
   const selected = allConversations.find((item) => item.id === selectedId) ?? allConversations[0];
-  const unreadCount = allConversations.filter((item) => item.unread > 0).length;
-  const pendingCount = allConversations.filter((item) => item.state === "PENDING_REPLY").length;
-  const inProgressCount = allConversations.filter((item) => item.state === "IN_PROGRESS").length;
-  const respondedCount = allConversations.filter((item) => item.state === "RESPONDED").length;
+  const viewCounts: Record<View, number> = { ALL: allConversations.length, SALES: allConversations.filter(isSale).length, ATTENTION: allConversations.filter(needsAttention).length };
 
   if (!selected) return <main className="workspace"><AppSidebar /><section className="empty-module"><h1>Sin conversaciones todavía</h1><span>La bandeja mostrará aquí los mensajes reales que lleguen por YCloud. No se muestran datos de demostración.</span></section></main>;
   const sendMessage = async (event: React.FormEvent) => {
@@ -162,22 +172,18 @@ export default function CrmWorkspace() {
         <div className="top-actions"><span className={`connection ${ycloudConnected ? "connected" : ""}`}><i />{ycloudConnected ? "YCloud configurado" : "YCloud sin configurar"}</span><a className="avatar" href="/settings" aria-label="Abrir configuración de perfil">{(currentUser?.name || "C").slice(0, 1).toUpperCase()}</a></div>
       </header>
 
-      <section className="metrics" aria-label="Resumen de conversaciones">
-        <button className="metric metric-attention" onClick={() => setFilter("UNREAD")}><span>Sin leer</span><strong>{unreadCount}</strong><small>requieren revisión</small></button>
-        <button className="metric" onClick={() => setFilter("PENDING_REPLY")}><span>Por responder</span><strong>{pendingCount}</strong><small>último mensaje del cliente</small></button>
-        <button className="metric" onClick={() => setFilter("IN_PROGRESS")}><span>En gestión</span><strong>{inProgressCount}</strong><small>IA o asesor trabajando</small></button>
-        <button className="metric" onClick={() => setFilter("RESPONDED")}><span>Respondidas</span><strong>{respondedCount}</strong><small>esperando al cliente</small></button>
-      </section>
-
       <section className="crm-grid">
         <aside className="inbox">
-          <div className="section-title"><div><p>INBOX</p><h1>Conversaciones</h1></div><button className="icon-button" aria-label="Buscar conversaciones" aria-expanded={searchOpen} onClick={() => { setSearchOpen(value => !value); setSearchTerm(""); }}>⌕</button></div>
-          {searchOpen && <input className="inbox-search" autoFocus aria-label="Buscar conversaciones" placeholder="Nombre, número o mensaje…" value={searchTerm} onChange={event => setSearchTerm(event.target.value)}/>}
-          <nav className="filters" aria-label="Filtros de bandeja">
-            {filters.map((item) => <button key={item.id} onClick={() => setFilter(item.id)} className={filter === item.id ? "active" : ""}>{item.label}{item.id === "UNREAD" && unreadCount ? <b>{unreadCount}</b> : item.id === "PENDING_REPLY" && pendingCount ? <b>{pendingCount}</b> : null}</button>)}
+          <div className="section-title ys-inbox-title"><h1>Conversaciones</h1><b className="ys-count">{allConversations.length}</b></div>
+          <input className="inbox-search ys-search" aria-label="Buscar conversaciones" placeholder="⌕  Buscar conversaciones…" value={searchTerm} onChange={event => setSearchTerm(event.target.value)}/>
+          <nav className="ys-chips" aria-label="Vistas de la bandeja">
+            {views.map((item) => <button key={item.id} onClick={() => setView(item.id)} className={view === item.id ? "active" : ""}>{item.label}{item.id !== "ALL" && viewCounts[item.id] ? <b className={item.id === "ATTENTION" ? "alert" : ""}>{viewCounts[item.id]}</b> : null}</button>)}
           </nav>
-          <div className="origin-filters" aria-label="Origen del lead">{[["ALL","Todos los orígenes"],["META_AD","Anuncios"],["META_POST","Publicaciones"],["FREE_ENTRY","Ventana activa"]].map(([value,label]) => <button key={value} className={sourceFilter === value ? "active" : ""} onClick={() => setSourceFilter(value as typeof sourceFilter)}>{label}</button>)}</div>
-          <div className="list-label">{filter === "ALL" ? "Todas las conversaciones" : inboxLabels[filter]}</div>
+          <div className="ys-selects">
+            <select aria-label="Estado de la conversación" value={filter} onChange={event => setFilter(event.target.value as typeof filter)}>{stateOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
+            <select aria-label="Origen del lead" value={sourceFilter} onChange={event => setSourceFilter(event.target.value as typeof sourceFilter)}>{[["ALL","Todos los orígenes"],["META_AD","Anuncios"],["META_POST","Publicaciones"],["FREE_ENTRY","Ventana activa"]].map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select>
+          </div>
+          <div className="list-label">{conversations.length} {conversations.length === 1 ? "conversación" : "conversaciones"}{filter !== "ALL" ? ` · ${inboxLabels[filter]}` : ""}</div>
           <div className="conversation-list">
             {conversations.map((conversation) => <button key={conversation.id} onClick={() => { setSelectedId(conversation.id); setMobileChatOpen(true); setContactOpen(false); }} className={`conversation ${selected.id === conversation.id ? "selected" : ""}`}>
               <span className="contact-avatar">{conversation.contact.slice(0, 1)}</span>

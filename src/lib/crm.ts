@@ -14,6 +14,7 @@ export interface ConversationPreview {
   referralHeadline?: string | null;
   freeEntryExpiresAt?: string | null;
   freeEntryConfirmedAt?: string | null;
+  automationMode?: string;
   state: InboxState;
   owner: string | null;
   tags: string[];

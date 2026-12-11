@@ -1,0 +1,32 @@
+/* Menú lateral agrupado (Inicio, Conversaciones, Pedidos, Productos… · Mi equipo · Mi negocio).
+   Solo presentación. Los colores salen de las variables de brand.css. */
+.global-sidebar.ys-sidebar{position:fixed;inset:0 auto 0 0;width:250px;display:flex;flex-direction:column;gap:0;padding:18px 12px 12px;overflow:hidden}
+.global-sidebar.ys-sidebar div{margin:0;border:0;padding:0;font-size:inherit;display:block}
+.ys-sidebar .ys-top{display:flex !important;align-items:center;justify-content:center}
+.ys-sidebar .sidebar-brand{margin:0}
+.ys-sidebar .sidebar-brand strong{font-size:22px;margin:0}
+.ys-sidebar .sidebar-tagline{margin:2px 0 14px}
+.ys-sidebar .ys-menu-toggle{display:none;border:1px solid var(--line);background:#fff;border-radius:8px;width:34px;height:34px;font-size:16px;cursor:pointer;color:var(--sage-dark)}
+.ys-sidebar .ys-links{flex:1;overflow-y:auto;display:flex !important;flex-direction:column;gap:2px;padding-right:2px}
+.global-sidebar.ys-sidebar a{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:9px;font-size:14px;text-decoration:none}
+.ys-sidebar a>span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ys-sidebar .nav-icon{width:18px;text-align:center;flex:none}
+.ys-sidebar .ys-sub{display:flex !important;flex-direction:column;gap:1px;margin:1px 0 4px 26px;padding-left:8px !important;border-left:1px solid var(--line) !important}
+.global-sidebar.ys-sidebar .ys-sub a{padding:6px 9px;font-size:13px;font-weight:500}
+.global-sidebar.ys-sidebar .ys-sub a.active{background:var(--coral-soft);color:var(--coral-deep);font-weight:700}
+.ys-sidebar .ys-group{margin:14px 10px 4px;font-size:10px;font-weight:700;letter-spacing:.12em;color:var(--muted)}
+.ys-sidebar .nav-badge{flex:none;min-width:20px;padding:1px 7px;border-radius:20px;background:var(--coral-soft);color:var(--coral-deep);font-size:11px;font-weight:700;text-align:center;line-height:17px}
+.ys-sidebar .nav-badge.alert{background:var(--coral-deep);color:#fff}
+.global-sidebar.ys-sidebar a.active .nav-badge{background:#fff;color:var(--coral-deep)}
+.ys-sidebar .ys-store{display:flex !important;align-items:center;gap:10px;margin-top:10px;padding:10px 6px 2px !important;border-top:1px solid var(--line) !important}
+.ys-sidebar .ys-store-avatar{flex:none;display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:var(--coral);color:var(--sage-dark);font-weight:800}
+.ys-sidebar .ys-store strong{display:block;font-size:13px;color:var(--sage-dark);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:160px}
+.ys-sidebar .ys-store small{display:flex;align-items:center;gap:6px;margin:0;font-size:11px;letter-spacing:0;color:var(--muted)}
+.ys-sidebar .ys-store i.online{display:inline-block;width:7px;height:7px;border-radius:50%;margin:0}
+@media(max-width:800px){
+  .global-sidebar.ys-sidebar{position:sticky;top:0;width:auto;height:auto;max-height:100vh;padding:10px 14px;z-index:20;flex-direction:column;align-items:stretch}
+  .ys-sidebar .ys-top{justify-content:space-between}
+  .ys-sidebar .ys-menu-toggle{display:block}
+  .ys-sidebar .sidebar-tagline,.ys-sidebar .ys-links,.ys-sidebar .ys-store{display:none !important}
+  .ys-sidebar.open .ys-links{display:flex !important;max-height:calc(100vh - 70px);margin-top:10px}
+}
