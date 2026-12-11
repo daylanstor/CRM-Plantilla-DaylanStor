@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 import { BRAND } from "@/lib/brand";
 
 // Menú lateral agrupado: operación diaria arriba, equipo y negocio abajo.
-type Counts = { conversations: number; attention: number; sales: number; pendingOrders: number; overdueTasks: number; whatsappHandoff: number };
+type Counts = { conversations: number; attention: number; sales: number; metaAds: number; pendingOrders: number; overdueTasks: number; whatsappHandoff: number };
 type Item = { href: string; icon: string; label: string; badge?: keyof Counts; alert?: boolean };
 
 const main: Item[] = [
@@ -29,6 +29,7 @@ const chatViews = [
   { view: "", label: "Todas", badge: "conversations" as const },
   { view: "atencion", label: "Necesita atención", badge: "attention" as const, alert: true },
   { view: "ventas", label: "Ventas", badge: "sales" as const },
+  { view: "meta", label: "Anuncios Meta", badge: "metaAds" as const },
 ];
 
 export default function AppSidebar() {

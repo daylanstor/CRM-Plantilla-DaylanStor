@@ -7,16 +7,19 @@ import ContactPanel from "@/components/ContactPanel";
 import WindowChip from "@/components/WindowChip";
 import { BRAND } from "@/lib/brand";
 
-type View = "ALL" | "SALES" | "ATTENTION";
+type View = "ALL" | "SALES" | "ATTENTION" | "META_ADS";
 const views: Array<{ id: View; label: string }> = [
   { id: "ALL", label: "Todas" },
   { id: "SALES", label: "Ventas" },
   { id: "ATTENTION", label: "Necesita atención" },
+  { id: "META_ADS", label: "Anuncios Meta" },
 ];
-const viewFromUrl = (value: string | null): View => value === "ventas" ? "SALES" : value === "atencion" ? "ATTENTION" : "ALL";
-const viewToUrl: Record<View, string> = { ALL: "", SALES: "ventas", ATTENTION: "atencion" };
+const viewFromUrl = (value: string | null): View => value === "ventas" ? "SALES" : value === "atencion" ? "ATTENTION" : value === "meta" ? "META_ADS" : "ALL";
+const viewToUrl: Record<View, string> = { ALL: "", SALES: "ventas", ATTENTION: "atencion", META_ADS: "meta" };
 // Mismas reglas que /api/nav-counts (contadores del menú).
 const needsAttention = (item: { state: string; unread: number; automationMode?: string }) => item.state === "UNREAD" || item.state === "PENDING_REPLY" || item.unread > 0 || item.automationMode === "ESCALATED";
+// "Anuncios Meta": solo chats que llegaron por un anuncio Click-to-WhatsApp de Meta.
+const isMetaAd = (item: { entrySource?: string | null }) => item.entrySource === "META_AD";
 const isSale = (item: { leadLevel?: string }) => ["HOT", "PAYMENT_PENDING", "WON"].includes(item.leadLevel || "");
 const stateOptions: Array<["ALL" | InboxState, string]> = [["ALL", "Todos los estados"], ["UNREAD", "Sin leer"], ["PENDING_REPLY", "Por responder"], ["IN_PROGRESS", "En gestión"], ["RESPONDED", "Respondidas"]];
 const leadLabels: Record<string, string> = { NEW: "Nuevo", INTERESTED: "Interesado", POTENTIAL: "Potencial", HOT: "Cliente listo", PAYMENT_PENDING: "Pago pendiente", WON: "Ganado", LOST: "Perdido" };
@@ -134,13 +137,13 @@ export default function CrmWorkspace() {
   }, [liveMode, selectedId]);
 
   const conversations = useMemo(() => allConversations.filter((item) =>
-    (view === "ALL" || (view === "SALES" ? isSale(item) : needsAttention(item))) &&
+    (view === "ALL" || (view === "SALES" ? isSale(item) : view === "META_ADS" ? isMetaAd(item) : needsAttention(item))) &&
     (filter === "ALL" || item.state === filter || (filter === "UNREAD" && item.unread > 0)) &&
     (sourceFilter === "ALL" || (sourceFilter === "FREE_ENTRY" ? Boolean(item.freeEntryExpiresAt && new Date(item.freeEntryExpiresAt).getTime() > Date.now()) : item.entrySource === sourceFilter)) &&
     `${item.contact} ${item.phone} ${item.lastMessage}`.toLocaleLowerCase().includes(searchTerm.toLocaleLowerCase())),
   [view, filter, sourceFilter, allConversations, searchTerm]);
   const selected = allConversations.find((item) => item.id === selectedId) ?? allConversations[0];
-  const viewCounts: Record<View, number> = { ALL: allConversations.length, SALES: allConversations.filter(isSale).length, ATTENTION: allConversations.filter(needsAttention).length };
+  const viewCounts: Record<View, number> = { ALL: allConversations.length, SALES: allConversations.filter(isSale).length, ATTENTION: allConversations.filter(needsAttention).length, META_ADS: allConversations.filter(isMetaAd).length };
 
   if (!selected) return <main className="workspace"><AppSidebar /><section className="empty-module"><h1>Sin conversaciones todavía</h1><span>La bandeja mostrará aquí los mensajes reales que lleguen por YCloud. No se muestran datos de demostración.</span></section></main>;
   const sendMessage = async (event: React.FormEvent) => {
@@ -197,7 +200,7 @@ ${data.costWarning}
           <div className="conversation-list">
             {conversations.map((conversation) => <button key={conversation.id} onClick={() => { setSelectedId(conversation.id); setMobileChatOpen(true); setContactOpen(false); }} className={`conversation ${selected.id === conversation.id ? "selected" : ""}`}>
               <span className="contact-avatar">{conversation.contact.slice(0, 1)}</span>
-              <span className="conversation-copy"><span><strong>{conversation.contact}</strong><time>{conversation.lastAt}</time></span><em>{conversation.lastMessage}</em><small>{leadLabels[conversation.leadLevel || ""] || conversation.stage}{conversation.entrySource === "META_AD" ? " · Anuncio" : conversation.entrySource === "META_POST" ? " · Publicación" : conversation.entrySource === "META_ENTRY_UNSPECIFIED" ? " · Entrada Meta" : ""}{conversation.freeEntryExpiresAt && new Date(conversation.freeEntryExpiresAt).getTime() > Date.now() ? " · Ventana gratis" : ""}</small><WindowChip lastInboundAt={conversation.lastInboundAt} freeEntryExpiresAt={conversation.freeEntryExpiresAt} freeEntryConfirmedAt={conversation.freeEntryConfirmedAt} /></span>
+              <span className="conversation-copy"><span><strong>{conversation.contact}</strong><time>{conversation.lastAt}</time></span><em>{conversation.lastMessage}</em><small>{leadLabels[conversation.leadLevel || ""] || conversation.stage}{conversation.entrySource === "META_AD" ? (view === "META_ADS" && conversation.referralHeadline ? ` · Anuncio: ${conversation.referralHeadline.slice(0, 40)}` : " · Anuncio") : conversation.entrySource === "META_POST" ? " · Publicación" : conversation.entrySource === "META_ENTRY_UNSPECIFIED" ? " · Entrada Meta" : ""}{conversation.freeEntryExpiresAt && new Date(conversation.freeEntryExpiresAt).getTime() > Date.now() ? " · Ventana gratis" : ""}</small><WindowChip lastInboundAt={conversation.lastInboundAt} freeEntryExpiresAt={conversation.freeEntryExpiresAt} freeEntryConfirmedAt={conversation.freeEntryConfirmedAt} /></span>
               {conversation.unread > 0 ? <b className="unread-count">{conversation.unread}</b> : null}
             </button>)}
             {!conversations.length && <p className="inbox-empty">No hay conversaciones para este filtro.</p>}
