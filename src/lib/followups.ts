@@ -1,5 +1,6 @@
 import { db } from "@/lib/database";
-import { isAiTestPhone } from "@/lib/ai";
+import { isAiTestPhone, isExplicitTestPhone } from "@/lib/ai";
+import { FREE_ENTRY_DAYS } from "@/lib/whatsapp-pricing";
 import { persistOutboundMessage } from "@/lib/conversations";
 import { sendYcloudImage, sendYcloudTemplate, sendYcloudText } from "@/lib/ycloud";
 import { dueFollowupStep, isQuietHourLima, promoText, shortProductName } from "@/lib/followup-steps";
@@ -31,6 +32,7 @@ export async function processFollowups() {
   const candidates = await db()`SELECT conversation.id::text AS id, contact.whatsapp_phone AS phone,
       conversation.last_inbound_at AS "lastInbound", conversation.interest_product AS product,
       (SELECT followup_images FROM knowledge_entries WHERE status='APPROVED' AND title=conversation.interest_product LIMIT 1) AS images,
+      conversation.entry_source AS source, conversation.referral_at AS "referralAt",
       CASE WHEN conversation.followup_anchor = conversation.last_inbound_at THEN conversation.followup_step ELSE 0 END AS step
     FROM conversations conversation JOIN contacts contact ON contact.id=conversation.contact_id
     WHERE conversation.automation_mode='AI' AND conversation.lead_level NOT IN ('WON','LOST')
@@ -41,6 +43,11 @@ export async function processFollowups() {
   let sent = 0;
   for (const row of candidates) {
     if (!isAiTestPhone(String(row.phone))) continue;
+    // Público: solo clientes que llegaron por un anuncio de Meta y siguen dentro de su ventana de 7 días
+    // (ahí las plantillas son gratis). El número de prueba explícito se incluye para poder probar.
+    const referralAt = row.referralAt ? new Date(row.referralAt).getTime() : 0;
+    const fromAd = String(row.source) === "META_AD" && Date.now() - referralAt < FREE_ENTRY_DAYS * 86_400_000;
+    if (!fromAd && !isExplicitTestPhone(String(row.phone))) continue;
     const lastInbound = new Date(row.lastInbound);
     const minutes = (Date.now() - lastInbound.getTime()) / 60_000;
     const next = dueFollowupStep(minutes, Number(row.step));

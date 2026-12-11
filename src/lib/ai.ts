@@ -7,9 +7,18 @@ import { isComplaint, needsHumanForUnknown, parseAudioTranscript } from "@/lib/a
 import { isClosingMessage } from "@/lib/escalation-followup";
 
 export function isAiTestPhone(phone: string) {
-  // Sin un número explícito no hay respuestas automáticas: evita habilitarlas por accidente.
-  const allowed = (process.env.AI_TEST_PHONE ?? "").replace(/\D/g, "");
-  return Boolean(allowed) && phone.replace(/\D/g, "") === allowed;
+  // Sin valor no hay respuestas automáticas (evita habilitarlas por accidente).
+  // "*" = la IA atiende a todos; también acepta varios números separados por comas.
+  const setting = (process.env.AI_TEST_PHONE ?? "").trim();
+  if (setting === "*") return true;
+  const digits = phone.replace(/\D/g, "");
+  return setting.split(",").map((item) => item.replace(/\D/g, "")).some((allowed) => Boolean(allowed) && allowed === digits);
+}
+
+// true solo si el número está escrito explícitamente en AI_TEST_PHONE (modo de prueba), no con "*".
+export function isExplicitTestPhone(phone: string) {
+  const setting = (process.env.AI_TEST_PHONE ?? "").trim();
+  return setting !== "*" && isAiTestPhone(phone);
 }
 
 type MediaInput = { id?: string; url: string; mimeType?: string; type: string };

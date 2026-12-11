@@ -6,7 +6,7 @@ CRM comercial para WhatsApp con agente de IA. Next.js 15, PostgreSQL, YCloud (Wh
 - **El CRM funciona: no alterar la lógica interna sin necesidad.** Cada cambio va en una rama aparte, con `npm test` y `npm run build` antes de subirlo, y se anota aquí.
 - Nunca guardar claves en Git. Los valores reales viven en las variables de entorno (`.env.example` lista los nombres).
 - Las migraciones (`db/migrations`) son aditivas e idempotentes: no borran datos. Un cambio de esquema = una migración nueva.
-- La IA solo usa fichas **publicadas** (`APPROVED`) de la base de conocimiento y solo responde a `AI_TEST_PHONE` mientras esa variable exista.
+- La IA solo usa fichas **publicadas** (`APPROVED`) de la base de conocimiento y solo responde a los números de `AI_TEST_PHONE` (separados por comas); con `*` atiende a todos y vacía no responde a nadie.
 - No inventar precios, stock, pagos, tiempos ni cobertura: si falta el dato, se deriva al asesor.
 
 ## Cómo funciona (resumen)
@@ -50,3 +50,4 @@ CRM comercial para WhatsApp con agente de IA. Next.js 15, PostgreSQL, YCloud (Wh
 ## Imagen de colores por producto
 - `knowledge_entries.colors_url` (migración 022). Campo "Imagen de colores" en Vendedor IA.
 - Cuando el cliente dice que lo quiere (`wantsToBuy`: "sí quiero", "lo quiero", "quiero uno", "me lo llevo"…), la IA envía la imagen de colores y pregunta color y distrito. No la reenvía si ya se mandó en los últimos 30 min.
+- **Seguimiento automático** (`src/lib/followup-steps.ts`, `src/lib/followups.ts`, revisado por el worker cada minuto): solo para chats con IA activa que llegaron por anuncio de Meta (`entry_source='META_AD'`, dentro de los 7 días de ventana gratis) y para el número de prueba explícito. Tipo 1: texto a los 10 min y 1 h; foto + texto a las 3, 6 y 10 h (imágenes de seguimiento del producto, cada una una sola vez por chat). Tipo 2: plantillas de Meta `seguimiento_promo_24h/36h/48h` (5 %, delivery gratis Lima/pilas provincia, 10 %), activas solo con `FOLLOWUP_PROMOS_ENABLED=true`; su texto en `PROMO_TEMPLATES` debe coincidir con el aprobado. Sin envíos de 9 p. m. a 8 a. m. (Lima). Si el cliente responde, la secuencia reinicia (`followup_anchor`/`followup_step`). `AUTO_FOLLOWUP_ENABLED=false` lo apaga.

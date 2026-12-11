@@ -30,7 +30,7 @@ Cuenta de GitHub, un VPS (Hostinger u otro) con **EasyPanel**, una cuenta de **Y
 | `YCLOUD_API_KEY`, `YCLOUD_WHATSAPP_NUMBER`, `YCLOUD_WEBHOOK_SECRET` | de tu cuenta YCloud (paso 7) |
 | `GOOGLE_AI_API_KEY`, `GOOGLE_AI_MODEL` | clave y modelo (p. ej. `gemini-3.5-flash-lite`) |
 | `GOOGLE_AI_INPUT_COST_PER_MILLION`, `GOOGLE_AI_OUTPUT_COST_PER_MILLION`, `USD_TO_PEN_EXCHANGE_RATE` | tarifas de Google y tipo de cambio, para el costo del panel |
-| `AI_TEST_PHONE` | tu número de prueba: **la IA solo responde a este número** hasta que lo retires |
+| `AI_TEST_PHONE` | tu número de prueba: **la IA solo responde a este número** (o varios separados por comas). Escribe `*` para que atienda a todos; vacío = no responde a nadie |
 | `MEDIA_S3_*`, `MEDIA_PUBLIC_BASE_URL` | opcional: subir fotos desde el CRM a un bucket (R2/S3) |
 
 6. **Implementar**. En los registros verás `Migración aplicada: 001…018`. Abre `https://tu-dominio/api/health`: base `ok`, YCloud y IA `configured`.
@@ -54,7 +54,7 @@ Cuenta de GitHub, un VPS (Hostinger u otro) con **EasyPanel**, una cuenta de **Y
 - Revisa estados `SENT/DELIVERED/READ/FAILED` en el chat y, si algo falla, `/api/diagnostics/delivery` (administradores).
 
 ## Salir a producción
-Cuando todo funcione, quita o cambia `AI_TEST_PHONE` para que la IA atienda a todos. La respuesta `ACCEPTED` de YCloud no garantiza la entrega: confirma con los estados.
+Cuando todo funcione, cambia `AI_TEST_PHONE` a `*` para que la IA atienda a todos (si la borras, la IA no responde a nadie). La respuesta `ACCEPTED` de YCloud no garantiza la entrega: confirma con los estados.
 
 ## Reglas para mejorar la plantilla
 Lee `AGENTS.md`: el CRM funciona, así que los cambios deben ser pequeños, probados (`npm test` + `npm run build`) y en una rama aparte.
