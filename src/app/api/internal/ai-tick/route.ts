@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { processNextAiJob } from "@/lib/ai-queue";
+import { processFollowups } from "@/lib/followups";
 
 export async function POST(request: Request) {
   const secret = process.env.AUTH_SECRET;
@@ -11,5 +12,11 @@ export async function POST(request: Request) {
   const expected = crypto.createHmac("sha256", secret).update(stamp).digest("hex");
   if (!crypto.timingSafeEqual(Buffer.from(expected, "hex"), Buffer.from(signature, "hex")))
     return NextResponse.json({ error: "No autorizado" }, { status: 401 });
-  return NextResponse.json({ processed: await processNextAiJob() });
+  const processed = await processNextAiJob();
+  // Seguimientos automáticos (se revisan como máximo una vez por minuto); un fallo aquí no frena las respuestas.
+  const followups = await processFollowups().catch((error) => {
+    console.error("[followup] Revisión fallida:", error instanceof Error ? error.message.slice(0, 200) : "error desconocido");
+    return 0;
+  });
+  return NextResponse.json({ processed, followups });
 }

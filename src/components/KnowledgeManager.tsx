@@ -4,11 +4,11 @@ import { useEffect, useMemo, useState } from "react";
 import AppSidebar from "@/components/AppSidebar";
 
 type Status = "DRAFT" | "APPROVED" | "ARCHIVED";
-type Entry = { id: string; title: string; category: string; content: string; status: Status; version: number; mediaUrl: string | null; videoUrl?: string | null; colorsUrl?: string | null };
+type Entry = { id: string; title: string; category: string; content: string; status: Status; version: number; mediaUrl: string | null; videoUrl?: string | null; colorsUrl?: string | null; followupImages?: string[] };
 type View = "ALL" | "PRODUCTO" | "GUIDE";
 const categories = ["FORMA_DE_HABLAR", "PRODUCTO", "REGLAS", "RESTRICCIONES", "PAGOS", "ENTREGAS", "STOCK", "GENERAL"];
 const guideCategories = new Set(["FORMA_DE_HABLAR", "REGLAS", "RESTRICCIONES"]);
-const newEntry = (category: string): Entry => ({ id: `new-${Date.now()}`, title: "", category, content: "", status: "DRAFT", version: 0, mediaUrl: null, videoUrl: null, colorsUrl: null });
+const newEntry = (category: string): Entry => ({ id: `new-${Date.now()}`, title: "", category, content: "", status: "DRAFT", version: 0, mediaUrl: null, videoUrl: null, colorsUrl: null, followupImages: [] });
 const statusLabel: Record<Status, string> = { DRAFT: "Borrador", APPROVED: "Publicada", ARCHIVED: "Archivada" };
 
 export default function KnowledgeManager() {
@@ -139,13 +139,17 @@ export default function KnowledgeManager() {
         {mediaConfigured ? <label className="knowledge-upload">{uploading ? "Subiendo…" : "Subir nueva imagen JPEG o PNG (máx. 5 MB)"}<input type="file" accept="image/jpeg,image/png" disabled={uploading} onChange={event => { const file = event.target.files?.[0]; if (file) void upload(file); event.target.value = ""; }}/></label> : <p className="knowledge-media-warning">La carga directa requiere configurar un almacenamiento S3/R2 en EasyPanel. Puedes usar una URL pública mientras tanto.</p>}
         <label>URL pública HTTPS de la imagen<input value={entry.mediaUrl || ""} onChange={event => change("mediaUrl", event.target.value)} placeholder="https://… o /products/imagen.png"/></label>
         <h3>Imagen de colores (opcional)</h3>
-        <p>Se envía solo cuando el cliente dice que lo quiere, para que elija su color.</p>
+        <p>Se envía cuando el cliente pregunta por los colores o dice que lo quiere, para que elija su color.</p>
         {entry.colorsUrl && <div className="knowledge-image-preview"><img key={entry.colorsUrl} src={entry.colorsUrl} alt="Colores disponibles" onError={event => { event.currentTarget.style.display = "none"; }}/></div>}
         <label>URL pública HTTPS de la imagen de colores<input value={entry.colorsUrl || ""} onChange={event => change("colorsUrl", event.target.value)} placeholder="https://… o /products/colores.jpg"/></label>
         <h3>Video del producto (opcional)</h3>
         <p>Si el cliente pide un video o ver cómo funciona, el agente lo envía por WhatsApp. Formato MP4 de hasta 16 MB.</p>
         {entry.videoUrl && <video key={entry.videoUrl} className="knowledge-video-preview" src={entry.videoUrl} controls muted playsInline preload="metadata"/>}
         <label>URL pública HTTPS del video<input value={entry.videoUrl || ""} onChange={event => change("videoUrl", event.target.value)} placeholder="https://… o /products/video.mp4"/></label>
+        <h3>Imágenes de seguimiento (opcional)</h3>
+        <p>Acompañan los mensajes automáticos al cliente que deja de responder (a las 3 h, 6 h y 10 h, y las promociones de 24 a 48 h). Una URL por línea; cada imagen se envía una sola vez por chat.</p>
+        {(entry.followupImages ?? []).some(Boolean) && <div className="knowledge-followup-previews">{(entry.followupImages ?? []).filter(Boolean).map(url => <img key={url} src={url} alt="Imagen de seguimiento" onError={event => { event.currentTarget.style.display = "none"; }}/>)}</div>}
+        <label>URLs de las imágenes de seguimiento<textarea rows={4} value={(entry.followupImages ?? []).join("\n")} onChange={event => change("followupImages", event.target.value.split("\n"))} placeholder={"/products/foto-1.jpg\n/products/foto-2.jpg"}/></label>
       </div>}
       <div className="editor-note">Revisa precios, stock, condiciones y afirmaciones antes de publicar. Un borrador o una entrada archivada no alimentan al agente.</div>
       <footer><button type="button" onClick={() => setEntry(null)}>Cerrar</button><button type="button" className="save" disabled={saving || uploading} onClick={() => void save()}>{saving ? "Guardando…" : entry.status === "APPROVED" ? "Guardar y publicar" : "Guardar"}</button></footer>

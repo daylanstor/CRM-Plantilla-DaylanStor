@@ -6,16 +6,16 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ en
   const { entryId } = await params;
   const body = await request.json().catch(() => null);
   const input = parseKnowledgeInput(body);
-  if (!input) return NextResponse.json({ error: "Revisa título, contenido, estado y las URL de imagen y video (MP4)." }, { status: 400 });
+  if (!input) return NextResponse.json({ error: "Revisa título, contenido, estado y las URL de imagen, video (MP4) e imágenes de seguimiento." }, { status: 400 });
 
   // Los clientes antiguos sin versión mantienen el comportamiento anterior.
   const expectedVersion = typeof body?.version === "number" && Number.isSafeInteger(body.version) ? body.version : null;
   const rows = await db()`UPDATE knowledge_entries
     SET title=${input.title}, category=${input.category}, content=${input.content}, status=${input.status},
-        media_url=${input.mediaUrl}, video_url=${input.videoUrl}, colors_url=${input.colorsUrl}, version=version+1, updated_at=now()
+        media_url=${input.mediaUrl}, video_url=${input.videoUrl}, colors_url=${input.colorsUrl}, followup_images=${input.followupImages}, version=version+1, updated_at=now()
     WHERE id=${entryId} AND (${expectedVersion}::integer IS NULL OR version=${expectedVersion})
     RETURNING id::text AS id, title, category, content, status, version,
-              media_url AS "mediaUrl", video_url AS "videoUrl", colors_url AS "colorsUrl", updated_at AS "updatedAt"`;
+              media_url AS "mediaUrl", video_url AS "videoUrl", colors_url AS "colorsUrl", followup_images AS "followupImages", updated_at AS "updatedAt"`;
   if (rows[0]) return NextResponse.json(rows[0]);
 
   const exists = await db()`SELECT 1 FROM knowledge_entries WHERE id=${entryId}`;

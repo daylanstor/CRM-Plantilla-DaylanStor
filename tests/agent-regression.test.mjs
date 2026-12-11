@@ -164,3 +164,32 @@ test("reconoce cuando el cliente dice que lo quiere", () => {
   assert.equal(wantsToBuy("quiero saber el precio"), false);
   assert.equal(requestedProductAsset("sí quiero verla", "¿Te gustaría verla?"), true);
 });
+
+test("seguimiento automático: pasos, ventana de 24 h, nombre corto y horario", () => {
+  const { dueFollowupStep, shortProductName, isQuietHourLima } = loadPureTypeScript("../src/lib/followup-steps.ts");
+  assert.equal(dueFollowupStep(5, 0), null);
+  assert.equal(dueFollowupStep(11, 0).step, 1);
+  assert.equal(dueFollowupStep(11, 1), null);
+  assert.equal(dueFollowupStep(65, 1).step, 2);
+  // Si se atrasaron varios pasos (horario de descanso), solo sale el más reciente.
+  assert.equal(dueFollowupStep(400, 1).step, 4);
+  assert.equal(dueFollowupStep(700, 4).step, 5);
+  assert.equal(dueFollowupStep(1000, 5), null);
+  // Pasado el día ya no se mandan mensajes libres: corresponde el tipo 2 (plantillas).
+  assert.equal(dueFollowupStep(1450, 5).stage, 2);
+  assert.equal(dueFollowupStep(2200, 6).step, 7);
+  assert.equal(dueFollowupStep(2900, 7).step, 8);
+  assert.equal(dueFollowupStep(3000, 8), null);
+  assert.equal(shortProductName("🤩¡PERRO ROBOT 8 RUEDAS! GIRA 360°, BAILA"), "el perro robot 8 ruedas");
+  assert.equal(shortProductName(null), "nuestros productos");
+  assert.equal(isQuietHourLima(new Date("2026-12-11T03:00:00Z")), true);  // 10 p. m. Lima
+  assert.equal(isQuietHourLima(new Date("2026-12-11T15:00:00Z")), false); // 10 a. m. Lima
+  assert.equal(isQuietHourLima(new Date("2026-12-11T12:30:00Z")), true);  // 7:30 a. m. Lima
+});
+
+test("imágenes de seguimiento: una por línea, solo imágenes válidas", () => {
+  const base = { title: "Perro", content: "Ficha", category: "PRODUCTO", status: "APPROVED" };
+  assert.deepEqual(parseKnowledgeInput({ ...base, followupImages: "/products/a.jpg\n\n /products/b.png " }).followupImages, ["/products/a.jpg", "/products/b.png"]);
+  assert.equal(parseKnowledgeInput({ ...base, followupImages: ["/products/video.mp4"] }), null);
+  assert.deepEqual(parseKnowledgeInput(base).followupImages, []);
+});

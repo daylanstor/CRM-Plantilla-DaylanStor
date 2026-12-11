@@ -21,5 +21,9 @@ export function parseKnowledgeInput(body: unknown) {
   // WhatsApp acepta video MP4 (H.264 + AAC) de hasta 16 MB.
   if (!safeMediaUrl(videoUrl, "mp4")) return null;
   if (!safeMediaUrl(colorsUrl, "png|jpg|jpeg|webp")) return null;
-  return { title, content, category, status, mediaUrl: mediaUrl || null, videoUrl: videoUrl || null, colorsUrl: colorsUrl || null };
+  // Imágenes de seguimiento: una por línea (o lista), máximo 10.
+  const rawFollowup = Array.isArray(value.followupImages) ? value.followupImages : typeof value.followupImages === "string" ? value.followupImages.split("\n") : [];
+  const followupImages = rawFollowup.map((item) => typeof item === "string" ? item.trim() : "").filter(Boolean);
+  if (followupImages.length > 10 || followupImages.some((item) => !safeMediaUrl(item, "png|jpg|jpeg|webp"))) return null;
+  return { title, content, category, status, mediaUrl: mediaUrl || null, videoUrl: videoUrl || null, colorsUrl: colorsUrl || null, followupImages };
 }

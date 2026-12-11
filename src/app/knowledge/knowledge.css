@@ -35,3 +35,6 @@
 @media(max-width:800px){.app-shell .knowledge-workspace{grid-template-columns:1fr}.app-shell .knowledge-list{display:block;border-bottom:1px solid #e7e5e4}.knowledge-list>button{display:inline-flex;width:min(100%,360px);vertical-align:top}.knowledge-editor{min-height:550px}}
 @media(max-width:560px){.knowledge-editor{padding:22px}.knowledge-list{padding:20px 12px}.knowledge-list>button{width:100%}.knowledge-actions button{flex:1}.editor-empty{min-height:300px}}
 .knowledge-video-preview{display:block;width:100%;max-width:220px;max-height:360px;border-radius:12px;background:#000;margin:8px 0 10px}
+
+.knowledge-followup-previews { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 10px; }
+.knowledge-followup-previews img { width: 72px; height: 72px; object-fit: cover; border-radius: 10px; border: 1px solid rgba(0, 0, 0, 0.08); }
