@@ -106,7 +106,11 @@ export function finishWithQuestion(answer: string, question: string) {
   if (!clean) return question;
   // Si ya termina en pregunta (aunque después vengan emojis o espacios), no se agrega otra.
   const tail = clean.replace(/[^\p{L}\p{N}?]+$/u, "");
-  return tail.endsWith("?") ? clean : `${clean} ${question}`;
+  if (tail.endsWith("?")) return clean;
+  // Si el mensaje ya termina pidiendo datos ("compárteme tu nombre…", "envíame la captura…"), no se suma otra pregunta.
+  const lastSentence = tail.split(/[.!?¡¿]\s/).pop() ?? tail;
+  if (/(comp[aá]rteme|d[ií]me|cu[eé]ntame|ind[ií]came|env[ií]ame|p[aá]same|escr[ií]beme|conf[ií]rmame|m[aá]ndame|ay[uú]dame con)/i.test(lastSentence)) return clean;
+  return `${clean} ${question}`;
 }
 
 // Texto de venta determinista a partir de la ficha aprobada (precio y capas), sin inventar nada.

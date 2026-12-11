@@ -65,6 +65,7 @@ test("petición de catálogo no se confunde con otra foto", () => {
   assert.equal(finishWithQuestion("No vendemos eso.", "¿Buscas otro producto?"), "No vendemos eso. ¿Buscas otro producto?");
   assert.equal(finishWithQuestion("¿Te ayudo con el pedido? 😊 ✨", "¿En qué más puedo ayudarte?"), "¿Te ayudo con el pedido? 😊 ✨");
   assert.equal(finishWithQuestion("¡Claro que sí! 😊💛", "¿Qué color te gusta?"), "¡Claro que sí! 😊💛 ¿Qué color te gusta?");
+  assert.equal(finishWithQuestion("Para tu envío a Arequipa, por favor compárteme tu nombre, DNI y agencia Shalom 😊✨", "¿Eres de Lima o de provincia? 😊"), "Para tu envío a Arequipa, por favor compárteme tu nombre, DNI y agencia Shalom 😊✨");
 });
 
 test("un reclamo cambia la prioridad aunque antes se hablara de un producto", () => {
