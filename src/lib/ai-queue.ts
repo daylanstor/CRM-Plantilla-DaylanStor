@@ -1,7 +1,7 @@
 import { db } from "@/lib/database";
 import { createGeminiReply, isAiTestPhone } from "@/lib/ai";
 import { persistAiUsage, persistOutboundMessage, recordAgentMilestones } from "@/lib/conversations";
-import { sendYcloudImage, sendYcloudText } from "@/lib/ycloud";
+import { sendYcloudImage, sendYcloudText, sendYcloudVideo } from "@/lib/ycloud";
 import { requestedProductAsset } from "@/lib/product-intent";
 import { escalationFollowup } from "@/lib/escalation-followup";
 import { isFreshCommercialIntent, isIndependentQuestion } from "@/lib/agent-context";
@@ -138,13 +138,18 @@ export async function processNextAiJob() {
       if (current.mode === "ESCALATED") await finish(job, lastInbound);
       return true;
     }
-    if (reply.imageRequested) {
+    if (reply.imageRequested || reply.videoRequested) {
       if (!await stillCurrent(job)) return true;
+      // Mismo flujo para foto o video del producto: texto, archivo y pregunta de cierre.
+      const isVideo = Boolean(reply.videoRequested);
+      const kind = isVideo ? "video" : "image";
+      const label = isVideo ? "Video" : "Imagen";
+      const sendMedia = isVideo ? sendYcloudVideo : sendYcloudImage;
       const previousText = await db()`SELECT body FROM messages WHERE conversation_id=${job.conversationId}
         AND sender='AI' AND content_type='text' ORDER BY created_at DESC LIMIT 1`;
-      const explicitImageRequest = requestedProductAsset(batch, String(previousText[0]?.body ?? ""));
+      const explicitImageRequest = isVideo || requestedProductAsset(batch, String(previousText[0]?.body ?? ""));
       const recentImage = reply.productTitle ? await db()`SELECT id FROM messages WHERE conversation_id=${job.conversationId}
-        AND sender='AI' AND content_type='image' AND body=${`Imagen de ${reply.productTitle}`}
+        AND sender='AI' AND content_type=${kind} AND body=${`${label} de ${reply.productTitle}`}
         AND status IS DISTINCT FROM 'FAILED' AND created_at > now()-interval '30 minutes' LIMIT 1` : [];
       const sendImage = explicitImageRequest || !recentImage.length;
       const detail = reply.messages.join(" ").trim();
@@ -154,40 +159,40 @@ export async function processNextAiJob() {
         await persistOutboundMessage({ conversationId: job.conversationId, ycloudMessageId: sent.id, body: detail, sender: "AI", payload: sent.payload });
       }
       if (sendImage) await new Promise((resolve) => setTimeout(resolve, 1200));
-      const products = reply.productTitle ? await db()`SELECT media_url AS "mediaUrl" FROM knowledge_entries
-        WHERE status='APPROVED' AND title=${reply.productTitle} AND media_url IS NOT NULL LIMIT 1` : [];
+      const products = reply.productTitle ? await db()`SELECT CASE WHEN ${isVideo} THEN video_url ELSE media_url END AS "mediaUrl" FROM knowledge_entries
+        WHERE status='APPROVED' AND title=${reply.productTitle} AND (CASE WHEN ${isVideo} THEN video_url ELSE media_url END) IS NOT NULL LIMIT 1` : [];
       const mediaUrl = String(products[0]?.mediaUrl ?? "");
-      if (sendImage && !mediaUrl) imageError = "No se encontró una imagen aprobada para el producto solicitado.";
+      if (sendImage && !mediaUrl) imageError = isVideo ? "No se encontró un video aprobado para el producto solicitado." : "No se encontró una imagen aprobada para el producto solicitado.";
       else if (sendImage && await stillCurrent(job)) {
           let outbound: Awaited<ReturnType<typeof sendYcloudImage>> | null = null;
           try {
             const appUrl = (process.env.APP_BASE_URL ?? "").replace(/\/$/, "");
             const link = new URL(mediaUrl, appUrl ? `${appUrl}/` : undefined);
-            if (link.protocol !== "https:") throw new Error("La imagen requiere una URL pública HTTPS.");
+            if (link.protocol !== "https:") throw new Error(`${label} requiere una URL pública HTTPS.`);
             if (mediaUrl.startsWith("/")) {
               const check = await fetch(link, { method: "HEAD", signal: AbortSignal.timeout(8000) });
-              if (!check.ok || !check.headers.get("content-type")?.startsWith("image/"))
-                throw new Error(`La imagen pública no está disponible (HTTP ${check.status}).`);
+              if (!check.ok || !check.headers.get("content-type")?.startsWith(`${kind}/`))
+                throw new Error(`${label} pública no disponible (HTTP ${check.status}).`);
             }
-            outbound = await sendYcloudImage({ to: phone, link: link.toString(), caption: reply.productTitle ?? undefined });
+            outbound = await sendMedia({ to: phone, link: link.toString(), caption: reply.productTitle ?? undefined });
           } catch (error) {
             imageError = error instanceof Error ? error.message : "No se pudo enviar la imagen.";
           }
           if (outbound) {
             sentAny = true;
             await persistOutboundMessage({ conversationId: job.conversationId, ycloudMessageId: outbound.id,
-              body: `Imagen de ${reply.productTitle}`, sender: "AI", contentType: "image", mediaUrl, payload: outbound.payload });
-            // La foto tarda más que el texto en entregarse: se espera su entrega antes de seguir para que el cliente la reciba en orden.
-            let imageStatus = await waitForDelivery(outbound.id, 25000);
+              body: `${label} de ${reply.productTitle}`, sender: "AI", contentType: kind, mediaUrl, payload: outbound.payload });
+            // La foto o el video tardan más que el texto en entregarse: se espera su entrega antes de seguir para que el cliente la reciba en orden.
+            let imageStatus = await waitForDelivery(outbound.id, isVideo ? 45000 : 25000);
             if (imageStatus === "FAILED" && await stillCurrent(job)) {
               // WhatsApp a veces no alcanza a descargar la foto a tiempo: se reintenta una vez.
               try {
-                const retry = await sendYcloudImage({ to: phone, link: new URL(mediaUrl, `${(process.env.APP_BASE_URL ?? "").replace(/\/$/, "")}/`).toString(), caption: reply.productTitle ?? undefined });
+                const retry = await sendMedia({ to: phone, link: new URL(mediaUrl, `${(process.env.APP_BASE_URL ?? "").replace(/\/$/, "")}/`).toString(), caption: reply.productTitle ?? undefined });
                 await persistOutboundMessage({ conversationId: job.conversationId, ycloudMessageId: retry.id,
-                  body: `Imagen de ${reply.productTitle}`, sender: "AI", contentType: "image", mediaUrl, payload: retry.payload });
+                  body: `${label} de ${reply.productTitle}`, sender: "AI", contentType: kind, mediaUrl, payload: retry.payload });
                 imageStatus = await waitForDelivery(retry.id, 20000);
               } catch { /* Se informa abajo con el cierre de error. */ }
-              if (imageStatus === "FAILED") imageError = "WhatsApp no pudo descargar la imagen (reintentada una vez).";
+              if (imageStatus === "FAILED") imageError = `WhatsApp no pudo descargar ${isVideo ? "el video" : "la imagen"} (reintentado una vez).`;
             }
           }
       }
@@ -196,7 +201,7 @@ export async function processNextAiJob() {
         AND sender='AI' AND content_type='text' ORDER BY created_at DESC LIMIT 8`;
       const askedQuantity = recentAi.some((item) => /cu[aá]ntos|en qu[eé] distrito/i.test(String(item.body ?? "")));
       const closing = imageError
-        ? "No pude adjuntar la imagen ahora 🙏 ¿Quieres que un asesor la revise contigo?"
+        ? `No pude adjuntar ${isVideo ? "el video" : "la imagen"} ahora 🙏 ¿Quieres que un asesor te ayude?`
         : reply.purchaseIntent
           ? (askedQuantity ? "¿Quieres que un asesor te confirme disponibilidad y entrega? 😊" : "¡Perfecto! 💛 Para avanzar, cuéntame: ¿cuántos quieres y en qué distrito te encuentras? Un asesor confirmará disponibilidad, pago y entrega 📦")
           : "¿Qué te parece? 😊 Si quieres, te cuento de otros productos o te ayudo con tu pedido cuando gustes 💛";

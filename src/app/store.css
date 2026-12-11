@@ -47,3 +47,4 @@ a.store-row:hover{background:#f3e8f2}
   .store-row.products{grid-template-columns:56px 1fr;row-gap:6px}
   .store-row.products>span:nth-child(3),.store-row.products>span:nth-child(4){grid-column:2}
 }
+.pill.video{background:var(--coral-soft);color:var(--coral-deep);margin-left:8px;font-size:10.5px;vertical-align:middle}

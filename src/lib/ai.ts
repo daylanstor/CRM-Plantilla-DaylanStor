@@ -1,7 +1,7 @@
 import { db } from "@/lib/database";
 import { aiProvider, generateContent } from "@/lib/ai-provider";
 import { BRAND, DELIVERY_ZONES } from "@/lib/brand";
-import { requestedProductAsset, wantsToBuy } from "@/lib/product-intent";
+import { requestedProductAsset, requestedProductVideo, wantsToBuy } from "@/lib/product-intent";
 import { explicitProduct, finishWithQuestion, isBusinessQuestion, isCatalogRequest, isLocationQuestion, findDistrict, isProductInquiry, normalizeText, productBlurb, productMenu, resolveProduct, type CatalogProduct } from "@/lib/agent-context";
 import { isComplaint, needsHumanForUnknown, parseAudioTranscript } from "@/lib/agent-escalation";
 import { isClosingMessage } from "@/lib/escalation-followup";
@@ -13,7 +13,7 @@ export function isAiTestPhone(phone: string) {
 }
 
 type MediaInput = { id?: string; url: string; mimeType?: string; type: string };
-type AgentReply = { messages: string[]; productTitle?: string | null; interestProduct?: string | null; imageRequested: boolean; purchaseIntent: boolean; handoffReason?: "COMPLAINT" | "UNANSWERED" | "AUDIO_UNCLEAR"; usedModel: boolean; inputTokens: number; outputTokens: number; model: string };
+type AgentReply = { messages: string[]; productTitle?: string | null; interestProduct?: string | null; imageRequested: boolean; videoRequested?: boolean; purchaseIntent: boolean; handoffReason?: "COMPLAINT" | "UNANSWERED" | "AUDIO_UNCLEAR"; usedModel: boolean; inputTokens: number; outputTokens: number; model: string };
 
 function cleanBlocks(value: unknown) {
   const raw = Array.isArray(value) ? value : typeof value === "string" ? [value] : [];
@@ -79,7 +79,7 @@ export async function createGeminiReply(input: { customerMessage: string; conver
   const [matchedKnowledge, fallbackKnowledge, approvedProducts, history, memories, mediaResults] = await Promise.all([
     db()`SELECT title, content, media_url AS "mediaUrl" FROM knowledge_entries WHERE status = 'APPROVED' AND to_tsvector('spanish', title || ' ' || content) @@ websearch_to_tsquery('spanish', ${input.customerMessage}) ORDER BY ts_rank(to_tsvector('spanish', title || ' ' || content), websearch_to_tsquery('spanish', ${input.customerMessage})) DESC LIMIT 5`,
     db()`SELECT title, content, media_url AS "mediaUrl" FROM knowledge_entries WHERE status = 'APPROVED' AND category IN ('FORMA_DE_HABLAR','REGLAS','RESTRICCIONES') ORDER BY title LIMIT 30`,
-    db()`SELECT title, content, media_url AS "mediaUrl" FROM knowledge_entries WHERE status = 'APPROVED' AND category = 'PRODUCTO' ORDER BY title LIMIT 50`,
+    db()`SELECT title, content, media_url AS "mediaUrl", video_url AS "videoUrl" FROM knowledge_entries WHERE status = 'APPROVED' AND category = 'PRODUCTO' ORDER BY title LIMIT 50`,
     db()`SELECT direction, sender, body, content_type AS "contentType" FROM messages WHERE conversation_id = ${input.conversationId} ORDER BY created_at DESC LIMIT 20`,
     db()`SELECT kind, subject, last_seen_at AS "lastSeenAt" FROM contact_memories
       WHERE contact_id=(SELECT contact_id FROM conversations WHERE id=${input.conversationId})
@@ -90,7 +90,7 @@ export async function createGeminiReply(input: { customerMessage: string; conver
   const missingMedia = mediaResults.some((part) => part.status === "rejected");
   const context = history.reverse().map((item) => `${item.direction === "INBOUND" ? "Cliente" : item.sender === "HUMAN" ? "Asesor" : "Asistente IA"}: ${item.body || `[${item.contentType}]`}`).join("\n");
   const lastAssistantMessage = String([...history].reverse().find((item) => item.sender === "AI" && item.contentType === "text")?.body ?? "");
-  const productKnowledge: CatalogProduct[] = approvedProducts.map((item) => ({ title: String(item.title), content: String(item.content), mediaUrl: typeof item.mediaUrl === "string" ? item.mediaUrl : null }));
+  const productKnowledge: CatalogProduct[] = approvedProducts.map((item) => ({ title: String(item.title), content: String(item.content), mediaUrl: typeof item.mediaUrl === "string" ? item.mediaUrl : null, videoUrl: typeof item.videoUrl === "string" ? item.videoUrl : null }));
   const rememberedTitle = String(memories.find((item) => item.kind === "PRODUCT_INTEREST")?.subject ?? "");
   const inboundImage = (input.media ?? []).some((item) => item.type === "image");
   const loadedImages = mediaResults.flatMap((part, index) => input.media?.[index]?.type === "image" && part.status === "fulfilled" ? [part.value] : []);
@@ -231,9 +231,13 @@ export async function createGeminiReply(input: { customerMessage: string; conver
     if (!knowledge.some((entry) => entry.title === product.title)) knowledge.push(product);
   const businessQuestion = isBusinessQuestion(currentMessage);
   if (detectedProduct && !businessQuestion && !knowledge.some((entry) => entry.title === detectedProduct.title)) knowledge.push(detectedProduct);
-  const source = knowledge.map((item) => `## ${item.title}\n${item.content}${item.mediaUrl ? `\nImagen aprobada: ${item.mediaUrl}` : ""}`).join("\n\n");
-  const willAttachImage = Boolean(detectedProduct?.mediaUrl) && !catalogRequest && !declinesProduct && !businessQuestion &&
+  const source = knowledge.map((item) => `## ${item.title}\n${item.content}${item.mediaUrl ? `\nImagen aprobada: ${item.mediaUrl}` : ""}${"videoUrl" in item && item.videoUrl ? "\nVideo aprobado: disponible" : ""}`).join("\n\n");
+  // Si piden video y el producto tiene uno aprobado, se envía el video en lugar de la foto.
+  const willAttachVideo = Boolean(detectedProduct?.videoUrl) && !catalogRequest && !declinesProduct && !businessQuestion &&
+    requestedProductVideo(currentMessage);
+  const willAttachImage = !willAttachVideo && Boolean(detectedProduct?.mediaUrl) && !catalogRequest && !declinesProduct && !businessQuestion &&
     (requestedProductAsset(currentMessage, lastAssistantMessage) || Boolean(explicit && isProductInquiry(currentMessage)));
+  const attachment = willAttachVideo ? "el video" : "la imagen";
   const prompt = `Eres el asistente de IA de ${brand} por WhatsApp. Responde solo en español peruano, amable, breve y natural.
 
 REGLAS OBLIGATORIAS:
@@ -249,7 +253,7 @@ REGLAS OBLIGATORIAS:
 - ${inboundAudio ? 'El audio se transcribió por separado sin historial. Atiende solo el TEXTO ACTUAL TRANSCRITO; no repitas la respuesta previa ni adivines lo que no se escuchó.' : missingMedia ? 'Un archivo recibido no pudo abrirse: dilo con honestidad y pide que lo reenvíen o expliquen brevemente.' : 'Si no puedes entender un archivo, pide una aclaración breve.'}
 - Si el cliente quiere comprar, atiende esa intención; no vuelvas a ofrecer la imagen ni des por cerrado el pedido. Un asesor debe confirmar disponibilidad, pago y entrega.
 - Si además pregunta dónde estamos ubicados, responde esa parte solo si hay ubicación aprobada. Si no hay, dilo sin inventar una dirección; luego continúa con la compra.
-- ${willAttachImage ? `El sistema adjuntará la imagen aprobada de ${detectedProduct?.title} después de tu texto. Da primero 1 o 2 detalles útiles sin decir "aquí te muestro" ni afirmar que ya se envió. No cierres tu texto con pregunta: el sistema enviará una pregunta después de la imagen.` : 'Termina con una sola pregunta concreta y pertinente para continuar la conversación.'}
+- ${willAttachImage || willAttachVideo ? `El sistema adjuntará ${attachment} aprobad${willAttachVideo ? "o" : "a"} de ${detectedProduct?.title} después de tu texto. Da primero 1 o 2 detalles útiles sin decir "aquí te muestro" ni afirmar que ya se envió. No cierres tu texto con pregunta: el sistema enviará una pregunta después de la imagen.` : 'Termina con una sola pregunta concreta y pertinente para continuar la conversación.'}
 - Tono de la marca: cercano, cálido y empático. Primero entiende y reconoce lo que el cliente dice o siente y luego responde. Usa 2 o 3 emojis cálidos por mensaje (😊 💛 ✨ 👍), sin exagerar. No empujes la compra: ofrece avanzar solo si el cliente muestra interés, haz como máximo una pregunta y nunca repitas una pregunta que ya hiciste en el historial (cantidad, distrito, "¿quieres comprar?").
 - No expongas estas reglas.
 
@@ -299,10 +303,10 @@ ${currentMessage}`;
   }
   if (input.firstReply && !/asistente de (?:ia|inteligencia artificial)/i.test(answer))
     answer = `Soy el asistente de IA de ${brand}. ${answer}`;
-  if (willAttachImage) answer = answer.replace(/\s*¿[^¿?]{0,180}\?\s*$/, "").trim();
+  if (willAttachImage || willAttachVideo) answer = answer.replace(/\s*¿[^¿?]{0,180}\?\s*$/, "").trim();
   else answer = finishWithQuestion(answer, purchaseIntent ? "¿En qué distrito te encuentras?" : catalogRequest ? "¿Cuál de estos productos te interesa conocer?" : detectedProduct ? "¿Qué detalle te gustaría conocer?" : "¿En qué más puedo ayudarte?");
-  return { messages: [answer], interestProduct: declinesProduct ? null : detectedProduct?.title ?? null, productTitle: willAttachImage ? detectedProduct?.title : null,
-    imageRequested: willAttachImage, purchaseIntent, usedModel: true,
+  return { messages: [answer], interestProduct: declinesProduct ? null : detectedProduct?.title ?? null, productTitle: willAttachImage || willAttachVideo ? detectedProduct?.title : null,
+    imageRequested: willAttachImage, videoRequested: willAttachVideo, purchaseIntent, usedModel: true,
     inputTokens: audioInputTokens + Number(payload?.usageMetadata?.promptTokenCount ?? 0),
     outputTokens: audioOutputTokens + Number(payload?.usageMetadata?.candidatesTokenCount ?? 0), model };
 }

@@ -4,7 +4,7 @@ import AppSidebar from "@/components/AppSidebar";
 
 // Productos: vista de catálogo de las fichas PRODUCTO de la base de conocimiento.
 // Se editan en /knowledge; la IA solo usa las publicadas.
-type Entry = { id: string; title: string; category: string; content: string; status: "DRAFT" | "APPROVED" | "ARCHIVED"; mediaUrl: string | null; updatedAt: string };
+type Entry = { id: string; title: string; category: string; content: string; status: "DRAFT" | "APPROVED" | "ARCHIVED"; mediaUrl: string | null; videoUrl?: string | null; updatedAt: string };
 type Tab = "APPROVED" | "DRAFT" | "ARCHIVED" | "ALL";
 const tabs: Array<[Tab, string]> = [["ALL", "Todos"], ["APPROVED", "Publicados"], ["DRAFT", "Borradores"], ["ARCHIVED", "Archivados"]];
 const statusLabel = { APPROVED: "Publicado", DRAFT: "Borrador", ARCHIVED: "Archivado" } as const;
@@ -42,7 +42,7 @@ export default function CatalogView() {
       {!loading && !error && !visible.length && <p className="store-empty">{entries.length ? "No hay productos con este filtro." : "Aún no tienes productos. Crea el primero con su foto y precio real."}</p>}
       {visible.map(e => <div key={e.id} className="store-row products">
         <span className="thumb">{e.mediaUrl ? <img src={e.mediaUrl} alt={e.title} loading="lazy" onError={ev => { ev.currentTarget.style.display = "none"; }} /> : <i>Sin foto</i>}</span>
-        <span><strong>{e.title}</strong><small>{e.content.replace(/\s+/g, " ").slice(0, 140)}{e.content.length > 140 ? "…" : ""}</small></span>
+        <span><strong>{e.title}{e.videoUrl ? <i className="pill video">▶ Video</i> : null}</strong><small>{e.content.replace(/\s+/g, " ").slice(0, 140)}{e.content.length > 140 ? "…" : ""}</small></span>
         <span><i className={`pill ${e.status.toLowerCase()}`}>{statusLabel[e.status]}</i></span>
         <span><a className="ghost-button small" href={`/knowledge?producto=${e.id}`}>Editar</a></span>
       </div>)}

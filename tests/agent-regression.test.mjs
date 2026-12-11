@@ -11,7 +11,7 @@ function loadPureTypeScript(path) {
   return module.exports;
 }
 
-const { requestedProductAsset, wantsToBuy } = loadPureTypeScript("../src/lib/product-intent.ts");
+const { requestedProductAsset, requestedProductVideo, wantsToBuy } = loadPureTypeScript("../src/lib/product-intent.ts");
 const { parseKnowledgeInput } = loadPureTypeScript("../src/lib/knowledge-input.ts");
 const { resolveProduct, isCatalogRequest, isProductInquiry, isLocationQuestion, isBusinessQuestion, isFreshCommercialIntent, isIndependentQuestion, finishWithQuestion } = loadPureTypeScript("../src/lib/agent-context.ts");
 const { isComplaint, needsHumanForUnknown, parseAudioTranscript } = loadPureTypeScript("../src/lib/agent-escalation.ts");
@@ -126,4 +126,22 @@ test("la transcripción vale aunque el modelo omita 'intelligible', y se descart
   assert.equal(parseAudioTranscript({ transcript: "Sí" }), "Sí");
   assert.equal(parseAudioTranscript({ intelligible: false, transcript: "ruido" }), null);
   assert.equal(parseAudioTranscript({ intelligible: true, transcript: "" }), null);
+});
+
+test("detecta cuando el cliente pide el video del producto", () => {
+  assert.equal(requestedProductVideo("¿Tienes video del perrito?"), true);
+  assert.equal(requestedProductVideo("¿Cómo funciona?"), true);
+  assert.equal(requestedProductVideo("quiero verlo en acción"), true);
+  assert.equal(requestedProductVideo("¿Cuánto cuesta?"), false);
+  assert.equal(requestedProductVideo("quiero comprar el del video"), false);
+});
+
+test("acepta video MP4 seguro y rechaza otros formatos", () => {
+  const entry = { title: "Perrito Robot", content: "Ficha", category: "PRODUCTO", status: "APPROVED" };
+  assert.equal(parseKnowledgeInput({ ...entry, videoUrl: "/products/perrito-robot.mp4" })?.videoUrl, "/products/perrito-robot.mp4");
+  assert.equal(parseKnowledgeInput({ ...entry, videoUrl: "https://cdn.example.com/v.mp4" })?.videoUrl, "https://cdn.example.com/v.mp4");
+  assert.equal(parseKnowledgeInput({ ...entry, videoUrl: "/products/video.exe" }), null);
+  assert.equal(parseKnowledgeInput({ ...entry, videoUrl: "/products/../x.mp4" }), null);
+  assert.equal(parseKnowledgeInput({ ...entry, videoUrl: "http://inseguro.example/v.mp4" }), null);
+  assert.equal(parseKnowledgeInput(entry)?.videoUrl, null);
 });
