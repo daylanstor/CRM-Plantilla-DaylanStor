@@ -104,6 +104,10 @@ test("seguimiento escalado acusa nuevos detalles y pide datos faltantes", () => 
 
 test("una pregunta de ubicación, incluso con errata, no es interés por la foto anterior", () => {
   assert.equal(isLocationQuestion("Ustwdws tienwn local fisixo?"), true);
+  assert.equal(isLocationQuestion("Mi direccion es Av. Los Jardines 123, Urb. Canto Rey, referencia frente al parque"), false);
+  assert.equal(isLocationQuestion("vivo en Jr. Lampa 450, Cercado"), false);
+  assert.equal(isLocationQuestion("¿Dónde están ubicados?"), true);
+  assert.equal(isBusinessQuestion("Mz B lote 12, AAHH Los Olivos"), false);
   assert.equal(isBusinessQuestion("¿Qué horario de atención tienen?"), true);
   assert.equal(isFreshCommercialIntent("Ustwdws tienwn local fisixo?", products.map((item) => item.title)), false);
   assert.equal(isFreshCommercialIntent("Quiero comprar otro producto", products.map((item) => item.title)), true);

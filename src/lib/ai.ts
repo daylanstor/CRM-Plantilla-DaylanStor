@@ -221,7 +221,12 @@ export async function createGeminiReply(input: { customerMessage: string; conver
   if (purchaseIntent && !alsoAsksLocation) {
     const changesProduct = /\b(otro producto|algo diferente|uno diferente)\b/.test(normalizeText(currentMessage));
     const product = explicit ?? (changesProduct ? null : remembered);
-    if (product) {
+    // Si ya eligió color o ya se le mostraron los colores, no se repite la imagen de colores ni la pregunta:
+    // la IA sigue pidiendo solo los datos que faltan (dirección, día…).
+    const colorWords = normalizeText(product?.content ?? "").match(/\b(rosado|rosa|blanco|plomo|plateado|gris|negro|azul|rojo|verde|amarillo|morado|celeste)\b/g) ?? [];
+    const choseColor = colorWords.some((word) => new RegExp(`\\b${word}\\b`).test(normalizeText(currentMessage)));
+    const colorsShown = /colores disponibles/i.test(context);
+    if (product && !choseColor && !colorsShown) {
       // Con producto claro: si tiene imagen de colores, se envía para que elija su color; si no, la foto principal.
       // La cola envía después la pregunta para avanzar.
       const hasColors = Boolean(product.colorsUrl);
@@ -230,12 +235,15 @@ export async function createGeminiReply(input: { customerMessage: string; conver
       return { messages: [introduce(lead)], interestProduct: product.title, productTitle: hasImage ? product.title : null,
         imageRequested: hasImage, colorsRequested: hasColors, purchaseIntent: true, usedModel: audioInputTokens > 0, inputTokens: audioInputTokens, outputTokens: audioOutputTokens, model };
     }
-    const menu = productMenu(productKnowledge);
-    const answer = menu
-      ? `¡Claro que sí! 😊 Esto es lo que tenemos: ${menu}. ¿Cuál te interesa más? 😊 Después un asesor te confirma disponibilidad, pago y entrega 💛`
-      : "Te ayudo a avanzar con tu compra; un asesor confirmará disponibilidad, entrega y pago antes de cerrarla. ¿Cuál de nuestros productos te interesa?";
-    return { messages: [introduce(answer)], interestProduct: null, productTitle: null, imageRequested: false, purchaseIntent: true,
-      usedModel: audioInputTokens > 0, inputTokens: audioInputTokens, outputTokens: audioOutputTokens, model };
+    if (!product) {
+      const menu = productMenu(productKnowledge);
+      const answer = menu
+        ? `¡Claro que sí! 😊 Esto es lo que tenemos: ${menu}. ¿Cuál te interesa más? 😊 Después un asesor te confirma disponibilidad, pago y entrega 💛`
+        : "Te ayudo a avanzar con tu compra; un asesor confirmará disponibilidad, entrega y pago antes de cerrarla. ¿Cuál de nuestros productos te interesa?";
+      return { messages: [introduce(answer)], interestProduct: null, productTitle: null, imageRequested: false, purchaseIntent: true,
+        usedModel: audioInputTokens > 0, inputTokens: audioInputTokens, outputTokens: audioOutputTokens, model };
+    }
+    // Producto claro y color ya elegido: sigue la IA para pedir solo los datos que faltan.
   }
   const currentKnowledge = currentMessage === input.customerMessage ? matchedKnowledge : await db()`SELECT title, content, media_url AS "mediaUrl"
     FROM knowledge_entries WHERE status='APPROVED' AND to_tsvector('spanish', title || ' ' || content)

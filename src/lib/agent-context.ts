@@ -69,11 +69,21 @@ export function isProductInquiry(message: string) {
   return /\b(como es|como se ven?|ver|verla|verlo|imagen|foto|detalles|caracteristicas|precio|cuanto|tienes|tienen|tiene|hay|disponible|disponibles|vend(?:en|es)|quiero|sobre|muestrame|ensename)\b/.test(normalizeText(message));
 }
 
+// El cliente da SU dirección para la entrega ("mi dirección es Av. …", "vivo en Jr. …"): no es una pregunta por la tienda.
+export function isGivingOwnAddress(message: string) {
+  const text = normalizeText(message);
+  return /\b(mi direccion|mi ubicacion|mi casa|vivo en|te paso mi|le paso mi|direccion es|entregar en|enviar a|para entregar)\b/.test(text)
+    || (/\b(av|avenida|jr|jiron|calle|psje|pasaje|mz|manzana|lote|lt|urb|urbanizacion|asoc|aa ?hh|referencia)\b/.test(text) && /\d/.test(text)
+      && !/\b(donde (estan|queda|quedan)|tienen local|tienda fisica)\b/.test(text));
+}
+
 export function isLocationQuestion(message: string) {
+  if (isGivingOwnAddress(message)) return false;
   return /\b(local|tienda fis|direccion|ubicacion|ubicados|donde estan|donde queda|presencial)\b/.test(normalizeText(message));
 }
 
 export function isBusinessQuestion(message: string) {
+  if (isGivingOwnAddress(message)) return false;
   return /\b(local|tienda fis|direccion|ubicacion|ubicados|donde estan|donde queda|presencial|horario|atencion|delivery|envio|entrega|pago|garantia|devolucion|reclamo|asesor|contacto)\b/.test(normalizeText(message));
 }
 
