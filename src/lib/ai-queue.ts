@@ -6,7 +6,7 @@ import { asksToResend } from "@/lib/product-intent";
 import { checkFreeSend } from "@/lib/free-send";
 import { escalationFollowup } from "@/lib/escalation-followup";
 import { isFreshCommercialIntent, isIndependentQuestion } from "@/lib/agent-context";
-import { attachLocationToLimaOrder, tryRegisterLimaOrder } from "@/lib/lima-order";
+import { attachLocationToLimaOrder, registerProvincePaymentProof, tryRegisterLimaOrder } from "@/lib/lima-order";
 import { nextShowcase } from "@/lib/showcase";
 
 type ClaimedJob = { conversationId: string; generation: number; handledThrough: string };
@@ -143,7 +143,22 @@ export async function processNextAiJob() {
       await finish(job, lastInbound);
       return true;
     }
-    // Pedido de Lima contra entrega: si el cliente ya dio dirección y confirmó el día, se registra la compra y se envía el voucher.
+    // Captura de pago de un pedido de provincia: se marca para que el asesor la valide y se agradece (sin confirmar el pago).
+    if (current.mode === "AI" && inbound.some((item) => String(item.contentType) === "image")) {
+      let thanks: string | null = null;
+      try { thanks = await registerProvincePaymentProof(job.conversationId); }
+      catch (error) { console.error("[province-order] No se pudo registrar la captura:", error instanceof Error ? error.message.slice(0, 200) : "error desconocido"); }
+      if (thanks) {
+        if (await stillCurrent(job)) {
+          const sent = await sendYcloudText({ to: phone, body: thanks });
+          sentAny = true;
+          await persistOutboundMessage({ conversationId: job.conversationId, ycloudMessageId: sent.id, body: thanks, sender: "AI", payload: sent.payload });
+        }
+        await finish(job, lastInbound);
+        return true;
+      }
+    }
+    // Pedido de Lima contra entrega o de provincia por Shalom: si ya están los datos y el cliente confirmó, se registra y se envía el voucher.
     if (current.mode === "AI" && !hasIncomingMedia) {
       let order: Awaited<ReturnType<typeof tryRegisterLimaOrder>> = null;
       try { order = await tryRegisterLimaOrder({ conversationId: job.conversationId, batch }); }
@@ -256,7 +271,7 @@ export async function processNextAiJob() {
       const closing = reminder + (imageError
         ? `No pude adjuntar ${isVideo ? "el video" : "la imagen"} ahora 🙏 ¿Quieres que un asesor te ayude?`
         : reply.purchaseIntent
-          ? isColors ? "¿Qué color te gustaría? 😊 Y cuéntame en qué distrito te encuentras para coordinar la entrega 📦"
+          ? isColors ? "¿Qué color te gustaría? 😊 Y cuéntame si eres de Lima o de provincia para coordinar la entrega 📦"
           : (askedQuantity ? "¿Quieres que un asesor te confirme disponibilidad y entrega? 😊" : "¡Perfecto! 💛 Para avanzar, cuéntame: ¿cuántos quieres y en qué distrito te encuentras? Un asesor confirmará disponibilidad, pago y entrega 📦")
           : isColors ? "¿Qué color te gusta más? 😊 Si te animas, te ayudo con tu pedido 💛"
           : Number(approvedProducts[0]?.count ?? 0) > 1

@@ -3,8 +3,8 @@ import { db } from "@/lib/database";
 import { getSession } from "@/lib/auth";
 import { createGeminiReply, type SandboxHistory } from "@/lib/ai";
 import { asksToResend } from "@/lib/product-intent";
-import { extractLimaOrder } from "@/lib/lima-order";
-import { limaVoucher, mayContainOrderData } from "@/lib/lima-order-rules";
+import { extractLimaOrder, loadProvincePayment } from "@/lib/lima-order";
+import { limaVoucher, mayContainOrderData, provinceVoucher } from "@/lib/lima-order-rules";
 import { nextShowcase } from "@/lib/showcase";
 
 // Chat de prueba (Probar IA): el dueño escribe como cliente y la IA responde con las mismas reglas,
@@ -37,12 +37,19 @@ export async function POST(request: Request) {
     if (!orderDone && hasIntent && process.env.AI_LIMA_ORDERS_ENABLED !== "false" && mayContainOrderData(text)) {
       const catalog = await db()`SELECT title, content FROM knowledge_entries WHERE status='APPROVED' AND category='PRODUCTO' ORDER BY title LIMIT 50`;
       const chat = [...history, { role: "client", text }].slice(-30).map((m) => `${m.role === "client" ? "Cliente" : "Tienda"}: ${m.text.slice(0, 400)}`).join("\n");
-      const extracted = await extractLimaOrder(chat, catalog.map((p) => ({ title: String(p.title), content: String(p.content) })));
+      const payment = await loadProvincePayment();
+      const extracted = await extractLimaOrder(chat, catalog.map((p) => ({ title: String(p.title), content: String(p.content) })), payment);
       tokens += (extracted?.inputTokens ?? 0) + (extracted?.outputTokens ?? 0);
       if (extracted?.order) {
         out.push({ role: "ai", text: limaVoucher(extracted.order, extracted.raw?.hasLocation !== true) });
         out.push({ role: "note", text: `En WhatsApp aquí se registraría el pedido: ${extracted.order.items.map((i) => `${i.quantity} × ${i.name}`).join(", ")} · S/ ${extracted.order.totalPen} contra entrega · ${extracted.order.deliveryDay} · ${extracted.order.district}. Además se pone la etiqueta "Compró". En esta prueba no se guarda nada.` });
         return NextResponse.json({ messages: out, memories, orderDone: true, tokens });
+      }
+      if (extracted?.province && payment) {
+        const p = extracted.province;
+        out.push({ role: "ai", text: provinceVoucher(p, payment) });
+        out.push({ role: "note", text: `En WhatsApp aquí se registraría el pedido de provincia: ${p.items.map((i) => `${i.quantity} × ${i.name}`).join(", ")} · total S/ ${p.totalPen} · adelanto S/ ${p.advancePen} · Shalom ${p.agency}, con la etiqueta "Adelanto pendiente". Abajo puedes simular el pago ficticio y los pasos del asesor.` });
+        return NextResponse.json({ messages: out, memories, orderDone: true, province: { order: p, payment, stage: "advance" }, tokens });
       }
     }
 
@@ -81,7 +88,7 @@ export async function POST(request: Request) {
       const closing = reminder + (send && !mediaUrl
         ? `No pude adjuntar ${isVideo ? "el video" : "la imagen"} ahora 🙏 ¿Quieres que un asesor te ayude?`
         : reply.purchaseIntent
-          ? isColors ? "¿Qué color te gustaría? 😊 Y cuéntame en qué distrito te encuentras para coordinar la entrega 📦"
+          ? isColors ? "¿Qué color te gustaría? 😊 Y cuéntame si eres de Lima o de provincia para coordinar la entrega 📦"
           : (askedQuantity ? "¿Quieres que un asesor te confirme disponibilidad y entrega? 😊" : "¡Perfecto! 💛 Para avanzar, cuéntame: ¿cuántos quieres y en qué distrito te encuentras? Un asesor confirmará disponibilidad, pago y entrega 📦")
           : isColors ? "¿Qué color te gusta más? 😊 Si te animas, te ayudo con tu pedido 💛"
           : Number(approved[0]?.count ?? 0) > 1

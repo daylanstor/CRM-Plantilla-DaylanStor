@@ -8,7 +8,18 @@ type Note = { id: string; body: string; createdAt: string };
 type Task = { id: string; note: string; dueAt: string; status: string; priority: string };
 type Memory = { kind: string; subject: string };
 type Item = { name: string; quantity: number; unitPricePen: string; subtotalPen?: string };
-type Order = { id: string; items: Item[]; totalPen: string; status: "PENDING" | "PAID" | "CANCELLED"; closedBy: "AI" | "HUMAN" | "UNKNOWN"; paidAt: string | null; createdAt: string; version: number };
+type Order = { id: string; items: Item[]; totalPen: string; status: "PENDING" | "PAID" | "CANCELLED"; closedBy: "AI" | "HUMAN" | "UNKNOWN"; paidAt: string | null; createdAt: string; version: number;
+  paymentMethod?: string | null; city?: string | null; address?: string | null; customerName?: string | null; customerDocument?: string | null; advancePen?: string | null;
+  proofAt?: string | null; advancePaidAt?: string | null; tracking?: string | null; arrivedAt?: string | null; shalomCode?: string | null; pickupCode?: string | null };
+// Pedido de provincia (Shalom): en qué paso va y qué botón toca ahora.
+function provinceStep(order: Order) {
+  if (order.status === "PAID") return { label: `Entregado: clave ${order.pickupCode ?? ""} enviada`, action: null };
+  if (!order.advancePaidAt) return { label: order.proofAt ? "📸 Captura del adelanto por validar" : "Esperando adelanto por Yape", action: "advance" as const };
+  if (!order.arrivedAt) return { label: `En camino · orden ${order.tracking ?? ""}`, action: "arrived" as const };
+  return { label: order.proofAt && order.proofAt > order.arrivedAt ? "📸 Captura del saldo por validar" : `En agencia · esperando saldo`, action: "paid" as const };
+}
+const provinceButton = { advance: "✅ Adelanto recibido → enviar voucher", arrived: "📦 Llegó a la agencia → enviar código", paid: "🔑 Saldo recibido → enviar clave" };
+const provinceAsk = { advance: "N.° de orden de Shalom (va en el voucher de envío):", arrived: "Código Shalom para el cliente:", paid: "Clave de retiro de 4 dígitos:" };
 const levels: Record<string, string> = { NEW: "Nuevo", INTERESTED: "Interesado", POTENTIAL: "Potencial", HOT: "Cliente listo", PAYMENT_PENDING: "Pago pendiente", WON: "Ganado", LOST: "Perdido" };
 const orderStatus: Record<Order["status"], string> = { PENDING: "Pendiente de pago", PAID: "Pagado", CANCELLED: "Cancelado" };
 const closerLabel: Record<Order["closedBy"], string> = { AI: "IA", HUMAN: "Asesor", UNKNOWN: "Sin atribuir" };
@@ -84,6 +95,26 @@ export default function ContactPanel({ conversation, onChange, open, onClose, is
     finally { setBusy(false); }
   }
 
+  function provinceAction(order: Order, action: "advance" | "arrived" | "paid") {
+    const value = window.prompt(provinceAsk[action])?.trim();
+    if (!value) return;
+    const field = action === "advance" ? "tracking" : action === "arrived" ? "code" : "pin";
+    void perform(async () => {
+      const call = (confirmCost: boolean) => fetch(`/api/conversations/${conversationId}/sales/${order.id}/province`, { method: "POST",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, [field]: value, confirmCost }) });
+      let response = await call(false);
+      let data = await response.json().catch(() => ({}));
+      if (response.status === 409 && data.costWarning) {
+        if (!window.confirm(`${data.costWarning}
+
+¿Enviar de todas formas?`)) throw new Error("No se envió el mensaje.");
+        response = await call(true); data = await response.json().catch(() => ({}));
+      }
+      if (!response.ok) throw new Error(data.error || "No se pudo completar el paso.");
+      await load(); onChange();
+    }, "Paso guardado y mensaje enviado al cliente.");
+  }
+
   function startOrder(order?: Order) {
     setEditingOrderId(order?.id ?? null);
     setOrderRequestId(order ? "" : window.crypto.randomUUID());
@@ -119,7 +150,7 @@ export default function ContactPanel({ conversation, onChange, open, onClose, is
     {showTaskForm && <div className="contact-form"><label>Detalle<input value={task} maxLength={500} onChange={event => setTask(event.target.value)} placeholder="Llamar o confirmar pedido…"/></label><label>Fecha y hora<input type="datetime-local" value={dueAt} onChange={event => setDueAt(event.target.value)}/></label><button disabled={busy || !task.trim() || !dueAt} onClick={() => void perform(async () => { await postWorkspace({ action: "task", note: task, dueAt: new Date(dueAt).toISOString(), priority: "NORMAL" }); setTask(""); setDueAt(""); setShowTaskForm(false); }, "Seguimiento creado.")}>Guardar seguimiento</button></div>}
     {openTasks.slice(0, 4).map(item => <article className="contact-mini-row" key={item.id}><div><b>{item.priority === "HIGH" ? "Prioridad alta" : "Seguimiento"}</b><span>{item.note}</span></div><button disabled={busy} onClick={() => void perform(() => postWorkspace({ action: "completeTask", taskId: item.id }), "Seguimiento completado.")}>Completar</button></article>)}
     <section className="contact-sales"><div className="contact-section-head"><h3>Pedidos e ingresos</h3><button onClick={() => startOrder()}>{showSaleForm ? "+ Otro" : "+ Registrar"}</button></div><p>Solo los pedidos pagados se suman a ingresos. Las etiquetas no confirman pagos.</p>
-      {orders.length ? orders.map(order => <article className="sale-card" key={order.id}><div><b>{orderStatus[order.status]}</b><strong>{currency(order.totalPen)}</strong></div><small>{order.items.map(item => `${item.quantity} × ${item.name}`).join(", ")}</small><small>Cierre: {closerLabel[order.closedBy]} · {new Date(order.paidAt || order.createdAt).toLocaleDateString("es-PE")}</small><button onClick={() => startOrder(order)}>Editar pedido</button></article>) : <p>Aún no hay pedidos registrados.</p>}
+      {orders.length ? orders.map(order => <article className="sale-card" key={order.id}><div><b>{orderStatus[order.status]}</b><strong>{currency(order.totalPen)}</strong></div><small>{order.items.map(item => `${item.quantity} × ${item.name}`).join(", ")}</small><small>Cierre: {closerLabel[order.closedBy]} · {new Date(order.paidAt || order.createdAt).toLocaleDateString("es-PE")}</small>{order.paymentMethod === "ADELANTO_YAPE" && order.status !== "CANCELLED" ? (() => { const step = provinceStep(order); return <div className="province-steps"><small>🚚 Shalom {order.address?.replace(/^Agencia Shalom\s*/i, "")} · adelanto S/ {order.advancePen} · {order.customerName} DNI {order.customerDocument}</small><b>{step.label}</b>{step.action && <button disabled={busy} onClick={() => provinceAction(order, step.action!)}>{provinceButton[step.action]}</button>}</div>; })() : null}<button onClick={() => startOrder(order)}>Editar pedido</button></article>) : <p>Aún no hay pedidos registrados.</p>}
       {showSaleForm && <div className="sale-form"><h4>{editingOrderId ? "Editar pedido" : "Nuevo pedido"}</h4>{items.map((item, index) => <div className="sale-item" key={index}><label>Producto<input value={item.name} maxLength={180} onChange={event => changeItem(index, "name", event.target.value)} placeholder="Nombre del producto"/></label><div><label>Cantidad<input type="number" min={1} max={10000} value={item.quantity} onChange={event => changeItem(index, "quantity", Number(event.target.value))}/></label><label>Precio unitario (S/)<input inputMode="decimal" value={item.unitPricePen} onChange={event => changeItem(index, "unitPricePen", event.target.value)} placeholder="89.00"/></label></div>{items.length > 1 && <button className="subtle" onClick={() => setItems(previous => previous.filter((_, position) => position !== index))}>Quitar producto</button>}</div>)}<button className="subtle" disabled={items.length >= 20} onClick={() => setItems(previous => [...previous, emptyItem()])}>+ Añadir producto</button><p className="sale-total">Total del pedido: <b>{currency(total)}</b></p><label>Estado<select value={saleStatus} onChange={event => setSaleStatus(event.target.value as Order["status"])}><option value="PENDING">Pendiente de pago</option><option value="PAID">Pagado (cuenta como ingreso)</option><option value="CANCELLED">Cancelado</option></select></label><label>¿Quién cerró la venta?<select value={closedBy} onChange={event => setClosedBy(event.target.value as Order["closedBy"])}><option value="UNKNOWN">Sin atribuir</option><option value="AI">IA</option><option value="HUMAN">Asesor humano</option></select></label><div className="sale-form-actions"><button onClick={() => setShowSaleForm(false)}>Cancelar</button><button disabled={busy} onClick={() => { const previousStatus = orders.find(order => order.id === editingOrderId)?.status; if (previousStatus === "PAID" && saleStatus !== "PAID" && !window.confirm("Este pedido dejará de contar como ingreso. Revisa después la etapa comercial del contacto. ¿Continuar?")) return; if (saleStatus === "PAID" && !window.confirm("¿Confirmas que el pago fue recibido? Este pedido aparecerá en los ingresos del dashboard.")) return; void perform(async () => {
         const url = editingOrderId ? `/api/conversations/${conversationId}/sales/${editingOrderId}` : `/api/conversations/${conversationId}/sales`;
         const response = await fetch(url, { method: editingOrderId ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items: items.map(item => ({ ...item, unitPricePen: String(item.unitPricePen).replace(",", ".") })), status: saleStatus, closedBy, requestId: orderRequestId, version: orderVersion }) });

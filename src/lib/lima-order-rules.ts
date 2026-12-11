@@ -44,12 +44,14 @@ export function mayContainOrderData(text: string) {
     || /\b(hoy|manana|pasado|lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b/.test(t)
     || /\b\d{1,2}\s*(\/|de)\s*(\d{1,2}|enero|febrero|marzo|abril|mayo|junio|julio|agosto|setiembre|septiembre|octubre|noviembre|diciembre)\b/.test(t)
     || /^(si|sii+|ok|okey|dale|listo|confirmo|confirmado|de acuerdo|perfecto|claro|ya|va|esta bien|correcto)\b/.test(t)
+    || /\b(shalom|agencia|dni)\b/.test(t) || /\b\d{8}\b/.test(t)
     || Boolean(limaDistrict(t));
 }
 
 export type ExtractedOrder = {
   confirmed?: unknown; city?: unknown; district?: unknown; address?: unknown; reference?: unknown;
   deliveryDate?: unknown; deliveryDayText?: unknown; customerName?: unknown; hasLocation?: unknown;
+  shippingType?: unknown; shalomAgency?: unknown; customerDocument?: unknown;
   items?: unknown;
 };
 export type CatalogEntry = { title: string; content: string };
@@ -83,10 +85,18 @@ export function validateLimaOrder(raw: ExtractedOrder | null, catalog: CatalogEn
   }
   const deliveryDay = deliveryDate ? formatDeliveryDate(deliveryDate) : text(raw.deliveryDayText, 60);
   if (!deliveryDay) return null;
-  const rawItems = Array.isArray(raw.items) ? raw.items.slice(0, 10) : [];
+  const lines = validateItems(raw.items, catalog);
+  if (!lines) return null;
+  const { items, totalPen } = lines;
+  return { district, address, reference: text(raw.reference, 200), deliveryDate, deliveryDay, customerName: text(raw.customerName, 80), items, totalPen };
+}
+
+// Productos del pedido: solo los del catálogo, con su precio aprobado. Nunca inventa precios.
+function validateItems(rawItems: unknown, catalog: CatalogEntry[]): { items: ValidOrder["items"]; totalPen: string } | null {
+  const list = Array.isArray(rawItems) ? rawItems.slice(0, 10) : [];
   const items: ValidOrder["items"] = [];
   let totalCents = 0;
-  for (const item of rawItems) {
+  for (const item of list) {
     if (!item || typeof item !== "object") continue;
     const entry = item as Record<string, unknown>;
     const wanted = strip(String(entry.product ?? ""));
@@ -103,7 +113,7 @@ export function validateLimaOrder(raw: ExtractedOrder | null, catalog: CatalogEn
       unitPricePen: (unitCents / 100).toFixed(2), subtotalPen: (unitCents * quantity / 100).toFixed(2) });
   }
   if (!items.length) return null;
-  return { district, address, reference: text(raw.reference, 200), deliveryDate, deliveryDay, customerName: text(raw.customerName, 80), items, totalPen: (totalCents / 100).toFixed(2) };
+  return { items, totalPen: (totalCents / 100).toFixed(2) };
 }
 
 // Voucher que recibe el cliente en WhatsApp.
@@ -125,3 +135,99 @@ export function limaVoucher(order: ValidOrder, askLocation: boolean) {
   lines.push("", "¡Gracias por tu compra! 😊");
   return lines.join("\n");
 }
+
+// ── Provincia (agencia Shalom) ────────────────────────────────────────────────
+// Adelanto por Yape, envío el mismo día, saldo al llegar a la agencia y clave de 4 dígitos para retirar.
+// El monto del adelanto y el Yape salen de las reglas aprobadas del negocio: si no están, no hay flujo automático.
+export type ProvincePayment = { advancePen: string; yapeNumber: string | null; yapeName: string | null };
+export type ProvinceOrder = {
+  city: string; agency: string; customerName: string; customerDocument: string;
+  items: ValidOrder["items"]; totalPen: string; advancePen: string; balancePen: string;
+};
+
+export function provincePaymentFromRules(texts: string[]): ProvincePayment | null {
+  const all = texts.join("\n");
+  const advance = all.match(/adelanto de S\/\s*(\d+(?:[.,]\d{1,2})?)/i);
+  if (!advance) return null;
+  const yape = all.match(/(?:yape|n[uú]mero)[^\d\n]{0,30}(9\d{2}\s?\d{3}\s?\d{3})/i);
+  const name = all.match(/a nombre de:?\s*([^\n]{2,60})/i);
+  return { advancePen: Number(advance[1].replace(",", ".")).toFixed(2), yapeNumber: yape ? yape[1].replace(/\s/g, "") : null,
+    yapeName: name ? name[1].trim().replace(/[.\s]+$/, ".") : null };
+}
+
+const isLimaCity = (value: string) => /^(lima|callao|lima metropolitana|lima ciudad)$/.test(strip(value)) || Boolean(limaDistrict(value));
+
+export function validateProvinceOrder(raw: ExtractedOrder | null, catalog: CatalogEntry[], payment: ProvincePayment | null): ProvinceOrder | null {
+  if (!raw || raw.confirmed !== true || !payment) return null;
+  const city = text(raw.city, 80);
+  if (!city || isLimaCity(city)) return null;
+  const customerName = text(raw.customerName, 80);
+  if (!customerName || customerName.length < 3) return null;
+  const customerDocument = String(raw.customerDocument ?? "").replace(/\D/g, "");
+  if (!/^\d{8}$/.test(customerDocument)) return null;
+  const agency = text(raw.shalomAgency, 120) ?? city;
+  const lines = validateItems(raw.items, catalog);
+  if (!lines) return null;
+  const totalCents = Math.round(Number(lines.totalPen) * 100);
+  const advanceCents = Math.round(Number(payment.advancePen) * 100);
+  if (!(totalCents > advanceCents)) return null;
+  return { city, agency, customerName, customerDocument, items: lines.items, totalPen: lines.totalPen,
+    advancePen: payment.advancePen, balancePen: ((totalCents - advanceCents) / 100).toFixed(2) };
+}
+
+const itemLines = (items: ValidOrder["items"]) => items.map((item) => `📦 *Producto:* ${item.product}${item.color ? `\n🎨 *Color:* ${item.color}` : ""}\n🔢 *Cantidad:* ${item.quantity}\n💵 *Precio:* S/ ${item.unitPricePen}${item.quantity > 1 ? ` c/u (S/ ${item.subtotalPen})` : ""}`);
+const yapeLine = (payment: ProvincePayment) => payment.yapeNumber ? `al Yape *${payment.yapeNumber}*${payment.yapeName ? ` (a nombre de ${payment.yapeName})` : ""}` : "por Yape";
+
+// Voucher del pedido: lo que el cliente debe yapear ahora y lo que paga al llegar.
+export function provinceVoucher(order: ProvinceOrder, payment: ProvincePayment) {
+  return [
+    "🧾 *¡Pedido registrado!* 💛", "",
+    ...itemLines(order.items), "",
+    `💰 *Total:* S/ ${order.totalPen}`,
+    `💜 *Adelanto:* S/ ${order.advancePen} por Yape`,
+    `📦 *Saldo:* S/ ${order.balancePen} — lo pagas cuando tu pedido llegue a la agencia`,
+    `🚚 *Envío:* Shalom · agencia ${order.agency}`,
+    `👤 *Recibe:* ${order.customerName} · DNI ${order.customerDocument}`, "",
+    `📲 Yapea el adelanto de *S/ ${order.advancePen}* ${yapeLine(payment)} y envía la *captura* por este chat 📸`,
+    "🚀 Con tu adelanto, tu pedido sale *el mismo día* y te enviamos el voucher de envío 🧾",
+  ].join("\n");
+}
+
+export const provinceProofReceived = "¡Gracias! 📸 Recibimos tu captura. Un asesor valida el pago y te confirmamos por aquí en breve 💛";
+
+// Adelanto validado: pedido enviado por Shalom el mismo día.
+export function provinceShippedMessage(order: Pick<ProvinceOrder, "agency" | "customerName" | "balancePen">, tracking: string) {
+  return [
+    "✅ *¡Adelanto confirmado!* 💛", "",
+    "🧾 *Voucher de envío*",
+    "🚚 Tu pedido salió *hoy* por Shalom",
+    `🔢 *N.° de orden:* ${tracking}`,
+    `🏢 *Destino:* agencia ${order.agency}`,
+    `👤 *Recibe:* ${order.customerName}`,
+    `💵 *Saldo a pagar al llegar:* S/ ${order.balancePen}`, "",
+    "Te avisamos apenas llegue a la agencia 📦",
+  ].join("\n");
+}
+
+// Llegó a la agencia: código de Shalom y pedido del saldo.
+export function provinceArrivedMessage(order: Pick<ProvinceOrder, "agency" | "balancePen">, shalomCode: string, payment: ProvincePayment) {
+  return [
+    `📦 *¡Tu pedido llegó a la agencia Shalom ${order.agency}!* 🎉`,
+    `🔢 *Código Shalom:* ${shalomCode}`, "",
+    `💵 Falta el saldo de *S/ ${order.balancePen}*. Yapéalo ${yapeLine(payment)} y envía la captura por este chat 📸`,
+    "🔑 Apenas lo validemos, te damos la *clave de 4 dígitos* para retirar tu pedido.",
+  ].join("\n");
+}
+
+// Pago completo: clave de retiro.
+export function provincePickupMessage(order: Pick<ProvinceOrder, "agency">, pin: string) {
+  return [
+    "✅ *¡Pago completo recibido!* 💛", "",
+    `🔑 *Clave de retiro:* ${pin}`,
+    `🏢 *Agencia:* Shalom ${order.agency}`,
+    "🪪 Lleva tu DNI y da tu código y esta clave en ventanilla.", "",
+    "¡Gracias por tu compra! Que lo disfruten mucho 😊",
+  ].join("\n");
+}
+
+export const isPickupPin = (value: string) => /^\d{4}$/.test(value.trim());

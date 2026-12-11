@@ -98,3 +98,7 @@
 .ys-selects select{min-width:0;border:1px solid var(--line);border-radius:8px;background:#fff;padding:7px 8px;font:inherit;font-size:12px;color:var(--sage-dark);cursor:pointer}
 @media(max-width:700px){.crm-workspace .crm-grid{margin-top:0}}
 .ys-chips{flex-wrap:wrap}.crm-workspace .brand>div{gap:10px;align-items:baseline}
+.sale-card>.province-steps{display:grid;gap:5px;margin:8px 0;padding:8px;border-radius:8px;background:#fdf6e9;border:1px solid #f1dfb8}
+.province-steps b{font-size:12px;color:#7a4b00}
+.province-steps button{border:0;border-radius:7px;background:#396244;color:#fff;font-size:12px;font-weight:750;padding:7px 9px;cursor:pointer}
+.province-steps button:disabled{opacity:.6}

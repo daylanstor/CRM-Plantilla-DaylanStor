@@ -2,11 +2,14 @@ import { randomUUID } from "node:crypto";
 import { db } from "@/lib/database";
 import { generateContent } from "@/lib/ai-provider";
 import { DELIVERY_ZONES } from "@/lib/brand";
-import { limaVoucher, mayContainOrderData, validateLimaOrder, type ExtractedOrder, type ValidOrder } from "@/lib/lima-order-rules";
+import { limaVoucher, mayContainOrderData, provincePaymentFromRules, provinceProofReceived, provinceVoucher, validateLimaOrder, validateProvinceOrder,
+  type ExtractedOrder, type ProvinceOrder, type ProvincePayment, type ValidOrder } from "@/lib/lima-order-rules";
 
 // Pedidos de Lima contra entrega: cuando el cliente de Lima dio su dirección y confirmó el día de entrega,
 // la IA registra la compra (pedido PENDIENTE de pago contra entrega), pone la etiqueta "Compró",
-// marca el chat como ganado y responde con un voucher. En provincia no aplica (adelanto por Yape).
+// marca el chat como ganado y responde con un voucher.
+// Provincia (Shalom): con nombre, DNI y agencia de destino se registra el pedido con adelanto por Yape pendiente
+// y se envía el voucher con lo que debe yapear. El asesor valida pagos y envía guía, código y clave desde el CRM.
 
 const limaToday = () => new Date(Date.now() - 5 * 3_600_000).toISOString().slice(0, 10);
 const WEEKDAYS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
@@ -37,17 +40,25 @@ export async function tryRegisterLimaOrder(input: { conversationId: string; batc
   ]);
   if (existing.length || !intent.length || !catalog.length) return null;
   const chat = [...history].reverse().map((m) => `${m.direction === "INBOUND" ? "Cliente" : m.sender === "HUMAN" ? "Asesor" : "Tienda"}: ${String(m.body ?? "").slice(0, 400)}`).join("\n");
-  const extracted = await extractLimaOrder(chat, catalog.map((p) => ({ title: String(p.title), content: String(p.content) })));
+  const payment = await loadProvincePayment();
+  const extracted = await extractLimaOrder(chat, catalog.map((p) => ({ title: String(p.title), content: String(p.content) })), payment);
   if (!extracted) return null;
-  const { order, raw, inputTokens, outputTokens } = extracted;
-  if (!order) return null;
-  const orderId = await saveLimaOrder(input.conversationId, order);
-  if (!orderId) return null;
-  return { voucher: limaVoucher(order, raw?.hasLocation !== true), orderId, inputTokens, outputTokens, model };
+  const { order, province, raw, inputTokens, outputTokens } = extracted;
+  if (order) {
+    const orderId = await saveLimaOrder(input.conversationId, order);
+    if (!orderId) return null;
+    return { voucher: limaVoucher(order, raw?.hasLocation !== true), orderId, inputTokens, outputTokens, model };
+  }
+  if (province && payment) {
+    const orderId = await saveProvinceOrder(input.conversationId, province);
+    if (!orderId) return null;
+    return { voucher: provinceVoucher(province, payment), orderId, inputTokens, outputTokens, model };
+  }
+  return null;
 }
 
 // Lee la conversación con la IA y devuelve el pedido validado (o null si aún no está confirmado). No guarda nada.
-export async function extractLimaOrder(chat: string, catalog: Array<{ title: string; content: string }>): Promise<{ order: ValidOrder | null; raw: ExtractedOrder | null; inputTokens: number; outputTokens: number; model: string } | null> {
+export async function extractLimaOrder(chat: string, catalog: Array<{ title: string; content: string }>, payment: ProvincePayment | null = null): Promise<{ order: ValidOrder | null; province: ProvinceOrder | null; raw: ExtractedOrder | null; inputTokens: number; outputTokens: number; model: string } | null> {
   const model = process.env.GOOGLE_AI_MODEL;
   if (!model || !catalog.length) return null;
   const today = limaToday();
@@ -55,9 +66,15 @@ export async function extractLimaOrder(chat: string, catalog: Array<{ title: str
   const products = catalog.map((p) => `- ${p.title}\n${String(p.content).split("\n").filter((line) => /color|rosado|blanco|plomo|negro|azul|rojo|gris|precio/i.test(line)).slice(0, 8).join("\n")}`).join("\n");
   const prompt = `Analiza esta conversación de WhatsApp de una tienda en Perú y extrae el pedido del cliente. Hoy es ${weekday} ${today} (hora de Lima).
 Devuelve SOLO JSON con este formato:
-{"confirmed":false,"city":null,"district":null,"address":null,"reference":null,"deliveryDate":null,"deliveryDayText":null,"customerName":null,"hasLocation":false,"items":[{"product":"título exacto del catálogo","color":null,"quantity":1}]}
+{"confirmed":false,"shippingType":null,"city":null,"district":null,"address":null,"reference":null,"deliveryDate":null,"deliveryDayText":null,"customerName":null,"customerDocument":null,"shalomAgency":null,"hasLocation":false,"items":[{"product":"título exacto del catálogo","color":null,"quantity":1}]}
 Reglas:
-- confirmed=true SOLO si el cliente aceptó claramente hacer el pedido Y ya quedó acordado el día de entrega (por ejemplo dijo "sí, para mañana", "confirmo para el sábado" o respondió que sí a la confirmación del pedido). Si solo pregunta precios, colores o envíos, confirmed=false.
+- shippingType: "LIMA" si el cliente está en Lima o Callao; "PROVINCIA" si está en otra ciudad del Perú (envío por agencia Shalom).
+- confirmed=true SOLO si el cliente aceptó claramente hacer el pedido Y:
+  · en Lima: ya quedó acordado el día de entrega (por ejemplo "sí, para mañana", "confirmo para el sábado");
+  · en provincia: ya dio su nombre completo, su DNI y la ciudad o agencia Shalom de destino.
+  Si solo pregunta precios, colores o envíos, confirmed=false.
+- customerName: nombre y apellido de quien recibe, como lo escribió. customerDocument: su DNI (8 dígitos).
+- shalomAgency: la agencia Shalom de destino tal como la dijo (por ejemplo "Arequipa - Av. Ejército"); si solo dijo la ciudad, pon la ciudad.
 - city: la ciudad o región que dijo el cliente ("Lima", "Callao", "Arequipa"...). district: el distrito exacto que dijo el cliente.
 - address: la dirección tal como la dio el cliente (calle, número, mz/lote, urbanización). reference: referencia si la dio.
 - deliveryDate: la fecha de entrega acordada en formato YYYY-MM-DD calculada desde hoy ("mañana" = el día siguiente). deliveryDayText: cómo lo dijo el cliente.
@@ -75,9 +92,10 @@ ${chat}`;
   const outputTokens = Number(response.payload?.usageMetadata?.candidatesTokenCount ?? 0);
   if (!response.ok) return null;
   const raw = parseJson(responseText(response.payload)) as ExtractedOrder | null;
-  const order = validateLimaOrder(raw, catalog, today, DELIVERY_ZONES.notCovered);
-  console.info("[lima-order]", JSON.stringify({ confirmed: raw?.confirmed ?? null, valid: Boolean(order) }));
-  return { order, raw, inputTokens, outputTokens, model };
+  const province = raw?.shippingType === "PROVINCIA" ? validateProvinceOrder(raw, catalog, payment) : null;
+  const order = province ? null : validateLimaOrder(raw, catalog, today, DELIVERY_ZONES.notCovered);
+  console.info("[lima-order]", JSON.stringify({ confirmed: raw?.confirmed ?? null, type: raw?.shippingType ?? null, valid: Boolean(order || province) }));
+  return { order, province, raw, inputTokens, outputTokens, model };
 }
 
 async function saveLimaOrder(conversationId: string, order: ValidOrder) {
@@ -107,4 +125,42 @@ export async function attachLocationToLimaOrder(conversationId: string, location
     WHERE id=(SELECT id FROM sales_orders WHERE conversation_id=${conversationId} AND status='PENDING' AND payment_method='CONTRA_ENTREGA'
       ORDER BY created_at DESC LIMIT 1) RETURNING id`;
   return updated.length > 0;
+}
+
+// Monto del adelanto y Yape, tomados de las reglas aprobadas (Medios de pago / Cobertura de entrega).
+export async function loadProvincePayment(): Promise<ProvincePayment | null> {
+  const rows = await db()`SELECT content FROM knowledge_entries WHERE status='APPROVED' AND category<>'PRODUCTO'
+    AND (content ILIKE '%adelanto%' OR content ILIKE '%yape%') ORDER BY title LIMIT 10`;
+  return provincePaymentFromRules(rows.map((row) => String(row.content)));
+}
+
+async function saveProvinceOrder(conversationId: string, order: ProvinceOrder) {
+  return db().begin(async (tx) => {
+    await tx`SELECT id FROM conversations WHERE id=${conversationId} FOR UPDATE`;
+    const again = await tx`SELECT 1 FROM sales_orders WHERE conversation_id=${conversationId} AND status<>'CANCELLED' LIMIT 1`;
+    if (again.length) return null;
+    const items = order.items.map(({ name, quantity, unitPricePen, subtotalPen }) => ({ name, quantity, unitPricePen, subtotalPen }));
+    const [row] = await tx`INSERT INTO sales_orders (conversation_id, request_id, items, total_pen, status, closed_by,
+        delivery_city, delivery_address, payment_method, customer_name, customer_document, advance_pen)
+      VALUES (${conversationId}, ${randomUUID()}, ${JSON.stringify(items)}::text::jsonb, ${order.totalPen}, 'PENDING', 'AI',
+        ${order.city}, ${`Agencia Shalom ${order.agency}`}, 'ADELANTO_YAPE', ${order.customerName}, ${order.customerDocument}, ${order.advancePen})
+      RETURNING id::text AS id`;
+    await tx`INSERT INTO tags (name, color) VALUES ('Adelanto pendiente', '#b7791f') ON CONFLICT (name) DO NOTHING`;
+    await tx`INSERT INTO conversation_tags (conversation_id, tag_id) SELECT ${conversationId}, id FROM tags WHERE name='Adelanto pendiente' ON CONFLICT DO NOTHING`;
+    await tx`INSERT INTO crm_audit_log(conversation_id,action,details,actor_name)
+      VALUES (${conversationId},'AI_ORDER_PROVINCE',${JSON.stringify({ orderId: row.id, totalPen: order.totalPen, city: order.city, advancePen: order.advancePen })}::text::jsonb,'Asistente IA')`;
+    return String(row.id);
+  });
+}
+
+// El cliente de provincia mandó una foto mientras su pedido espera un pago (adelanto o saldo):
+// se toma como captura de pago, se marca "Pago por validar" y la IA agradece sin confirmar el pago.
+export async function registerProvincePaymentProof(conversationId: string): Promise<string | null> {
+  const updated = await db()`UPDATE sales_orders SET advance_proof_at=now(), updated_at=now()
+    WHERE id=(SELECT id FROM sales_orders WHERE conversation_id=${conversationId} AND status='PENDING' AND payment_method='ADELANTO_YAPE'
+      AND (advance_paid_at IS NULL OR arrived_at IS NOT NULL) ORDER BY created_at DESC LIMIT 1) RETURNING id::text AS id`;
+  if (!updated.length) return null;
+  await db()`INSERT INTO tags (name, color) VALUES ('Pago por validar', '#a05d02') ON CONFLICT (name) DO NOTHING`;
+  await db()`INSERT INTO conversation_tags (conversation_id, tag_id) SELECT ${conversationId}, id FROM tags WHERE name='Pago por validar' ON CONFLICT DO NOTHING`;
+  return provinceProofReceived;
 }

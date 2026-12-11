@@ -58,3 +58,9 @@ CRM comercial para WhatsApp con agente de IA. Next.js 15, PostgreSQL, YCloud (Wh
 - **Solo mensajes gratis** (`ONLY_FREE_MESSAGES`, activo salvo `false`): `decideFreeSend` en `whatsapp-pricing.ts` + `checkFreeSend` en `free-send.ts`. Gratis = ventana de anuncio activa (o anuncio hace <24 h), o mensaje de servicio dentro de las 24 h con cupo de los 1.000 gratis del mes (margen 20). La IA no responde ni muestra "escribiendo" si tendría costo (chat queda pendiente, auditoría `AI_SKIPPED_COST`); los seguimientos esperan; el envío manual pide confirmación (`confirmCost`).
 - **IA solo para anuncios de Meta** (`AI_ONLY_META_ADS`, activo salvo `false`): `persistInboundMessage(..., { requireAdSource })` solo encola respuesta si `entry_source='META_AD'` (el número de prueba explícito de `AI_TEST_PHONE` siempre). Los demás chats quedan para atención manual.
 - **IA se detiene si el dueño escribe desde el celular:** `persistBusinessAppMessage` (evento `whatsapp.smb.message.echoes`) pasa el chat a `HUMAN`, cancela la respuesta pendiente (generation+1) y registra `AI_PAUSED_BY_PHONE`. Se reactiva con "IA activa" en el CRM.
+
+## Pedidos de provincia (Shalom)
+- La IA pide color, cantidad, nombre, DNI y agencia Shalom de destino. Con eso y la confirmación, registra el pedido (`payment_method='ADELANTO_YAPE'`, etiqueta "Adelanto pendiente") y envía el voucher con el adelanto y el Yape tomados de la base aprobada (`provincePaymentFromRules`).
+- Una foto del cliente mientras el pedido espera un pago se toma como captura: etiqueta "Pago por validar" y la IA agradece sin confirmar el pago.
+- El asesor avanza el pedido desde la tarjeta del pedido en el chat (`POST /api/conversations/[id]/sales/[saleId]/province`): `advance` (N.° de orden → voucher de envío, etiqueta "Compró"), `arrived` (código Shalom) y `paid` (clave de 4 dígitos → pedido Pagado).
+- Probar IA simula todo con pagos ficticios y botones de prueba.

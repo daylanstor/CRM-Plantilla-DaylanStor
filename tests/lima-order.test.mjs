@@ -80,3 +80,29 @@ test("presentación visual: se detiene al comprar, tras varios mensajes o sin pr
   assert.equal(nextShowcase({ ...base, product: null }), null);
   assert.equal(nextShowcase({ ...base, sentUrls: ["/products/principal.jpg", "/products/robot.mp4", "/products/frente.jpg", "/products/robot-rosado.jpg", "/products/colores.jpg"] }), null);
 });
+
+const province = loadPureTypeScript("../src/lib/lima-order-rules.ts");
+const rules = ["💜 PAGO POR YAPE\n- 📱 Número: 905930826\n- 👤 A nombre de: Claudia Gir.", "📦 PROVINCIA\n1️⃣ Haces un adelanto de S/ 30 por Yape"];
+test("provincia: adelanto y Yape salen de las reglas aprobadas", () => {
+  const payment = province.provincePaymentFromRules(rules);
+  assert.deepEqual(payment, { advancePen: "30.00", yapeNumber: "905930826", yapeName: "Claudia Gir." });
+  assert.equal(province.provincePaymentFromRules(["Pago contra entrega"]), null);
+});
+test("provincia: valida nombre, DNI y ciudad fuera de Lima", () => {
+  const payment = province.provincePaymentFromRules(rules);
+  const raw = { confirmed: true, shippingType: "PROVINCIA", city: "Arequipa", shalomAgency: "Arequipa - Av. Ejército", customerName: "Rosa Quispe", customerDocument: "4567 8912",
+    items: [{ product: "🤩¡PERRO ROBOT 8 RUEDAS!", color: "Rosado", quantity: 1 }] };
+  const order = province.validateProvinceOrder(raw, catalog, payment);
+  assert.equal(order.balancePen, "79.90");
+  assert.equal(order.customerDocument, "45678912");
+  assert.equal(province.validateProvinceOrder({ ...raw, city: "Lima" }, catalog, payment), null);
+  assert.equal(province.validateProvinceOrder({ ...raw, customerDocument: "123" }, catalog, payment), null);
+  assert.equal(province.validateProvinceOrder(raw, catalog, null), null);
+  const voucher = province.provinceVoucher(order, payment);
+  assert.match(voucher, /Adelanto:\* S\/ 30\.00/);
+  assert.match(voucher, /Saldo:\* S\/ 79\.90/);
+  assert.match(voucher, /905930826/);
+  assert.match(province.provincePickupMessage(order, "4821"), /Clave de retiro:\* 4821/);
+  assert.equal(province.isPickupPin("4821"), true);
+  assert.equal(province.isPickupPin("48a1"), false);
+});

@@ -2,14 +2,26 @@
 import { useEffect, useRef, useState } from "react";
 import AppSidebar from "@/components/AppSidebar";
 import { BRAND } from "@/lib/brand";
+import { provinceArrivedMessage, provincePickupMessage, provinceProofReceived, provinceShippedMessage, type ProvinceOrder, type ProvincePayment } from "@/lib/lima-order-rules";
 
 // Probar IA: chat de práctica. Tú escribes como si fueras un cliente y la IA responde como en WhatsApp.
 // No se envía nada por WhatsApp ni se guardan mensajes, pedidos o etiquetas. La prueba vive en este navegador.
 type SimMessage = { role: "client" | "ai" | "note"; text: string; kind?: "text" | "image" | "video"; mediaUrl?: string | null; at?: string };
-type State = { messages: SimMessage[]; memories: Array<{ kind: string; subject: string }>; orderDone: boolean };
+type Stage = "advance" | "advanceProof" | "shipped" | "arrived" | "balanceProof" | "done";
+type Province = { order: ProvinceOrder; payment: ProvincePayment; stage: Stage };
+type State = { messages: SimMessage[]; memories: Array<{ kind: string; subject: string }>; orderDone: boolean; province?: Province | null };
+const digits = (n: number) => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join("");
+// Pasos del pedido de provincia con pago FICTICIO: el botón hace de cliente (captura) o de asesor (validar y enviar).
+const stageButton: Record<Exclude<Stage, "done">, string> = {
+  advance: "📸 Cliente: enviar captura ficticia del adelanto",
+  advanceProof: "👤 Asesor: adelanto recibido → enviar voucher de envío",
+  shipped: "📦 Simular: el pedido llegó a la agencia Shalom",
+  arrived: "📸 Cliente: enviar captura ficticia del saldo",
+  balanceProof: "👤 Asesor: saldo recibido → enviar clave de 4 dígitos",
+};
 const KEY = "probar-ia-chat";
 const empty: State = { messages: [], memories: [], orderDone: false };
-const examples = ["Hola, quiero información del perro robot", "¿Cuánto cuesta?", "¿Tienes en rosado?", "Mándame el video", "Soy de San Juan de Lurigancho, ¿cómo es la entrega?"];
+const examples = ["Hola, quiero información del perro robot", "¿Cuánto cuesta?", "¿Tienes en rosado?", "Mándame el video", "Soy de San Juan de Lurigancho, ¿cómo es la entrega?", "Soy de Arequipa, ¿hacen envíos?"];
 const time = () => new Date().toLocaleTimeString("es-PE", { hour: "numeric", minute: "2-digit" });
 
 export default function AiSimulator() {
@@ -34,10 +46,41 @@ export default function AiSimulator() {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "No se pudo generar la respuesta.");
       const replies: SimMessage[] = (data.messages ?? []).map((m: SimMessage) => ({ ...m, at: time() }));
-      setState({ messages: [...withClient.messages, ...replies], memories: data.memories ?? before.memories, orderDone: Boolean(data.orderDone) });
+      setState({ messages: [...withClient.messages, ...replies], memories: data.memories ?? before.memories, orderDone: Boolean(data.orderDone), province: data.province ?? before.province ?? null });
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo generar la respuesta.");
     } finally { setBusy(false); }
+  };
+  const advanceProvince = () => {
+    const province = state.province;
+    if (!province || province.stage === "done" || busy) return;
+    const { order, payment } = province;
+    const at = time();
+    const add: SimMessage[] = [];
+    let stage: Stage = province.stage;
+    if (stage === "advance" || stage === "arrived") {
+      const amount = stage === "advance" ? order.advancePen : order.balancePen;
+      add.push({ role: "client", text: `📸 [Captura de Yape FICTICIA · S/ ${amount}]`, at });
+      add.push({ role: "ai", text: provinceProofReceived, at });
+      add.push({ role: "note", text: "En WhatsApp el chat se marca \"Pago por validar\". La IA no confirma el pago: el asesor revisa la captura y toca el botón del pedido." });
+      stage = stage === "advance" ? "advanceProof" : "balanceProof";
+    } else if (stage === "advanceProof") {
+      const tracking = `${digits(8)}`;
+      add.push({ role: "ai", text: provinceShippedMessage(order, tracking), at });
+      add.push({ role: "note", text: `Número de orden ficticio (${tracking}). En el CRM el asesor escribe el número real de Shalom y puede enviar también la foto del voucher. La etiqueta pasa a "Compró".` });
+      stage = "shipped";
+    } else if (stage === "shipped") {
+      const code = digits(6);
+      add.push({ role: "ai", text: provinceArrivedMessage(order, code, payment), at });
+      add.push({ role: "note", text: `Código Shalom ficticio (${code}). En el CRM el asesor lo escribe al marcar "Llegó a la agencia".` });
+      stage = "arrived";
+    } else if (stage === "balanceProof") {
+      const pin = digits(4);
+      add.push({ role: "ai", text: provincePickupMessage(order, pin), at });
+      add.push({ role: "note", text: `Clave ficticia (${pin}). En el CRM el asesor escribe la clave real y el pedido queda Pagado (cuenta como ingreso).` });
+      stage = "done";
+    }
+    setState({ ...state, messages: [...state.messages, ...add], province: { ...province, stage } });
   };
   const reset = () => { if (!state.messages.length || window.confirm("¿Empezar una prueba nueva? Se borra este chat de práctica.")) { setState(empty); setError(""); } };
 
@@ -61,6 +104,7 @@ export default function AiSimulator() {
         {busy && <div className="sim-bubble in typing"><i /><i /><i /></div>}
         {error && <p className="sim-note error">{error}</p>}
       </div>
+      {state.province && state.province.stage !== "done" && <button className="sim-step" onClick={advanceProvince} disabled={busy}>{stageButton[state.province.stage]} <small>(prueba)</small></button>}
       <form className="sim-composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
         <input aria-label="Mensaje de prueba" placeholder="Escribe como cliente…" value={draft} onChange={(e) => setDraft(e.target.value)} disabled={busy} />
         <button disabled={busy || !draft.trim()} aria-label="Enviar">➤</button>
