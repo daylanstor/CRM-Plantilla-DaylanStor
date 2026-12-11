@@ -4,10 +4,10 @@
 .crm-workspace .inbox,.crm-workspace .chat{min-height:0;overflow:hidden}
 .crm-workspace .inbox{display:flex;flex-direction:column}
 .crm-workspace .conversation-list{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain}
-.inbox-search{display:block;width:calc(100% - 24px);margin:0 12px 10px;border:1px solid #e2d6ca;border-radius:8px;padding:9px;font:inherit;font-size:13px}
-.inbox-empty{padding:18px;color:#8e7861;font-size:13px}
+.inbox-search{display:block;width:calc(100% - 24px);margin:0 12px 10px;border:1px solid #d6d3d1;border-radius:8px;padding:9px;font:inherit;font-size:13px}
+.inbox-empty{padding:18px;color:#78716c;font-size:13px}
 .origin-filters{display:flex;gap:5px;overflow-x:auto;padding:0 11px 10px;scrollbar-width:thin}
-.origin-filters button{white-space:nowrap;border:1px solid #eee6de;border-radius:99px;background:#fff;color:#8b7054;padding:5px 9px;font-size:11px;font-weight:700;cursor:pointer}
+.origin-filters button{white-space:nowrap;border:1px solid #e7e5e4;border-radius:99px;background:#fff;color:#78716c;padding:5px 9px;font-size:11px;font-weight:700;cursor:pointer}
 .origin-filters button.active{background:#e4f3ee;border-color:#a8ddca;color:#087b56}
 .crm-workspace .messages{min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
 .crm-workspace .chat{position:relative}
@@ -17,54 +17,54 @@
 .crm-workspace .chat-state,.crm-workspace .composer{flex:none}
 .crm-workspace .contact-panel{min-height:0;overflow-y:auto;overscroll-behavior:contain}
 .chat-back,.contact-toggle,.contact-close{display:none}
-.new-message-button{position:absolute;right:24px;bottom:83px;z-index:2;border:1px solid #fedbcf;border-radius:99px;background:#fff4f0;color:#c25b40;padding:8px 13px;font-weight:750;box-shadow:0 4px 14px #363a3120;cursor:pointer}
+.new-message-button{position:absolute;right:24px;bottom:83px;z-index:2;border:1px solid #e5dcef;border-radius:99px;background:#f3e8f2;color:#8d3f87;padding:8px 13px;font-weight:750;box-shadow:0 4px 14px #363a3120;cursor:pointer}
 .contact-panel .details-head>div{display:flex;gap:8px}
 .contact-attribution{padding:13px 0;border-bottom:1px solid var(--line)}
-.contact-attribution p{margin:0 0 6px;font-size:11px;letter-spacing:.09em;font-weight:800;color:#957f68}
-.contact-attribution strong{display:block;font-size:13px;color:#4e5446}
-.contact-attribution small,.contact-attribution span{display:block;font-size:11px;color:#8e7861;line-height:1.5;margin-top:4px}
+.contact-attribution p{margin:0 0 6px;font-size:11px;letter-spacing:.09em;font-weight:800;color:#78716c}
+.contact-attribution strong{display:block;font-size:13px;color:#57534e}
+.contact-attribution small,.contact-attribution span{display:block;font-size:11px;color:#78716c;line-height:1.5;margin-top:4px}
 .contact-attribution .entry-window-active{color:#087b56;font-weight:750}
 .contact-panel button,.contact-panel input,.contact-panel select{font:inherit}
 .contact-panel button{cursor:pointer}
 .contact-panel button:disabled{opacity:.5;cursor:not-allowed}
-.contact-edit,.contact-form,.sale-form{border:1px solid #ede4db;border-radius:10px;background:#fff4f0;padding:12px;margin:12px 0}
-.contact-panel label{display:block;font-size:12px;font-weight:700;color:#7c664f;margin:9px 0}
-.contact-panel label input,.contact-panel label select,.tag-add-form input{display:block;width:100%;margin-top:5px;padding:8px;border:1px solid #e2d6ca;border-radius:7px;background:#fff;color:#3f4439;min-width:0}
-.contact-edit>button,.contact-form>button,.sale-form-actions>button:last-child,.tag-add-form button{border:0;border-radius:7px;padding:8px 10px;background:#c25b40;color:#fff;font-size:12px;font-weight:700}
+.contact-edit,.contact-form,.sale-form{border:1px solid #e7e5e4;border-radius:10px;background:#f3e8f2;padding:12px;margin:12px 0}
+.contact-panel label{display:block;font-size:12px;font-weight:700;color:#78716c;margin:9px 0}
+.contact-panel label input,.contact-panel label select,.tag-add-form input{display:block;width:100%;margin-top:5px;padding:8px;border:1px solid #d6d3d1;border-radius:7px;background:#fff;color:#44403c;min-width:0}
+.contact-edit>button,.contact-form>button,.sale-form-actions>button:last-child,.tag-add-form button{border:0;border-radius:7px;padding:8px 10px;background:#8d3f87;color:#fff;font-size:12px;font-weight:700}
 .contact-panel .stage{max-width:150px;white-space:normal}
 .owner-actions{padding:0 0 13px;border-bottom:1px solid var(--line)}
-.owner-actions button,.sale-card>button{border:0;background:transparent;color:#c25b40;font-size:12px;font-weight:750;padding:0}
+.owner-actions button,.sale-card>button{border:0;background:transparent;color:#8d3f87;font-size:12px;font-weight:750;padding:0}
 .contact-panel .tag-block{padding:14px 0}
-.tag-block .tag-pill{display:inline-block;border:0;background:#fff4f0;color:#c25b40;border-radius:20px;padding:6px 9px;margin:0 5px 5px 0;font-size:12px}
+.tag-block .tag-pill{display:inline-block;border:0;background:#f3e8f2;color:#8d3f87;border-radius:20px;padding:6px 9px;margin:0 5px 5px 0;font-size:12px}
 .tag-add-form{display:flex;gap:5px;margin-top:7px}
 .tag-add-form input{margin:0;flex:1}
-.contact-mini-row{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;border-bottom:1px solid #f7f3ee;padding:10px 0;font-size:12px}
+.contact-mini-row{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;border-bottom:1px solid #f5f5f4;padding:10px 0;font-size:12px}
 .contact-mini-row b,.contact-mini-row span{display:block}
-.contact-mini-row span{color:#766350;line-height:1.4;margin-top:3px}
-.contact-mini-row button{border:0;background:transparent;color:#c25b40;font-size:11px;font-weight:700}
+.contact-mini-row span{color:#78716c;line-height:1.4;margin-top:3px}
+.contact-mini-row button{border:0;background:transparent;color:#8d3f87;font-size:11px;font-weight:700}
 .contact-sales{border-top:1px solid var(--line);margin-top:15px;padding-top:15px}
 .contact-section-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .contact-section-head h3{font-size:14px;margin:0}
-.contact-section-head button{border:0;background:transparent;color:#c25b40;font-weight:750;font-size:12px}
-.contact-sales>p{font-size:12px;line-height:1.45;color:#8e7861}
-.sale-card{border:1px solid #ede4db;border-radius:9px;padding:10px;margin:8px 0;background:#fff}
+.contact-section-head button{border:0;background:transparent;color:#8d3f87;font-weight:750;font-size:12px}
+.contact-sales>p{font-size:12px;line-height:1.45;color:#78716c}
+.sale-card{border:1px solid #e7e5e4;border-radius:9px;padding:10px;margin:8px 0;background:#fff}
 .sale-card>div{display:flex;justify-content:space-between;gap:8px;font-size:12px}
 .sale-card strong{font-size:15px;color:#087b56}
-.sale-card small{display:block;font-size:11px;color:#8e7861;line-height:1.4;margin:4px 0}
+.sale-card small{display:block;font-size:11px;color:#78716c;line-height:1.4;margin:4px 0}
 .sale-form h4{margin:0 0 10px;font-size:14px}
-.sale-item{border-top:1px solid #ede4db;padding:9px 0}
+.sale-item{border-top:1px solid #e7e5e4;padding:9px 0}
 .sale-item>div{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.sale-form .subtle{border:0;background:transparent;color:#c25b40;font-size:12px;font-weight:700;padding:5px 0}
-.sale-total{font-size:13px;border-top:1px solid #ede4db;padding-top:10px;display:flex;justify-content:space-between}
+.sale-form .subtle{border:0;background:transparent;color:#8d3f87;font-size:12px;font-weight:700;padding:5px 0}
+.sale-total{font-size:13px;border-top:1px solid #e7e5e4;padding-top:10px;display:flex;justify-content:space-between}
 .sale-form-actions{display:flex;justify-content:flex-end;gap:7px;margin-top:12px}
-.sale-form-actions>button:first-child{border:1px solid #e2d6ca;border-radius:7px;background:#fff;padding:7px 10px;font-size:12px}
+.sale-form-actions>button:first-child{border:1px solid #d6d3d1;border-radius:7px;background:#fff;padding:7px 10px;font-size:12px}
 .contact-feedback{font-size:12px;line-height:1.4;color:#087b56;background:#dcfce7;border-radius:7px;padding:9px}
 .contact-feedback.error{color:#b91c1c;background:#fee2e2}
 @media(max-width:1100px){
   .crm-workspace .crm-grid{grid-template-columns:minmax(250px,300px) minmax(0,1fr);position:relative}
   .crm-workspace .contact-panel{display:none;position:absolute;z-index:6;right:0;top:0;bottom:0;width:min(370px,100%);background:#fff;box-shadow:-12px 0 28px #363a3128}
   .crm-workspace .contact-panel.is-open{display:block}
-  .contact-toggle,.contact-close{display:inline-block;border:1px solid #e2d6ca;border-radius:7px;background:#fff;color:#c25b40;font-size:12px;font-weight:700;padding:7px}
+  .contact-toggle,.contact-close{display:inline-block;border:1px solid #d6d3d1;border-radius:7px;background:#fff;color:#8d3f87;font-size:12px;font-weight:700;padding:7px}
 }
 @media(max-width:800px){.crm-workspace{height:100dvh}.crm-workspace .crm-grid{margin:0 12px 12px}}
 @media(max-width:700px){
@@ -76,7 +76,7 @@
   .crm-workspace .chat{display:none;height:100%}
   .crm-workspace.mobile-chat-open .inbox{display:none}
   .crm-workspace.mobile-chat-open .chat{display:flex}
-  .chat-back{display:inline-block;border:0;background:transparent;font-size:21px;color:#c25b40}
+  .chat-back{display:inline-block;border:0;background:transparent;font-size:21px;color:#8d3f87}
   .crm-workspace .chat-header{flex-wrap:wrap;padding:10px}
   .crm-workspace .mode-control{order:3;width:100%;justify-content:flex-end}
   .crm-workspace .contact-panel{width:100%}
@@ -87,13 +87,14 @@
 .crm-workspace .crm-grid{margin-top:16px}
 .ys-inbox-title{justify-content:flex-start !important;gap:10px;padding-bottom:10px !important}
 .ys-count{background:var(--coral-deep);color:#fff;border-radius:20px;padding:2px 10px;font-size:12px;font-weight:700}
-.ys-search{border-radius:99px !important;padding:9px 14px !important;background:#fbf8f5}
+.ys-search{border-radius:99px !important;padding:9px 14px !important;background:#fafaf9}
 .ys-chips{display:flex;gap:6px;padding:0 12px 10px;overflow-x:auto;scrollbar-width:none}
-.ys-chips button{display:flex;align-items:center;gap:6px;white-space:nowrap;border:1px solid var(--line);background:#fff;border-radius:99px;padding:6px 12px;font:inherit;font-size:13px;font-weight:600;color:var(--sage);cursor:pointer}
+.ys-chips button{display:flex;align-items:center;gap:5px;white-space:nowrap;border:1px solid var(--line);background:#fff;border-radius:99px;padding:5px 10px;font:inherit;font-size:12.5px;font-weight:600;color:var(--sage);cursor:pointer}
 .ys-chips button.active{background:var(--coral-deep);border-color:var(--coral-deep);color:#fff}
 .ys-chips b{background:var(--coral-soft);color:var(--coral-deep);border-radius:20px;padding:0 7px;font-size:11px;line-height:17px}
-.ys-chips b.alert{background:#b4412a;color:#fff}
+.ys-chips b.alert{background:#8d3f87;color:#fff}
 .ys-chips button.active b{background:#fff;color:var(--coral-deep)}
 .ys-selects{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:0 12px 10px}
 .ys-selects select{min-width:0;border:1px solid var(--line);border-radius:8px;background:#fff;padding:7px 8px;font:inherit;font-size:12px;color:var(--sage-dark);cursor:pointer}
 @media(max-width:700px){.crm-workspace .crm-grid{margin-top:0}}
+.ys-chips{flex-wrap:wrap}.crm-workspace .brand>div{gap:10px;align-items:baseline}
