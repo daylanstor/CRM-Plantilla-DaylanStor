@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { markWebhookFailed, markWebhookProcessed, persistBusinessAppMessage, persistInboundMessage, persistOutboundStatus, recordWhatsappPricing, registerWebhookEvent } from "@/lib/conversations";
-import { isAiTestPhone } from "@/lib/ai";
+import { isAiTestPhone, isExplicitTestPhone } from "@/lib/ai";
 import { showYcloudTyping } from "@/lib/ycloud";
 import { checkFreeSend } from "@/lib/free-send";
 
@@ -31,7 +31,9 @@ export async function POST(request: NextRequest) {
         const media = ["image", "audio", "video", "document", "sticker"].includes(message.type) ? message[message.type] : null;
         const text = message.type === "text" ? message.text?.body : media?.caption || `[${message.type === "image" ? "Imagen recibida" : message.type === "audio" ? "Audio recibido" : `${message.type ?? "Archivo"} recibido`}]`;
         if (!text) throw new Error("El mensaje entrante no contiene contenido legible.");
-        const saved = await persistInboundMessage({ id: message.id, from: message.from, name: message.customerProfile?.name, text, contentType: message.type ?? "unknown", mediaUrl: media?.link ?? null, referral: message.referral, sentAt: message.sendTime, payload }, isAiTestPhone(message.from));
+        const saved = await persistInboundMessage({ id: message.id, from: message.from, name: message.customerProfile?.name, text, contentType: message.type ?? "unknown", mediaUrl: media?.link ?? null, referral: message.referral, sentAt: message.sendTime, payload }, isAiTestPhone(message.from),
+          // La IA solo atiende chats que llegaron por un anuncio de Meta (el número de prueba explícito siempre, para probar).
+          { requireAdSource: process.env.AI_ONLY_META_ADS !== "false" && !isExplicitTestPhone(message.from) });
         // Si la IA va a responder, el cliente ve "escribiendo…" desde ya (no se espera: es solo visual).
         // Si la respuesta no saldría por tener costo, no se muestra "escribiendo…" para no crear expectativa.
         if (saved.aiWillReply) void (async () => {

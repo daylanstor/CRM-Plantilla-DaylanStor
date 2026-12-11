@@ -30,7 +30,8 @@ export async function recentWebhookDiagnostics() {
   return { events, totals: totals[0] };
 }
 
-export async function persistInboundMessage(message: InboundMessage, allowAiReply = false) {
+// requireAdSource: la IA solo responde si el chat llegó por un anuncio de Meta (entry_source META_AD).
+export async function persistInboundMessage(message: InboundMessage, allowAiReply = false, options: { requireAdSource?: boolean } = {}) {
   const phone = message.from.replace(/^\+/, "");
   return db().begin(async (tx) => {
     const contacts = await tx`
@@ -64,7 +65,12 @@ export async function persistInboundMessage(message: InboundMessage, allowAiRepl
           WHERE id=${conversationId} AND (free_entry_expires_at IS NULL OR free_entry_expires_at<now())`;
       }
     }
-    const aiWillReply = inserted.length === 1 && allowAiReply && ["AI", "ESCALATED"].includes(conversations[0].automation_mode);
+    let fromAd = true;
+    if (options.requireAdSource) {
+      const source = await tx`SELECT entry_source AS "entrySource" FROM conversations WHERE id=${conversationId}`;
+      fromAd = source[0]?.entrySource === "META_AD";
+    }
+    const aiWillReply = inserted.length === 1 && allowAiReply && fromAd && ["AI", "ESCALATED"].includes(conversations[0].automation_mode);
     if (aiWillReply) {
       await tx`INSERT INTO ai_response_jobs(conversation_id, due_at, handled_through)
         VALUES (${conversationId}, now() + interval '12 seconds',
