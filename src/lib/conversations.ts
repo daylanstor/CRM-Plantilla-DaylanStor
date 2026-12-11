@@ -100,6 +100,16 @@ export async function persistBusinessAppMessage(message: { id: string; to: strin
       ON CONFLICT (ycloud_message_id) DO NOTHING RETURNING id`;
     if (inserted.length) await tx`UPDATE conversations SET last_outbound_at = GREATEST(COALESCE(last_outbound_at, to_timestamp(0)), ${when.toISOString()}::timestamptz),
       updated_at = now(), inbox_state = CASE WHEN inbox_state = 'PENDING_REPLY' THEN 'RESPONDED'::inbox_state ELSE inbox_state END WHERE id = ${conversationId}`;
+    // El dueño escribió desde su celular: la IA se detiene en este chat (pasa a control humano)
+    // y se cancela cualquier respuesta automática pendiente. Se reactiva con "IA activa" en el CRM.
+    if (inserted.length) {
+      const paused = await tx`UPDATE conversations SET automation_mode='HUMAN', updated_at=now()
+        WHERE id=${conversationId} AND automation_mode IN ('AI','ESCALATED') RETURNING id`;
+      await tx`UPDATE ai_response_jobs SET generation=generation+1, status='IDLE', claimed_at=NULL, updated_at=now()
+        WHERE conversation_id=${conversationId} AND status IN ('PENDING','PROCESSING')`;
+      if (paused.length) await tx`INSERT INTO crm_audit_log(conversation_id,action,details,actor_name)
+        VALUES (${conversationId},'AI_PAUSED_BY_PHONE',${JSON.stringify({ messageId: message.id })}::text::jsonb,'WhatsApp del celular')`;
+    }
     return { conversationId: String(conversationId), inserted: inserted.length === 1 };
   });
 }
