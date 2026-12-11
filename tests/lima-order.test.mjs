@@ -61,3 +61,22 @@ test("el voucher trae producto, cantidad, día, dirección, horario y pide ubica
     assert.ok(voucher.includes(part), part);
   assert.ok(!limaVoucher(order, false).includes("Ubicación)"));
 });
+
+const { nextShowcase } = loadPureTypeScript("../src/lib/showcase.ts");
+const robot = { mediaUrl: "/products/principal.jpg", videoUrl: "/products/robot.mp4", colorsUrl: "/products/colores.jpg", followupImages: ["/products/frente.jpg", "/products/robot-rosado.jpg"] };
+
+test("presentación visual: foto, luego video, luego fotos de seguimiento, sin repetir", () => {
+  const base = { product: robot, customerText: "¿qué hace?", aiMessagesSoFar: 1, purchaseStage: false };
+  assert.deepEqual(nextShowcase({ ...base, sentUrls: [] }), { kind: "image", url: "/products/principal.jpg" });
+  assert.deepEqual(nextShowcase({ ...base, sentUrls: ["/products/principal.jpg"] }), { kind: "video", url: "/products/robot.mp4" });
+  assert.deepEqual(nextShowcase({ ...base, sentUrls: ["/products/principal.jpg", "/products/robot.mp4"] }), { kind: "image", url: "/products/frente.jpg" });
+  assert.deepEqual(nextShowcase({ ...base, customerText: "¿lo tienes en rosado?", sentUrls: ["/products/principal.jpg"] }), { kind: "image", url: "/products/robot-rosado.jpg" });
+});
+
+test("presentación visual: se detiene al comprar, tras varios mensajes o sin producto", () => {
+  const base = { product: robot, customerText: "ok", sentUrls: [], aiMessagesSoFar: 1, purchaseStage: false };
+  assert.equal(nextShowcase({ ...base, purchaseStage: true }), null);
+  assert.equal(nextShowcase({ ...base, aiMessagesSoFar: 8 }), null);
+  assert.equal(nextShowcase({ ...base, product: null }), null);
+  assert.equal(nextShowcase({ ...base, sentUrls: ["/products/principal.jpg", "/products/robot.mp4", "/products/frente.jpg", "/products/robot-rosado.jpg", "/products/colores.jpg"] }), null);
+});

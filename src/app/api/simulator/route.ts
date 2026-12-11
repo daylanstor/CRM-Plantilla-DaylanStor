@@ -5,6 +5,7 @@ import { createGeminiReply, type SandboxHistory } from "@/lib/ai";
 import { asksToResend } from "@/lib/product-intent";
 import { extractLimaOrder } from "@/lib/lima-order";
 import { limaVoucher, mayContainOrderData } from "@/lib/lima-order-rules";
+import { nextShowcase } from "@/lib/showcase";
 
 // Chat de prueba (Probar IA): el dueño escribe como cliente y la IA responde con las mismas reglas,
 // productos y fotos que en WhatsApp. No envía nada por WhatsApp ni guarda mensajes, pedidos ni etiquetas.
@@ -90,6 +91,16 @@ export async function POST(request: Request) {
     } else {
       const candidate = reply.messages.join(" ").trim();
       if (candidate) out.push({ role: "ai", text: candidate });
+      // Presentación visual: igual que en WhatsApp, la explicación va con una foto o el video en los primeros mensajes.
+      const title = reply.interestProduct || nextMemories.find((m) => m.kind === "PRODUCT_INTEREST")?.subject || "";
+      if (candidate && title && process.env.AI_SHOWCASE_ENABLED !== "false") {
+        const rows = await db()`SELECT media_url AS "mediaUrl", video_url AS "videoUrl", colors_url AS "colorsUrl", followup_images AS "followupImages"
+          FROM knowledge_entries WHERE status='APPROVED' AND category='PRODUCTO' AND title=${title} LIMIT 1`;
+        const item = nextShowcase({ product: rows[0] ? { mediaUrl: rows[0].mediaUrl, videoUrl: rows[0].videoUrl, colorsUrl: rows[0].colorsUrl, followupImages: rows[0].followupImages } : null,
+          sentUrls: history.filter((m) => m.role === "ai" && m.mediaUrl).map((m) => String(m.mediaUrl)), customerText: text,
+          aiMessagesSoFar: history.filter((m) => m.role === "ai").length, purchaseStage: memories.some((m) => m.kind === "PURCHASE_INTENT") || reply.purchaseIntent });
+        if (item) out.push({ role: "ai", kind: item.kind, mediaUrl: item.url, text: "" });
+      }
     }
     if (!out.length) out.push({ role: "note", text: "La IA no respondió a este mensaje (en WhatsApp tampoco enviaría nada)." });
     return NextResponse.json({ messages: out, memories: nextMemories.slice(0, 8), orderDone, tokens });

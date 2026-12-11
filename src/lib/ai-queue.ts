@@ -7,6 +7,7 @@ import { checkFreeSend } from "@/lib/free-send";
 import { escalationFollowup } from "@/lib/escalation-followup";
 import { isFreshCommercialIntent, isIndependentQuestion } from "@/lib/agent-context";
 import { attachLocationToLimaOrder, tryRegisterLimaOrder } from "@/lib/lima-order";
+import { nextShowcase } from "@/lib/showcase";
 
 type ClaimedJob = { conversationId: string; generation: number; handledThrough: string };
 
@@ -277,6 +278,9 @@ export async function processNextAiJob() {
         const sent = await sendYcloudText({ to: phone, body: candidate });
         sentAny = true;
         await persistOutboundMessage({ conversationId: job.conversationId, ycloudMessageId: sent.id, body: candidate, sender: "AI", payload: sent.payload });
+        // Presentación visual: en los primeros mensajes la explicación va acompañada de una foto o el video del producto.
+        try { await sendShowcase(job, phone, reply, batch, Number(priorAi[0].count)); }
+        catch (error) { console.error("[showcase] No se pudo adjuntar:", error instanceof Error ? error.message.slice(0, 200) : "error"); }
       }
     }
     await finish(job, lastInbound);
@@ -316,4 +320,29 @@ export async function processNextAiJob() {
     stopTyping?.();
   }
   return true;
+}
+
+async function sendShowcase(job: ClaimedJob, phone: string, reply: { interestProduct?: string | null; purchaseIntent: boolean }, batch: string, priorAiCount: number) {
+  if (process.env.AI_SHOWCASE_ENABLED === "false") return;
+  const [memories, sentMedia] = await Promise.all([
+    db()`SELECT kind, subject FROM contact_memories WHERE contact_id=(SELECT contact_id FROM conversations WHERE id=${job.conversationId})
+      AND kind IN ('PRODUCT_INTEREST','PURCHASE_INTENT') ORDER BY last_seen_at DESC LIMIT 4`,
+    db()`SELECT media_url AS "mediaUrl" FROM messages WHERE conversation_id=${job.conversationId} AND sender='AI'
+      AND content_type IN ('image','video') AND media_url IS NOT NULL AND status IS DISTINCT FROM 'FAILED'`,
+  ]);
+  const title = reply.interestProduct || String(memories.find((m) => m.kind === "PRODUCT_INTEREST")?.subject ?? "");
+  if (!title) return;
+  const rows = await db()`SELECT media_url AS "mediaUrl", video_url AS "videoUrl", colors_url AS "colorsUrl", followup_images AS "followupImages"
+    FROM knowledge_entries WHERE status='APPROVED' AND category='PRODUCTO' AND title=${title} LIMIT 1`;
+  const item = nextShowcase({ product: rows[0] ? { mediaUrl: rows[0].mediaUrl, videoUrl: rows[0].videoUrl, colorsUrl: rows[0].colorsUrl, followupImages: rows[0].followupImages } : null,
+    sentUrls: sentMedia.map((m) => String(m.mediaUrl)), customerText: batch, aiMessagesSoFar: priorAiCount,
+    purchaseStage: reply.purchaseIntent || memories.some((m) => m.kind === "PURCHASE_INTENT") });
+  if (!item || !await stillCurrent(job)) return;
+  const appUrl = (process.env.APP_BASE_URL ?? "").replace(/\/$/, "");
+  const link = new URL(item.url, appUrl ? `${appUrl}/` : undefined);
+  if (link.protocol !== "https:") return;
+  await new Promise((resolve) => setTimeout(resolve, 1200));
+  const sent = item.kind === "video" ? await sendYcloudVideo({ to: phone, link: link.toString() }) : await sendYcloudImage({ to: phone, link: link.toString() });
+  await persistOutboundMessage({ conversationId: job.conversationId, ycloudMessageId: sent.id, body: `${item.kind === "video" ? "Video" : "Imagen"} de ${title}`,
+    sender: "AI", contentType: item.kind, mediaUrl: item.url, payload: sent.payload });
 }
