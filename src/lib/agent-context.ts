@@ -61,7 +61,7 @@ export function isCatalogRequest(message: string) {
 
 export function isProductFollowup(message: string) {
   if (isCatalogRequest(message)) return false;
-  return /\b(verla|verlo|imagen|foto|muestrame|ensename|como es|como se ven?|detalles|caracteristicas|precio|cuanto cuesta|lo compro|la compro|comprarlo|comprarla|me interesa|puedo)\b/.test(normalizeText(message));
+  return /\b(verla|verlo|imagen|foto|muestrame|ensename|como es|como se ven?|videos?|videito|en accion|como funciona|funcionando|en movimiento|detalles|caracteristicas|precio|cuanto cuesta|lo compro|la compro|comprarlo|comprarla|me interesa|puedo)\b/.test(normalizeText(message));
 }
 
 export function isProductInquiry(message: string) {

@@ -54,6 +54,7 @@ test("el producto mencionado ahora prevalece sobre la memoria anterior", () => {
 test("consulta ajena al catálogo no hereda el producto de antes", () => {
   assert.equal(resolveProduct(products, "¿Tienen servicio de instalación?", products[0].title), null);
   assert.equal(resolveProduct(products, "Quiero verla en imagen", products[0].title)?.title, products[0].title);
+  assert.equal(resolveProduct(products, "Tienes video", products[0].title)?.title, products[0].title);
 });
 
 test("petición de catálogo no se confunde con otra foto", () => {
