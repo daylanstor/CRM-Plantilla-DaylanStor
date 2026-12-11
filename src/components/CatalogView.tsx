@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import AppSidebar from "@/components/AppSidebar";
+import { priceFromContent } from "@/lib/lima-order-rules";
 
 // Productos: vista de catálogo de las fichas PRODUCTO de la base de conocimiento.
 // Se editan en /knowledge; la IA solo usa las publicadas.
@@ -43,7 +44,7 @@ export default function CatalogView() {
       {visible.map(e => <div key={e.id} className="store-row products">
         <span className="thumb">{e.mediaUrl ? <img src={e.mediaUrl} alt={e.title} loading="lazy" onError={ev => { ev.currentTarget.style.display = "none"; }} /> : <i>Sin foto</i>}</span>
         <span><strong>{e.title}{e.videoUrl ? <i className="pill video">▶ Video</i> : null}</strong><small>{e.content.replace(/\s+/g, " ").slice(0, 140)}{e.content.length > 140 ? "…" : ""}</small></span>
-        <span><i className={`pill ${e.status.toLowerCase()}`}>{statusLabel[e.status]}</i></span>
+        <span className="product-state"><i className={`pill ${e.status.toLowerCase()}`}>{statusLabel[e.status]}</i>{priceFromContent(e.content) ? <b className="product-price">S/ {priceFromContent(e.content)!.toFixed(2)}</b> : null}</span>
         <span><a className="ghost-button small" href={`/knowledge?producto=${e.id}`}>Editar</a></span>
       </div>)}
     </div>

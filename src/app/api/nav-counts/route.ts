@@ -46,5 +46,7 @@ export async function GET(request: Request) {
     pendingOrders: orders?.pending ?? 0,
     overdueTasks: tasks?.open ?? 0,
     whatsappHandoff: handoff?.total ?? 0,
+    userName: user.name,
+    role: user.role,
   });
 }

@@ -56,6 +56,24 @@ export default function OrdersView() {
     </div>
     <nav className="store-tabs" aria-label="Estado del pedido">{tabs.map(([value, label]) => <button key={value} className={tab === value ? "active" : ""} onClick={() => setTab(value)}>{label}<b>{count(value)}</b></button>)}</nav>
     <div className="store-toolbar"><input aria-label="Buscar pedidos" placeholder="⌕  Buscar por cliente, teléfono o producto…" value={query} onChange={e => setQuery(e.target.value)} /></div>
+    <div className="m-orders" aria-label="Pedidos">
+      {loading && <p className="store-empty">Cargando pedidos…</p>}
+      {error && <p className="store-empty error">{error}</p>}
+      {!loading && !error && !visible.length && <p className="store-empty">{orders.length ? "No hay pedidos con este filtro." : "Todavía no hay pedidos."}</p>}
+      {groupByDay(visible).map(([day, list]) => <section key={day}>
+        <h3>{day}</h3>
+        <div className="m-orders-card">{list.map(o => {
+          const units = (o.items || []).reduce((sum, i) => sum + Number(i.quantity || 0), 0);
+          return <a key={o.id} href={`/?conversation=${o.conversationId}`}>
+            <span className={`m-orders-box ${(o.items || []).length > 1 ? "multi" : ""}`}>📦</span>
+            <span className="m-orders-copy"><strong>{o.contact}</strong><small>{(o.items || []).map(i => i.name).join(", ") || "Sin productos"}</small>
+              <span className="m-orders-meta">{units ? `${units} ${units === 1 ? "unidad" : "unidades"}` : ""}<i className={`pill ${o.status.toLowerCase()}`}>{o.paymentMethod === "CONTRA_ENTREGA" && o.status === "PENDING" ? "Contra entrega" : statusLabel[o.status]}</i></span>
+              {o.deliveryDay ? <small className="m-orders-delivery">🚚 {o.deliveryDay}{o.district ? ` · ${o.district}` : ""}</small> : null}</span>
+            <span className="m-orders-side"><b>{money(o.totalPen)}</b><small>{new Date(o.createdAt).toLocaleTimeString("es-PE", { hour: "numeric", minute: "2-digit", timeZone: "America/Lima" })}</small></span>
+          </a>;
+        })}</div>
+      </section>)}
+    </div>
     <div className="store-table">
       <div className="store-row head orders"><span>Cliente</span><span>Productos</span><span>Total</span><span>Cerró</span><span>Fecha</span><span>Estado</span></div>
       {loading && <p className="store-empty">Cargando pedidos…</p>}
@@ -71,4 +89,14 @@ export default function OrdersView() {
       </a>)}
     </div>
   </section></main>;
+}
+
+// Agrupa los pedidos por día (hora de Lima) para la vista del celular: "SÁB, 28 NOV".
+function groupByDay(list: Order[]) {
+  const groups = new Map<string, Order[]>();
+  for (const order of list) {
+    const label = new Date(order.createdAt).toLocaleDateString("es-PE", { weekday: "short", day: "numeric", month: "short", timeZone: "America/Lima" }).replace(/\./g, "").toUpperCase();
+    groups.set(label, [...(groups.get(label) ?? []), order]);
+  }
+  return [...groups.entries()];
 }
