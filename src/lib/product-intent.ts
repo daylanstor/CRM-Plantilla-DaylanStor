@@ -5,7 +5,9 @@ function normalize(value: string) {
 export function wantsToBuy(customerMessage: string) {
   const customer = normalize(customerMessage);
   if (/\b(no quiero comprar|no voy a comprar|ya no quiero comprar|no me interesa comprar)\b/.test(customer)) return false;
-  return /\b(comprar|comprarlo|comprarla|compra|pedido|pedirlo|pedirla|adquirir|lo llevo|la llevo|como compro)\b/.test(customer);
+  if (/\b(comprar|comprarlo|comprarla|compra|pedido|pedirlo|pedirla|adquirir|lo llevo|la llevo|me lo llevo|me la llevo|como compro)\b/.test(customer)) return true;
+  // "Sí, lo quiero", "quiero uno": quiere el producto (no "quiero verlo" ni "quiero saber").
+  return /\b(lo quiero|la quiero|los quiero|las quiero|quiero uno|quiero una|quiero 1|si,? quiero|si me interesa)\b(?!\s+(?:ver|saber|conocer|mas|informacion|info|preguntar))/.test(customer);
 }
 
 // El cliente pide ver el producto en video o funcionando ("¿tienes video?", "¿cómo funciona?", "verlo en acción").

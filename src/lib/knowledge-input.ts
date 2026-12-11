@@ -15,9 +15,11 @@ export function parseKnowledgeInput(body: unknown) {
   const status = typeof value.status === "string" ? value.status : "DRAFT";
   const mediaUrl = typeof value.mediaUrl === "string" ? value.mediaUrl.trim() : "";
   const videoUrl = typeof value.videoUrl === "string" ? value.videoUrl.trim() : "";
+  const colorsUrl = typeof value.colorsUrl === "string" ? value.colorsUrl.trim() : "";
   if (!title || title.length > 180 || !content || content.length > 12000 || !/^[A-Z_]{2,40}$/.test(category) || !["DRAFT", "APPROVED", "ARCHIVED"].includes(status)) return null;
   if (!safeMediaUrl(mediaUrl, "png|jpg|jpeg|webp")) return null;
   // WhatsApp acepta video MP4 (H.264 + AAC) de hasta 16 MB.
   if (!safeMediaUrl(videoUrl, "mp4")) return null;
-  return { title, content, category, status, mediaUrl: mediaUrl || null, videoUrl: videoUrl || null };
+  if (!safeMediaUrl(colorsUrl, "png|jpg|jpeg|webp")) return null;
+  return { title, content, category, status, mediaUrl: mediaUrl || null, videoUrl: videoUrl || null, colorsUrl: colorsUrl || null };
 }

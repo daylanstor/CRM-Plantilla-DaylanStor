@@ -142,8 +142,10 @@ export async function processNextAiJob() {
       if (!await stillCurrent(job)) return true;
       // Mismo flujo para foto o video del producto: texto, archivo y pregunta de cierre.
       const isVideo = Boolean(reply.videoRequested);
+      const isColors = !isVideo && Boolean(reply.colorsRequested);
       const kind = isVideo ? "video" : "image";
-      const label = isVideo ? "Video" : "Imagen";
+      const label = isVideo ? "Video" : isColors ? "Colores" : "Imagen";
+      const column = isVideo ? "video_url" : isColors ? "colors_url" : "media_url";
       const sendMedia = isVideo ? sendYcloudVideo : sendYcloudImage;
       const previousText = await db()`SELECT body FROM messages WHERE conversation_id=${job.conversationId}
         AND sender='AI' AND content_type='text' ORDER BY created_at DESC LIMIT 1`;
@@ -152,15 +154,16 @@ export async function processNextAiJob() {
         AND sender='AI' AND content_type=${kind} AND body=${`${label} de ${reply.productTitle}`}
         AND status IS DISTINCT FROM 'FAILED' AND created_at > now()-interval '30 minutes' LIMIT 1` : [];
       const sendImage = explicitImageRequest || !recentImage.length;
-      const detail = reply.messages.join(" ").trim();
+      // Si los colores ya se enviaron hace poco, no se anuncian de nuevo: solo va la pregunta de cierre.
+      const detail = isColors && !sendImage ? "" : reply.messages.join(" ").trim();
       if (detail && await stillCurrent(job)) {
         const sent = await sendYcloudText({ to: phone, body: detail });
         sentAny = true;
         await persistOutboundMessage({ conversationId: job.conversationId, ycloudMessageId: sent.id, body: detail, sender: "AI", payload: sent.payload });
       }
       if (sendImage) await new Promise((resolve) => setTimeout(resolve, 1200));
-      const products = reply.productTitle ? await db()`SELECT CASE WHEN ${isVideo} THEN video_url ELSE media_url END AS "mediaUrl" FROM knowledge_entries
-        WHERE status='APPROVED' AND title=${reply.productTitle} AND (CASE WHEN ${isVideo} THEN video_url ELSE media_url END) IS NOT NULL LIMIT 1` : [];
+      const products = reply.productTitle ? await db()`SELECT ${db()(column)} AS "mediaUrl" FROM knowledge_entries
+        WHERE status='APPROVED' AND title=${reply.productTitle} AND ${db()(column)} IS NOT NULL LIMIT 1` : [];
       const mediaUrl = String(products[0]?.mediaUrl ?? "");
       if (sendImage && !mediaUrl) imageError = isVideo ? "No se encontró un video aprobado para el producto solicitado." : "No se encontró una imagen aprobada para el producto solicitado.";
       else if (sendImage && await stillCurrent(job)) {
@@ -174,7 +177,7 @@ export async function processNextAiJob() {
               if (!check.ok || !check.headers.get("content-type")?.startsWith(`${kind}/`))
                 throw new Error(`${label} pública no disponible (HTTP ${check.status}).`);
             }
-            outbound = await sendMedia({ to: phone, link: link.toString(), caption: reply.productTitle ?? undefined });
+            outbound = await sendMedia({ to: phone, link: link.toString(), caption: isColors ? `Colores disponibles · ${reply.productTitle}` : reply.productTitle ?? undefined });
           } catch (error) {
             imageError = error instanceof Error ? error.message : "No se pudo enviar la imagen.";
           }
@@ -203,7 +206,8 @@ export async function processNextAiJob() {
       const closing = imageError
         ? `No pude adjuntar ${isVideo ? "el video" : "la imagen"} ahora 🙏 ¿Quieres que un asesor te ayude?`
         : reply.purchaseIntent
-          ? (askedQuantity ? "¿Quieres que un asesor te confirme disponibilidad y entrega? 😊" : "¡Perfecto! 💛 Para avanzar, cuéntame: ¿cuántos quieres y en qué distrito te encuentras? Un asesor confirmará disponibilidad, pago y entrega 📦")
+          ? isColors ? "¿Qué color te gustaría? 😊 Y cuéntame en qué distrito te encuentras para coordinar la entrega 📦"
+          : (askedQuantity ? "¿Quieres que un asesor te confirme disponibilidad y entrega? 😊" : "¡Perfecto! 💛 Para avanzar, cuéntame: ¿cuántos quieres y en qué distrito te encuentras? Un asesor confirmará disponibilidad, pago y entrega 📦")
           : "¿Qué te parece? 😊 Si quieres, te cuento de otros productos o te ayudo con tu pedido cuando gustes 💛";
       if (await stillCurrent(job)) {
         if (sendImage) await new Promise((resolve) => setTimeout(resolve, 1200));

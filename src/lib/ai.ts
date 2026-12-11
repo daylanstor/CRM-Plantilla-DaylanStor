@@ -13,7 +13,7 @@ export function isAiTestPhone(phone: string) {
 }
 
 type MediaInput = { id?: string; url: string; mimeType?: string; type: string };
-type AgentReply = { messages: string[]; productTitle?: string | null; interestProduct?: string | null; imageRequested: boolean; videoRequested?: boolean; purchaseIntent: boolean; handoffReason?: "COMPLAINT" | "UNANSWERED" | "AUDIO_UNCLEAR"; usedModel: boolean; inputTokens: number; outputTokens: number; model: string };
+type AgentReply = { messages: string[]; productTitle?: string | null; interestProduct?: string | null; imageRequested: boolean; videoRequested?: boolean; colorsRequested?: boolean; purchaseIntent: boolean; handoffReason?: "COMPLAINT" | "UNANSWERED" | "AUDIO_UNCLEAR"; usedModel: boolean; inputTokens: number; outputTokens: number; model: string };
 
 function cleanBlocks(value: unknown) {
   const raw = Array.isArray(value) ? value : typeof value === "string" ? [value] : [];
@@ -79,7 +79,7 @@ export async function createGeminiReply(input: { customerMessage: string; conver
   const [matchedKnowledge, fallbackKnowledge, approvedProducts, history, memories, mediaResults] = await Promise.all([
     db()`SELECT title, content, media_url AS "mediaUrl" FROM knowledge_entries WHERE status = 'APPROVED' AND to_tsvector('spanish', title || ' ' || content) @@ websearch_to_tsquery('spanish', ${input.customerMessage}) ORDER BY ts_rank(to_tsvector('spanish', title || ' ' || content), websearch_to_tsquery('spanish', ${input.customerMessage})) DESC LIMIT 5`,
     db()`SELECT title, content, media_url AS "mediaUrl" FROM knowledge_entries WHERE status = 'APPROVED' AND category IN ('FORMA_DE_HABLAR','REGLAS','RESTRICCIONES') ORDER BY title LIMIT 30`,
-    db()`SELECT title, content, media_url AS "mediaUrl", video_url AS "videoUrl" FROM knowledge_entries WHERE status = 'APPROVED' AND category = 'PRODUCTO' ORDER BY title LIMIT 50`,
+    db()`SELECT title, content, media_url AS "mediaUrl", video_url AS "videoUrl", colors_url AS "colorsUrl" FROM knowledge_entries WHERE status = 'APPROVED' AND category = 'PRODUCTO' ORDER BY title LIMIT 50`,
     db()`SELECT direction, sender, body, content_type AS "contentType" FROM messages WHERE conversation_id = ${input.conversationId} ORDER BY created_at DESC LIMIT 20`,
     db()`SELECT kind, subject, last_seen_at AS "lastSeenAt" FROM contact_memories
       WHERE contact_id=(SELECT contact_id FROM conversations WHERE id=${input.conversationId})
@@ -90,7 +90,7 @@ export async function createGeminiReply(input: { customerMessage: string; conver
   const missingMedia = mediaResults.some((part) => part.status === "rejected");
   const context = history.reverse().map((item) => `${item.direction === "INBOUND" ? "Cliente" : item.sender === "HUMAN" ? "Asesor" : "Asistente IA"}: ${item.body || `[${item.contentType}]`}`).join("\n");
   const lastAssistantMessage = String([...history].reverse().find((item) => item.sender === "AI" && item.contentType === "text")?.body ?? "");
-  const productKnowledge: CatalogProduct[] = approvedProducts.map((item) => ({ title: String(item.title), content: String(item.content), mediaUrl: typeof item.mediaUrl === "string" ? item.mediaUrl : null, videoUrl: typeof item.videoUrl === "string" ? item.videoUrl : null }));
+  const productKnowledge: CatalogProduct[] = approvedProducts.map((item) => ({ title: String(item.title), content: String(item.content), mediaUrl: typeof item.mediaUrl === "string" ? item.mediaUrl : null, videoUrl: typeof item.videoUrl === "string" ? item.videoUrl : null, colorsUrl: typeof item.colorsUrl === "string" ? item.colorsUrl : null }));
   const rememberedTitle = String(memories.find((item) => item.kind === "PRODUCT_INTEREST")?.subject ?? "");
   const inboundImage = (input.media ?? []).some((item) => item.type === "image");
   const loadedImages = mediaResults.flatMap((part, index) => input.media?.[index]?.type === "image" && part.status === "fulfilled" ? [part.value] : []);
@@ -209,10 +209,13 @@ export async function createGeminiReply(input: { customerMessage: string; conver
     const changesProduct = /\b(otro producto|algo diferente|uno diferente)\b/.test(normalizeText(currentMessage));
     const product = explicit ?? (changesProduct ? null : remembered);
     if (product) {
-      // Con producto claro: detalle aprobado + foto (si la hay); la cola envía después la pregunta para avanzar.
-      const hasImage = Boolean(product.mediaUrl);
-      return { messages: [introduce(`¡Qué buena elección! 😊 ${productBlurb(product)}`)], interestProduct: product.title, productTitle: hasImage ? product.title : null,
-        imageRequested: hasImage, purchaseIntent: true, usedModel: audioInputTokens > 0, inputTokens: audioInputTokens, outputTokens: audioOutputTokens, model };
+      // Con producto claro: si tiene imagen de colores, se envía para que elija su color; si no, la foto principal.
+      // La cola envía después la pregunta para avanzar.
+      const hasColors = Boolean(product.colorsUrl);
+      const hasImage = hasColors || Boolean(product.mediaUrl);
+      const lead = hasColors ? `¡Qué buena elección! 😊 Te muestro los colores disponibles del ${product.title} 💛` : `¡Qué buena elección! 😊 ${productBlurb(product)}`;
+      return { messages: [introduce(lead)], interestProduct: product.title, productTitle: hasImage ? product.title : null,
+        imageRequested: hasImage, colorsRequested: hasColors, purchaseIntent: true, usedModel: audioInputTokens > 0, inputTokens: audioInputTokens, outputTokens: audioOutputTokens, model };
     }
     const menu = productMenu(productKnowledge);
     const answer = menu

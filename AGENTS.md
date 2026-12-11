@@ -46,3 +46,7 @@ CRM comercial para WhatsApp con agente de IA. Next.js 15, PostgreSQL, YCloud (Wh
 - `knowledge_entries.video_url` (migración 021). Campo "Video del producto" en Vendedor IA; MP4 en `/products/*.mp4` o URL HTTPS.
 - Si el cliente pide video ("¿tienes video?", "¿cómo funciona?", "en acción") y el producto detectado tiene video, la IA lo envía con `sendYcloudVideo` en lugar de la foto (`requestedProductVideo`).
 - Fotos y video del perrito robot en `public/products/perrito-robot-*.jpg` y `perrito-robot.mp4`.
+
+## Imagen de colores por producto
+- `knowledge_entries.colors_url` (migración 022). Campo "Imagen de colores" en Vendedor IA.
+- Cuando el cliente dice que lo quiere (`wantsToBuy`: "sí quiero", "lo quiero", "quiero uno", "me lo llevo"…), la IA envía la imagen de colores y pregunta color y distrito. No la reenvía si ya se mandó en los últimos 30 min.

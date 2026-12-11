@@ -145,3 +145,12 @@ test("acepta video MP4 seguro y rechaza otros formatos", () => {
   assert.equal(parseKnowledgeInput({ ...entry, videoUrl: "http://inseguro.example/v.mp4" }), null);
   assert.equal(parseKnowledgeInput(entry)?.videoUrl, null);
 });
+
+test("reconoce cuando el cliente dice que lo quiere", () => {
+  assert.equal(wantsToBuy("Sí, lo quiero"), true);
+  assert.equal(wantsToBuy("si quiero"), true);
+  assert.equal(wantsToBuy("quiero uno"), true);
+  assert.equal(wantsToBuy("sí quiero verlo"), false);
+  assert.equal(wantsToBuy("quiero saber el precio"), false);
+  assert.equal(requestedProductAsset("sí quiero verla", "¿Te gustaría verla?"), true);
+});

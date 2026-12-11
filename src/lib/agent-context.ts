@@ -1,4 +1,4 @@
-export type CatalogProduct = { title: string; content: string; mediaUrl: string | null; videoUrl?: string | null };
+export type CatalogProduct = { title: string; content: string; mediaUrl: string | null; videoUrl?: string | null; colorsUrl?: string | null };
 
 export function normalizeText(value: string) {
   return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
