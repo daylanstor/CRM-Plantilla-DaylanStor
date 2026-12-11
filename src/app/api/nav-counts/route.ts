@@ -29,11 +29,20 @@ export async function GET(request: Request) {
     JOIN conversations conversation ON conversation.id = task.conversation_id
     WHERE task.status = 'OPEN' AND task.due_at < now()
       AND (${assignedUserId}::uuid IS NULL OR conversation.assigned_user_id = ${assignedUserId}::uuid)`;
+  // Mismas reglas que la lista "Atender en mi WhatsApp".
+  const [handoff] = await db()`
+    SELECT COUNT(*)::int AS total FROM conversations conversation
+    WHERE conversation.last_inbound_at > now() - interval '30 days'
+      AND (conversation.last_inbound_at <= now() - interval '12 hours' OR conversation.entry_source <> 'META_AD')
+      AND (conversation.handoff_done_at IS NULL OR conversation.handoff_done_at < conversation.last_inbound_at)
+      AND conversation.lead_level NOT IN ('WON','LOST')
+      AND (${assignedUserId}::uuid IS NULL OR conversation.assigned_user_id = ${assignedUserId}::uuid)`;
   return NextResponse.json({
     conversations: row?.total ?? 0,
     attention: row?.attention ?? 0,
     sales: row?.sales ?? 0,
     pendingOrders: orders?.pending ?? 0,
     overdueTasks: tasks?.open ?? 0,
+    whatsappHandoff: handoff?.total ?? 0,
   });
 }
