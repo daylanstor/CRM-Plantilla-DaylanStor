@@ -132,7 +132,7 @@ export default function PanelPrincipal() {
   };
   const visible = WIDGETS.filter(([id]) => !hidden.includes(id));
   const widget = (id: WidgetId, title: string, body: React.ReactNode, subtitle?: string, extra?: React.ReactNode) =>
-    <article className={`pp-card pp-${id}`} key={id}>
+    <article className={`pp-card pp-w-${id}`} key={id}>
       <header><div><h2>{title}</h2>{subtitle && <p>{subtitle}</p>}</div>{extra}{editing && <button type="button" className="pp-remove" onClick={() => saveHidden([...hidden, id])} aria-label={`Quitar ${title}`}>✕</button>}</header>
       {body}
     </article>;
@@ -265,8 +265,8 @@ function ClientsChart({ series, granularity }: { series: Point[]; granularity: s
   const W = 640, left = 62, right = 10, plot = W - left - right;
   const n = series.length, step = n > 1 ? plot / (n - 1) : 0;
   const x = (i: number) => left + (n > 1 ? i * step : plot / 2);
-  const clientsMax = niceMax(Math.max(...series.map((p) => p.clients), 1));
-  const saleMax = niceMax(Math.max(...series.map((p) => p.withSale), 1));
+  const clientsMax = niceMax(Math.max(...series.map((p) => p.clients), 2));
+  const saleMax = niceMax(Math.max(...series.map((p) => p.withSale), 2));
   const rates = series.map((p) => p.clients ? p.withSale / p.clients : 0);
   const rateMax = Math.max(0.1, niceMax(Math.max(...rates, 0.01)));
   const block = (top: number, height: number, max: number, format: (v: number) => string) => [0.5, 1].map((f) =>
@@ -296,7 +296,7 @@ function ClientsChart({ series, granularity }: { series: Point[]; granularity: s
 function SalesChart({ series, granularity }: { series: Point[]; granularity: string }) {
   const W = 640, H = 290, left = 48, right = 14, top = 12, bottom = 34, plot = W - left - right, height = H - top - bottom;
   const n = series.length;
-  const max = niceMax(Math.max(...series.map((p) => p.orders), 1));
+  const max = niceMax(Math.max(...series.map((p) => p.orders), 5));
   const x = (i: number) => left + (n > 1 ? i * plot / (n - 1) : plot / 2);
   const pts = series.map((p, i) => [x(i), +(top + height - (p.orders / max) * height).toFixed(1)] as [number, number]);
   const ticks = [0, 0.2, 0.4, 0.6, 0.8, 1];
@@ -331,7 +331,7 @@ function Heatmap({ data, editing, onRemove }: { data: { activity: Cell[]; sales:
         return <i key={name} style={{ background: color(v) }} title={`${name} ${String(hour).padStart(2, "0")}:00–${String(hour + 2).padStart(2, "0")}:59 · ${num(v)} ${mode === "activity" ? "mensajes" : "pedidos"}`} />; })}</div>)}
       <div className="pp-heat-row pp-heat-days"><span />{days.map((name, index) => <b key={name} title={name}>{index + 1}</b>)}</div>
     </div>
-    <div className="pp-legend"><span>0</span><i /><span>{num(max)}</span></div>
+    <div className="pp-legend"><div><span>0</span><span>{num(max)}</span></div><i /></div>
     <p className="pp-note">Días: 1 = lunes … 7 = domingo. Horas en bloques de 3 h (hora de Lima).</p>
   </article>;
 }
