@@ -81,7 +81,9 @@ async function transcribeAudio(model: string, audio: Awaited<ReturnType<typeof d
   return { transcript: null as string | null, inputTokens, outputTokens, diag };
 }
 
-export async function createGeminiReply(input: { customerMessage: string; conversationId: string; media?: MediaInput[]; firstReply: boolean; serviceCaseOpen?: boolean }): Promise<AgentReply> {
+// sandbox: chat de prueba del CRM (Probar IA). Trae el historial y la memoria desde el navegador y no lee ni escribe la conversación.
+export type SandboxHistory = { history: Array<{ direction: "INBOUND" | "OUTBOUND"; sender: "AI" | "HUMAN" | null; body: string; contentType: string }>; memories: Array<{ kind: string; subject: string }> };
+export async function createGeminiReply(input: { customerMessage: string; conversationId: string; media?: MediaInput[]; firstReply: boolean; serviceCaseOpen?: boolean; sandbox?: SandboxHistory }): Promise<AgentReply> {
   if (!aiProvider()) throw new Error("La IA no está configurada: falta GOOGLE_AI_API_KEY u OPENROUTER_API_KEY.");
   const model = process.env.GOOGLE_AI_MODEL;
   if (!model) throw new Error("GOOGLE_AI_MODEL no está configurado.");
@@ -89,8 +91,10 @@ export async function createGeminiReply(input: { customerMessage: string; conver
     db()`SELECT title, content, media_url AS "mediaUrl" FROM knowledge_entries WHERE status = 'APPROVED' AND to_tsvector('spanish', title || ' ' || content) @@ websearch_to_tsquery('spanish', ${input.customerMessage}) ORDER BY ts_rank(to_tsvector('spanish', title || ' ' || content), websearch_to_tsquery('spanish', ${input.customerMessage})) DESC LIMIT 5`,
     db()`SELECT title, content, media_url AS "mediaUrl" FROM knowledge_entries WHERE status = 'APPROVED' AND category IN ('FORMA_DE_HABLAR','REGLAS','RESTRICCIONES') ORDER BY title LIMIT 30`,
     db()`SELECT title, content, media_url AS "mediaUrl", video_url AS "videoUrl", colors_url AS "colorsUrl" FROM knowledge_entries WHERE status = 'APPROVED' AND category = 'PRODUCTO' ORDER BY title LIMIT 50`,
-    db()`SELECT direction, sender, body, content_type AS "contentType" FROM messages WHERE conversation_id = ${input.conversationId} ORDER BY created_at DESC LIMIT 20`,
-    db()`SELECT kind, subject, last_seen_at AS "lastSeenAt" FROM contact_memories
+    input.sandbox ? Promise.resolve(input.sandbox.history.slice(-20).reverse() as Array<Record<string, any>>)
+      : db()`SELECT direction, sender, body, content_type AS "contentType" FROM messages WHERE conversation_id = ${input.conversationId} ORDER BY created_at DESC LIMIT 20`,
+    input.sandbox ? Promise.resolve(input.sandbox.memories.slice(0, 8) as Array<Record<string, any>>)
+      : db()`SELECT kind, subject, last_seen_at AS "lastSeenAt" FROM contact_memories
       WHERE contact_id=(SELECT contact_id FROM conversations WHERE id=${input.conversationId})
       ORDER BY last_seen_at DESC LIMIT 8`,
     Promise.allSettled((input.media ?? []).map(downloadMedia)),

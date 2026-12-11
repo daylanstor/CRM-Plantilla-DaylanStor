@@ -36,9 +36,22 @@ export async function tryRegisterLimaOrder(input: { conversationId: string; batc
     db()`SELECT direction, sender, body FROM messages WHERE conversation_id=${input.conversationId} ORDER BY created_at DESC LIMIT 30`,
   ]);
   if (existing.length || !intent.length || !catalog.length) return null;
+  const chat = [...history].reverse().map((m) => `${m.direction === "INBOUND" ? "Cliente" : m.sender === "HUMAN" ? "Asesor" : "Tienda"}: ${String(m.body ?? "").slice(0, 400)}`).join("\n");
+  const extracted = await extractLimaOrder(chat, catalog.map((p) => ({ title: String(p.title), content: String(p.content) })));
+  if (!extracted) return null;
+  const { order, raw, inputTokens, outputTokens } = extracted;
+  if (!order) return null;
+  const orderId = await saveLimaOrder(input.conversationId, order);
+  if (!orderId) return null;
+  return { voucher: limaVoucher(order, raw?.hasLocation !== true), orderId, inputTokens, outputTokens, model };
+}
+
+// Lee la conversación con la IA y devuelve el pedido validado (o null si aún no está confirmado). No guarda nada.
+export async function extractLimaOrder(chat: string, catalog: Array<{ title: string; content: string }>): Promise<{ order: ValidOrder | null; raw: ExtractedOrder | null; inputTokens: number; outputTokens: number; model: string } | null> {
+  const model = process.env.GOOGLE_AI_MODEL;
+  if (!model || !catalog.length) return null;
   const today = limaToday();
   const weekday = WEEKDAYS[new Date(`${today}T12:00:00Z`).getUTCDay()];
-  const chat = [...history].reverse().map((m) => `${m.direction === "INBOUND" ? "Cliente" : m.sender === "HUMAN" ? "Asesor" : "Tienda"}: ${String(m.body ?? "").slice(0, 400)}`).join("\n");
   const products = catalog.map((p) => `- ${p.title}\n${String(p.content).split("\n").filter((line) => /color|rosado|blanco|plomo|negro|azul|rojo|gris|precio/i.test(line)).slice(0, 8).join("\n")}`).join("\n");
   const prompt = `Analiza esta conversación de WhatsApp de una tienda en Perú y extrae el pedido del cliente. Hoy es ${weekday} ${today} (hora de Lima).
 Devuelve SOLO JSON con este formato:
@@ -62,12 +75,9 @@ ${chat}`;
   const outputTokens = Number(response.payload?.usageMetadata?.candidatesTokenCount ?? 0);
   if (!response.ok) return null;
   const raw = parseJson(responseText(response.payload)) as ExtractedOrder | null;
-  const order = validateLimaOrder(raw, catalog.map((p) => ({ title: String(p.title), content: String(p.content) })), today, DELIVERY_ZONES.notCovered);
+  const order = validateLimaOrder(raw, catalog, today, DELIVERY_ZONES.notCovered);
   console.info("[lima-order]", JSON.stringify({ confirmed: raw?.confirmed ?? null, valid: Boolean(order) }));
-  if (!order) return null;
-  const orderId = await saveLimaOrder(input.conversationId, order);
-  if (!orderId) return null;
-  return { voucher: limaVoucher(order, raw?.hasLocation !== true), orderId, inputTokens, outputTokens, model };
+  return { order, raw, inputTokens, outputTokens, model };
 }
 
 async function saveLimaOrder(conversationId: string, order: ValidOrder) {
