@@ -1,15 +1,16 @@
 import { db } from "@/lib/database";
 import { isAiTestPhone } from "@/lib/ai";
 import { persistOutboundMessage } from "@/lib/conversations";
-import { sendYcloudImage, sendYcloudText } from "@/lib/ycloud";
-import { dueFollowupStep, isQuietHourLima, shortProductName } from "@/lib/followup-steps";
+import { sendYcloudImage, sendYcloudTemplate, sendYcloudText } from "@/lib/ycloud";
+import { dueFollowupStep, isQuietHourLima, promoText, shortProductName } from "@/lib/followup-steps";
 
 let lastRun = 0;
 
-async function unsentImage(conversationId: string, images: string[]) {
+// Primera imagen aún no enviada en el chat (con conversationId null no se revisa: sirve para repetir una si ya se usaron todas).
+async function unsentImage(conversationId: string | null, images: string[]) {
   const appUrl = (process.env.APP_BASE_URL ?? "").replace(/\/$/, "");
   for (const path of images.filter(Boolean)) {
-    const used = await db()`SELECT 1 FROM messages WHERE conversation_id=${conversationId} AND sender='AI' AND content_type='image'
+    const used = conversationId === null ? [] : await db()`SELECT 1 FROM messages WHERE conversation_id=${conversationId} AND sender='AI' AND content_type='image'
       AND media_url=${path} AND status IS DISTINCT FROM 'FAILED' LIMIT 1`;
     if (used.length) continue;
     try {
@@ -44,17 +45,37 @@ export async function processFollowups() {
     const minutes = (Date.now() - lastInbound.getTime()) / 60_000;
     const next = dueFollowupStep(minutes, Number(row.step));
     if (!next) continue;
+    // Las promociones se activan con FOLLOWUP_PROMOS_ENABLED=true cuando Meta apruebe las plantillas (sin consumir el paso antes).
+    if (next.template && process.env.FOLLOWUP_PROMOS_ENABLED !== "true") continue;
     // Se reserva el paso antes de enviar para que nunca salga dos veces.
     const claimed = await db()`UPDATE conversations SET followup_anchor=last_inbound_at, followup_step=${next.step}
       WHERE id=${row.id} AND last_inbound_at=${lastInbound.toISOString()}::timestamptz AND automation_mode='AI'
         AND (followup_anchor IS DISTINCT FROM last_inbound_at OR followup_step < ${next.step}) RETURNING id`;
     if (!claimed.length) continue;
-    // Tipo 2 (promociones, 24-48 h): requiere plantillas aprobadas por Meta; hasta configurarlas no se envía.
+    const product = shortProductName(row.product ? String(row.product) : null);
+    const images = Array.isArray(row.images) ? row.images.map(String).filter(Boolean) : [];
+    if (next.template) {
+      // Tipo 2 (promociones): plantilla aprobada por Meta.
+      try {
+        const image = await unsentImage(String(row.id), images) ?? await unsentImage(null, images.slice(0, 1));
+        const message = await sendYcloudTemplate({ to: String(row.phone), name: next.template, language: process.env.FOLLOWUP_TEMPLATE_LANGUAGE || "es",
+          imageLink: image?.link, bodyParams: [product] });
+        const body = promoText(next.template, product);
+        await persistOutboundMessage({ conversationId: String(row.id), ycloudMessageId: message.id, body, sender: "AI",
+          contentType: image ? "image" : "text", mediaUrl: image?.path ?? null, payload: message.payload });
+        await db()`INSERT INTO crm_audit_log(conversation_id,action,details,actor_name)
+          VALUES (${row.id},'AUTO_FOLLOWUP',${JSON.stringify({ step: next.step, afterMinutes: next.afterMinutes, template: next.template })}::jsonb,'Asistente IA')`;
+        sent++;
+      } catch (error) {
+        console.error("[followup] No se pudo enviar la promoción:", error instanceof Error ? error.message.slice(0, 200) : "error desconocido");
+      }
+      continue;
+    }
     if (!next.text) continue;
-    const body = next.text(shortProductName(row.product ? String(row.product) : null));
+    const body = next.text(product);
     try {
       // Pasos con imagen: la primera imagen de seguimiento que aún no se envió en este chat, con el mensaje como texto.
-      const image = next.withImage ? await unsentImage(String(row.id), Array.isArray(row.images) ? row.images.map(String) : []) : null;
+      const image = next.withImage ? await unsentImage(String(row.id), images) : null;
       if (image) {
         const message = await sendYcloudImage({ to: String(row.phone), link: image.link, caption: body });
         await persistOutboundMessage({ conversationId: String(row.id), ycloudMessageId: message.id, body, sender: "AI", contentType: "image", mediaUrl: image.path, payload: message.payload });

@@ -193,3 +193,12 @@ test("imágenes de seguimiento: una por línea, solo imágenes válidas", () => 
   assert.equal(parseKnowledgeInput({ ...base, followupImages: ["/products/video.mp4"] }), null);
   assert.deepEqual(parseKnowledgeInput(base).followupImages, []);
 });
+
+test("promociones de seguimiento: plantillas a las 24, 36 y 48 h", () => {
+  const { dueFollowupStep, promoText } = loadPureTypeScript("../src/lib/followup-steps.ts");
+  assert.equal(dueFollowupStep(1450, 5).template, "seguimiento_promo_24h");
+  assert.equal(dueFollowupStep(2200, 6).template, "seguimiento_promo_36h");
+  assert.equal(dueFollowupStep(2900, 7).template, "seguimiento_promo_48h");
+  assert.match(promoText("seguimiento_promo_24h", "el perro robot 8 ruedas"), /te interesó el perro robot 8 ruedas 💛 Tenemos un \*5 % de descuento\*/);
+  assert.match(promoText("seguimiento_promo_48h", "el perro robot 8 ruedas"), /10 % de descuento\* en el perro robot/);
+});
