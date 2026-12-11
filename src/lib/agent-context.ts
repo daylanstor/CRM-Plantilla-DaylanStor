@@ -109,7 +109,7 @@ export function finishWithQuestion(answer: string, question: string) {
   if (tail.endsWith("?")) return clean;
   // Si el mensaje ya termina pidiendo datos ("compárteme tu nombre…", "envíame la captura…"), no se suma otra pregunta.
   const lastSentence = tail.split(/[.!?¡¿]\s/).pop() ?? tail;
-  if (/(comp[aá]rteme|d[ií]me|cu[eé]ntame|ind[ií]came|env[ií]ame|p[aá]same|escr[ií]beme|conf[ií]rmame|m[aá]ndame|ay[uú]dame con)/i.test(lastSentence)) return clean;
+  if (/\b(comp[aá]rteme|d[ií]me|cu[eé]ntame|ind[ií]came|env[ií]ame|p[aá]same|escr[ií]beme|conf[ií]rmame|m[aá]ndame|ay[uú]dame con)\b/i.test(lastSentence)) return clean;
   return `${clean} ${question}`;
 }
 
