@@ -1,7 +1,7 @@
 import { db } from "@/lib/database";
 import { aiProvider, generateContent } from "@/lib/ai-provider";
 import { BRAND, DELIVERY_ZONES } from "@/lib/brand";
-import { requestedProductAsset, requestedProductVideo, wantsToBuy } from "@/lib/product-intent";
+import { requestedProductAsset, requestedProductColors, requestedProductVideo, wantsToBuy } from "@/lib/product-intent";
 import { explicitProduct, finishWithQuestion, isBusinessQuestion, isCatalogRequest, isLocationQuestion, findDistrict, isProductInquiry, normalizeText, productBlurb, productMenu, resolveProduct, type CatalogProduct } from "@/lib/agent-context";
 import { isComplaint, needsHumanForUnknown, parseAudioTranscript } from "@/lib/agent-escalation";
 import { isClosingMessage } from "@/lib/escalation-followup";
@@ -238,9 +238,12 @@ export async function createGeminiReply(input: { customerMessage: string; conver
   // Si piden video y el producto tiene uno aprobado, se envía el video en lugar de la foto.
   const willAttachVideo = Boolean(detectedProduct?.videoUrl) && !catalogRequest && !declinesProduct && !businessQuestion &&
     requestedProductVideo(currentMessage);
-  const willAttachImage = !willAttachVideo && Boolean(detectedProduct?.mediaUrl) && !catalogRequest && !declinesProduct && !businessQuestion &&
-    (requestedProductAsset(currentMessage, lastAssistantMessage) || Boolean(explicit && isProductInquiry(currentMessage)));
-  const attachment = willAttachVideo ? "el video" : "la imagen";
+  // Si preguntan por colores y hay imagen de colores aprobada, va esa en lugar de la foto principal.
+  const willAttachColors = !willAttachVideo && Boolean(detectedProduct?.colorsUrl) && !catalogRequest && !declinesProduct && !businessQuestion &&
+    requestedProductColors(currentMessage);
+  const willAttachImage = willAttachColors || (!willAttachVideo && Boolean(detectedProduct?.mediaUrl) && !catalogRequest && !declinesProduct && !businessQuestion &&
+    (requestedProductAsset(currentMessage, lastAssistantMessage) || Boolean(explicit && isProductInquiry(currentMessage))));
+  const attachment = willAttachVideo ? "el video" : willAttachColors ? "la imagen de colores" : "la imagen";
   const prompt = `Eres el asistente de IA de ${brand} por WhatsApp. Responde solo en español peruano, amable, breve y natural.
 
 REGLAS OBLIGATORIAS:
@@ -309,7 +312,7 @@ ${currentMessage}`;
   if (willAttachImage || willAttachVideo) answer = answer.replace(/\s*¿[^¿?]{0,180}\?\s*$/, "").trim();
   else answer = finishWithQuestion(answer, purchaseIntent ? "¿En qué distrito te encuentras?" : catalogRequest ? "¿Cuál de estos productos te interesa conocer?" : detectedProduct ? "¿Qué detalle te gustaría conocer?" : "¿En qué más puedo ayudarte?");
   return { messages: [answer], interestProduct: declinesProduct ? null : detectedProduct?.title ?? null, productTitle: willAttachImage || willAttachVideo ? detectedProduct?.title : null,
-    imageRequested: willAttachImage, videoRequested: willAttachVideo, purchaseIntent, usedModel: true,
+    imageRequested: willAttachImage, videoRequested: willAttachVideo, colorsRequested: willAttachColors, purchaseIntent, usedModel: true,
     inputTokens: audioInputTokens + Number(payload?.usageMetadata?.promptTokenCount ?? 0),
     outputTokens: audioOutputTokens + Number(payload?.usageMetadata?.candidatesTokenCount ?? 0), model };
 }

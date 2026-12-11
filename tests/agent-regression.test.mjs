@@ -11,7 +11,7 @@ function loadPureTypeScript(path) {
   return module.exports;
 }
 
-const { requestedProductAsset, requestedProductVideo, wantsToBuy } = loadPureTypeScript("../src/lib/product-intent.ts");
+const { requestedProductAsset, requestedProductColors, requestedProductVideo, wantsToBuy } = loadPureTypeScript("../src/lib/product-intent.ts");
 const { parseKnowledgeInput } = loadPureTypeScript("../src/lib/knowledge-input.ts");
 const { resolveProduct, isCatalogRequest, isProductInquiry, isLocationQuestion, isBusinessQuestion, isFreshCommercialIntent, isIndependentQuestion, finishWithQuestion } = loadPureTypeScript("../src/lib/agent-context.ts");
 const { isComplaint, needsHumanForUnknown, parseAudioTranscript } = loadPureTypeScript("../src/lib/agent-escalation.ts");
@@ -55,6 +55,7 @@ test("consulta ajena al catálogo no hereda el producto de antes", () => {
   assert.equal(resolveProduct(products, "¿Tienen servicio de instalación?", products[0].title), null);
   assert.equal(resolveProduct(products, "Quiero verla en imagen", products[0].title)?.title, products[0].title);
   assert.equal(resolveProduct(products, "Tienes video", products[0].title)?.title, products[0].title);
+  assert.equal(resolveProduct(products, "Tienes colores", products[0].title)?.title, products[0].title);
 });
 
 test("petición de catálogo no se confunde con otra foto", () => {
@@ -135,6 +136,10 @@ test("detecta cuando el cliente pide el video del producto", () => {
   assert.equal(requestedProductVideo("quiero verlo en acción"), true);
   assert.equal(requestedProductVideo("¿Cuánto cuesta?"), false);
   assert.equal(requestedProductVideo("quiero comprar el del video"), false);
+  assert.equal(requestedProductColors("Tienes colores"), true);
+  assert.equal(requestedProductColors("¿En qué color viene?"), true);
+  assert.equal(requestedProductColors("¿Cuánto cuesta?"), false);
+  assert.equal(requestedProductColors("lo quiero en rosado, qué colores hay"), false);
 });
 
 test("acepta video MP4 seguro y rechaza otros formatos", () => {

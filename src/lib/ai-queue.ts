@@ -2,7 +2,7 @@ import { db } from "@/lib/database";
 import { createGeminiReply, isAiTestPhone } from "@/lib/ai";
 import { persistAiUsage, persistOutboundMessage, recordAgentMilestones } from "@/lib/conversations";
 import { keepYcloudTyping, sendYcloudImage, sendYcloudText, sendYcloudVideo } from "@/lib/ycloud";
-import { requestedProductAsset } from "@/lib/product-intent";
+import { requestedProductAsset, requestedProductColors } from "@/lib/product-intent";
 import { escalationFollowup } from "@/lib/escalation-followup";
 import { isFreshCommercialIntent, isIndependentQuestion } from "@/lib/agent-context";
 
@@ -152,7 +152,7 @@ export async function processNextAiJob() {
       const sendMedia = isVideo ? sendYcloudVideo : sendYcloudImage;
       const previousText = await db()`SELECT body FROM messages WHERE conversation_id=${job.conversationId}
         AND sender='AI' AND content_type='text' ORDER BY created_at DESC LIMIT 1`;
-      const explicitImageRequest = isVideo || requestedProductAsset(batch, String(previousText[0]?.body ?? ""));
+      const explicitImageRequest = isVideo || (isColors && requestedProductColors(batch)) || requestedProductAsset(batch, String(previousText[0]?.body ?? ""));
       const recentImage = reply.productTitle ? await db()`SELECT id FROM messages WHERE conversation_id=${job.conversationId}
         AND sender='AI' AND content_type=${kind} AND body=${`${label} de ${reply.productTitle}`}
         AND status IS DISTINCT FROM 'FAILED' AND created_at > now()-interval '30 minutes' LIMIT 1` : [];
@@ -205,13 +205,18 @@ export async function processNextAiJob() {
       // Cierre suave y sin repetir la misma pregunta de cantidad/distrito.
       const recentAi = await db()`SELECT body FROM messages WHERE conversation_id=${job.conversationId}
         AND sender='AI' AND content_type='text' ORDER BY created_at DESC LIMIT 8`;
-      const askedQuantity = recentAi.some((item) => /cu[aá]ntos|en qu[eé] distrito/i.test(String(item.body ?? "")));
+      // Solo se ofrecen "otros productos" si de verdad hay más de uno aprobado.
+      const approvedProducts = await db()`SELECT COUNT(*)::int AS count FROM knowledge_entries WHERE status='APPROVED' AND category='PRODUCTO'`;
+      const askedQuantity =recentAi.some((item) => /cu[aá]ntos|en qu[eé] distrito/i.test(String(item.body ?? "")));
       const closing = imageError
         ? `No pude adjuntar ${isVideo ? "el video" : "la imagen"} ahora 🙏 ¿Quieres que un asesor te ayude?`
         : reply.purchaseIntent
           ? isColors ? "¿Qué color te gustaría? 😊 Y cuéntame en qué distrito te encuentras para coordinar la entrega 📦"
           : (askedQuantity ? "¿Quieres que un asesor te confirme disponibilidad y entrega? 😊" : "¡Perfecto! 💛 Para avanzar, cuéntame: ¿cuántos quieres y en qué distrito te encuentras? Un asesor confirmará disponibilidad, pago y entrega 📦")
-          : "¿Qué te parece? 😊 Si quieres, te cuento de otros productos o te ayudo con tu pedido cuando gustes 💛";
+          : isColors ? "¿Qué color te gusta más? 😊 Si te animas, te ayudo con tu pedido 💛"
+          : Number(approvedProducts[0]?.count ?? 0) > 1
+            ? "¿Qué te parece? 😊 Si quieres, te cuento de otros productos o te ayudo con tu pedido cuando gustes 💛"
+            : "¿Qué te parece? 😊 Si te animas, te ayudo con tu pedido cuando gustes 💛";
       if (await stillCurrent(job)) {
         if (sendImage) await new Promise((resolve) => setTimeout(resolve, 1200));
         const sent = await sendYcloudText({ to: phone, body: closing });

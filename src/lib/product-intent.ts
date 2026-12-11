@@ -17,6 +17,13 @@ export function requestedProductVideo(customerMessage: string) {
   return /\b(videos?|videito|en accion|como funciona|funcionando|moviendose|en movimiento)\b/.test(customer);
 }
 
+// El cliente pregunta por los colores ("¿tienes colores?", "¿en qué colores viene?").
+export function requestedProductColors(customerMessage: string) {
+  const customer = normalize(customerMessage);
+  if (wantsToBuy(customer)) return false;
+  return /\b(colou?r(?:es)?|tonos)\b/.test(customer);
+}
+
 export function requestedProductAsset(customerMessage: string, lastAssistantMessage = "") {
   // El marcador interno del webhook describe un archivo recibido; no es una petición de foto.
   const customer = normalize(customerMessage).replace(/\[imagen recibida\]/g, "").trim();
