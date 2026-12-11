@@ -11,7 +11,7 @@ function loadPureTypeScript(path) {
   return module.exports;
 }
 
-const { requestedProductAsset, requestedProductColors, requestedProductVideo, wantsToBuy } = loadPureTypeScript("../src/lib/product-intent.ts");
+const { asksToResend, requestedProductAsset, requestedProductColors, requestedProductVideo, wantsToBuy } = loadPureTypeScript("../src/lib/product-intent.ts");
 const { parseKnowledgeInput } = loadPureTypeScript("../src/lib/knowledge-input.ts");
 const { resolveProduct, isCatalogRequest, isProductInquiry, isLocationQuestion, isBusinessQuestion, isFreshCommercialIntent, isIndependentQuestion, finishWithQuestion } = loadPureTypeScript("../src/lib/agent-context.ts");
 const { isComplaint, needsHumanForUnknown, parseAudioTranscript } = loadPureTypeScript("../src/lib/agent-escalation.ts");
@@ -137,6 +137,10 @@ test("detecta cuando el cliente pide el video del producto", () => {
   assert.equal(requestedProductVideo("¿Cuánto cuesta?"), false);
   assert.equal(requestedProductVideo("quiero comprar el del video"), false);
   assert.equal(requestedProductColors("Tienes colores"), true);
+  assert.equal(asksToResend("mándame la foto otra vez"), true);
+  assert.equal(asksToResend("no me cargó el video"), true);
+  assert.equal(asksToResend("Tienes colores"), false);
+  assert.equal(asksToResend("muéstrame la foto"), false);
   assert.equal(requestedProductColors("¿En qué color viene?"), true);
   assert.equal(requestedProductColors("¿Cuánto cuesta?"), false);
   assert.equal(requestedProductColors("lo quiero en rosado, qué colores hay"), false);

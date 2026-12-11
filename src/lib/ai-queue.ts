@@ -2,7 +2,7 @@ import { db } from "@/lib/database";
 import { createGeminiReply, isAiTestPhone } from "@/lib/ai";
 import { persistAiUsage, persistOutboundMessage, recordAgentMilestones } from "@/lib/conversations";
 import { keepYcloudTyping, sendYcloudImage, sendYcloudText, sendYcloudVideo } from "@/lib/ycloud";
-import { requestedProductAsset, requestedProductColors } from "@/lib/product-intent";
+import { asksToResend } from "@/lib/product-intent";
 import { escalationFollowup } from "@/lib/escalation-followup";
 import { isFreshCommercialIntent, isIndependentQuestion } from "@/lib/agent-context";
 
@@ -150,14 +150,15 @@ export async function processNextAiJob() {
       const label = isVideo ? "Video" : isColors ? "Colores" : "Imagen";
       const column = isVideo ? "video_url" : isColors ? "colors_url" : "media_url";
       const sendMedia = isVideo ? sendYcloudVideo : sendYcloudImage;
-      const previousText = await db()`SELECT body FROM messages WHERE conversation_id=${job.conversationId}
-        AND sender='AI' AND content_type='text' ORDER BY created_at DESC LIMIT 1`;
-      const explicitImageRequest = isVideo || (isColors && requestedProductColors(batch)) || requestedProductAsset(batch, String(previousText[0]?.body ?? ""));
-      const recentImage = reply.productTitle ? await db()`SELECT id FROM messages WHERE conversation_id=${job.conversationId}
-        AND sender='AI' AND content_type=${kind} AND body=${`${label} de ${reply.productTitle}`}
-        AND status IS DISTINCT FROM 'FAILED' AND created_at > now()-interval '30 minutes' LIMIT 1` : [];
-      const sendImage = explicitImageRequest || !recentImage.length;
-      // Si los colores ya se enviaron hace poco, no se anuncian de nuevo: solo va la pregunta de cierre.
+      const products = reply.productTitle ? await db()`SELECT ${db()(column)} AS "mediaUrl" FROM knowledge_entries
+        WHERE status='APPROVED' AND title=${reply.productTitle} AND ${db()(column)} IS NOT NULL LIMIT 1` : [];
+      const mediaUrl = String(products[0]?.mediaUrl ?? "");
+      // Cada foto o video se envía una sola vez por conversación, salvo que el cliente pida que se reenvíe.
+      const alreadySent = mediaUrl ? await db()`SELECT id FROM messages WHERE conversation_id=${job.conversationId}
+        AND sender='AI' AND content_type=${kind} AND media_url=${mediaUrl} AND status IS DISTINCT FROM 'FAILED' LIMIT 1` : [];
+      const sendImage = !alreadySent.length || asksToResend(batch);
+      const skippedRepeat = Boolean(mediaUrl) && !sendImage;
+      // Si los colores ya se enviaron, no se anuncian de nuevo: solo va la pregunta de cierre.
       const detail = isColors && !sendImage ? "" : reply.messages.join(" ").trim();
       if (detail && await stillCurrent(job)) {
         const sent = await sendYcloudText({ to: phone, body: detail });
@@ -165,9 +166,6 @@ export async function processNextAiJob() {
         await persistOutboundMessage({ conversationId: job.conversationId, ycloudMessageId: sent.id, body: detail, sender: "AI", payload: sent.payload });
       }
       if (sendImage) await new Promise((resolve) => setTimeout(resolve, 1200));
-      const products = reply.productTitle ? await db()`SELECT ${db()(column)} AS "mediaUrl" FROM knowledge_entries
-        WHERE status='APPROVED' AND title=${reply.productTitle} AND ${db()(column)} IS NOT NULL LIMIT 1` : [];
-      const mediaUrl = String(products[0]?.mediaUrl ?? "");
       if (sendImage && !mediaUrl) imageError = isVideo ? "No se encontró un video aprobado para el producto solicitado." : "No se encontró una imagen aprobada para el producto solicitado.";
       else if (sendImage && await stillCurrent(job)) {
           let outbound: Awaited<ReturnType<typeof sendYcloudImage>> | null = null;
@@ -208,7 +206,10 @@ export async function processNextAiJob() {
       // Solo se ofrecen "otros productos" si de verdad hay más de uno aprobado.
       const approvedProducts = await db()`SELECT COUNT(*)::int AS count FROM knowledge_entries WHERE status='APPROVED' AND category='PRODUCTO'`;
       const askedQuantity =recentAi.some((item) => /cu[aá]ntos|en qu[eé] distrito/i.test(String(item.body ?? "")));
-      const closing = imageError
+      // Si el archivo ya estaba en el chat, se le recuerda al cliente en vez de reenviarlo.
+      const reminder = skippedRepeat && !imageError
+        ? `${isVideo ? "El video te lo compartí" : isColors ? "La imagen de colores te la compartí" : "La foto te la compartí"} más arriba en el chat 👆 ` : "";
+      const closing = reminder + (imageError
         ? `No pude adjuntar ${isVideo ? "el video" : "la imagen"} ahora 🙏 ¿Quieres que un asesor te ayude?`
         : reply.purchaseIntent
           ? isColors ? "¿Qué color te gustaría? 😊 Y cuéntame en qué distrito te encuentras para coordinar la entrega 📦"
@@ -216,7 +217,7 @@ export async function processNextAiJob() {
           : isColors ? "¿Qué color te gusta más? 😊 Si te animas, te ayudo con tu pedido 💛"
           : Number(approvedProducts[0]?.count ?? 0) > 1
             ? "¿Qué te parece? 😊 Si quieres, te cuento de otros productos o te ayudo con tu pedido cuando gustes 💛"
-            : "¿Qué te parece? 😊 Si te animas, te ayudo con tu pedido cuando gustes 💛";
+            : "¿Qué te parece? 😊 Si te animas, te ayudo con tu pedido cuando gustes 💛");
       if (await stillCurrent(job)) {
         if (sendImage) await new Promise((resolve) => setTimeout(resolve, 1200));
         const sent = await sendYcloudText({ to: phone, body: closing });

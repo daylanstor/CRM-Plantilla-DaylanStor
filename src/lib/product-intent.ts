@@ -17,6 +17,11 @@ export function requestedProductVideo(customerMessage: string) {
   return /\b(videos?|videito|en accion|como funciona|funcionando|moviendose|en movimiento)\b/.test(customer);
 }
 
+// El cliente pide que se le reenvíe un archivo que ya se mandó ("mándala otra vez", "no me cargó el video").
+export function asksToResend(customerMessage: string) {
+  return /\b(otra vez|de nuevo|nuevamente|reenvi\w*|vuelve(?:s)? a (?:mandar|enviar)\w*|no (?:me )?(?:llego|cargo|carga|abre|abrio|se ve|veo))\b/.test(normalize(customerMessage));
+}
+
 // El cliente pregunta por los colores ("¿tienes colores?", "¿en qué colores viene?").
 export function requestedProductColors(customerMessage: string) {
   const customer = normalize(customerMessage);
