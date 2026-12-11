@@ -29,6 +29,43 @@ export async function sendYcloudTemplate(input: { to: string; name: string; lang
   return { id, payload };
 }
 
+// ¿Meta ya aprobó la plantilla? Se consulta a YCloud y se guarda en memoria (aprobada: 6 h; otro estado: 15 min).
+const templateStatusCache = new Map<string, { approved: boolean; until: number }>();
+let cachedWabaId: string | null = null;
+
+async function ycloudWabaId(apiKey: string) {
+  if (process.env.YCLOUD_WABA_ID) return process.env.YCLOUD_WABA_ID;
+  if (cachedWabaId) return cachedWabaId;
+  const response = await fetch("https://api.ycloud.com/v2/whatsapp/phoneNumbers?limit=100", { headers: { "X-API-Key": apiKey }, signal: AbortSignal.timeout(10000) });
+  if (!response.ok) return null;
+  const payload = await response.json().catch(() => ({}));
+  const items: Array<{ phoneNumber?: string; wabaId?: string }> = Array.isArray(payload?.items) ? payload.items : [];
+  const from = (process.env.YCLOUD_WHATSAPP_NUMBER ?? "").replace(/\D/g, "");
+  const match = items.find((item) => String(item.phoneNumber ?? "").replace(/\D/g, "") === from) ?? items[0];
+  cachedWabaId = typeof match?.wabaId === "string" ? match.wabaId : null;
+  return cachedWabaId;
+}
+
+export async function isYcloudTemplateApproved(name: string, language: string) {
+  const apiKey = process.env.YCLOUD_API_KEY;
+  if (!apiKey) return false;
+  const key = `${name}/${language}`;
+  const cached = templateStatusCache.get(key);
+  if (cached && cached.until > Date.now()) return cached.approved;
+  let approved = false;
+  try {
+    const wabaId = await ycloudWabaId(apiKey);
+    if (wabaId) {
+      const response = await fetch(`https://api.ycloud.com/v2/whatsapp/templates/${encodeURIComponent(wabaId)}/${encodeURIComponent(name)}/${encodeURIComponent(language)}`,
+        { headers: { "X-API-Key": apiKey }, signal: AbortSignal.timeout(10000) });
+      const payload = response.ok ? await response.json().catch(() => ({})) : {};
+      approved = payload?.status === "APPROVED";
+    }
+  } catch { /* Sin respuesta: se trata como no aprobada y se vuelve a consultar más tarde. */ }
+  templateStatusCache.set(key, { approved, until: Date.now() + (approved ? 6 * 3_600_000 : 15 * 60_000) });
+  return approved;
+}
+
 // Marca el mensaje como leído y muestra "escribiendo…" al cliente. WhatsApp lo quita al responder o a los 25 s.
 // Es solo visual: si falla, no debe frenar la respuesta.
 export async function showYcloudTyping(inboundMessageId: string) {

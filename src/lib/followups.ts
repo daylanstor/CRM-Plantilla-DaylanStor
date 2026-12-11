@@ -3,7 +3,7 @@ import { isAiTestPhone, isExplicitTestPhone } from "@/lib/ai";
 import { FREE_ENTRY_DAYS } from "@/lib/whatsapp-pricing";
 import { checkFreeSend } from "@/lib/free-send";
 import { persistOutboundMessage } from "@/lib/conversations";
-import { sendYcloudImage, sendYcloudTemplate, sendYcloudText } from "@/lib/ycloud";
+import { isYcloudTemplateApproved, sendYcloudImage, sendYcloudTemplate, sendYcloudText } from "@/lib/ycloud";
 import { dueFollowupStep, isQuietHourLima, promoText, shortProductName } from "@/lib/followup-steps";
 
 let lastRun = 0;
@@ -53,8 +53,10 @@ export async function processFollowups() {
     const minutes = (Date.now() - lastInbound.getTime()) / 60_000;
     const next = dueFollowupStep(minutes, Number(row.step));
     if (!next) continue;
-    // Las promociones se activan con FOLLOWUP_PROMOS_ENABLED=true cuando Meta apruebe las plantillas (sin consumir el paso antes).
-    if (next.template && process.env.FOLLOWUP_PROMOS_ENABLED !== "true") continue;
+    // Promociones: solo salen si Meta ya aprobó esa plantilla (se consulta a YCloud) y no se apagaron con
+    // FOLLOWUP_PROMOS_ENABLED=false. Si aún no está aprobada, se salta sin consumir el paso.
+    if (next.template && (process.env.FOLLOWUP_PROMOS_ENABLED === "false"
+      || !(await isYcloudTemplateApproved(next.template, process.env.FOLLOWUP_TEMPLATE_LANGUAGE || "es")))) continue;
     // Solo si es gratis (ventana de anuncio o dentro de las 24 h con mensajes gratis disponibles); si no, se espera.
     if (process.env.ONLY_FREE_MESSAGES !== "false" && !(await checkFreeSend(String(row.id), next.template ? "template" : "service")).free) continue;
     // Se reserva el paso antes de enviar para que nunca salga dos veces.
