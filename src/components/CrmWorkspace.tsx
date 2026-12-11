@@ -149,8 +149,18 @@ export default function CrmWorkspace() {
     if (!text || sending) return;
     setSending(true); setSendError(null);
     try {
-      const response = await fetch(`/api/conversations/${selected.id}/send`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
-      const data = await response.json();
+      let response = await fetch(`/api/conversations/${selected.id}/send`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
+      let data = await response.json();
+      // El CRM avisa antes de enviar un mensaje que tendría costo en WhatsApp.
+      if (response.status === 409 && data.costWarning) {
+        if (!window.confirm(`⚠️ Este mensaje tendría costo en WhatsApp.
+
+${data.costWarning}
+
+¿Enviarlo de todos modos?`)) { setSendError(`No enviado: ${data.costWarning}`); return; }
+        response = await fetch(`/api/conversations/${selected.id}/send`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, confirmCost: true }) });
+        data = await response.json();
+      }
       if (!response.ok) throw new Error(data.error ?? "No se pudo enviar el mensaje.");
       setDraft("");
       if (data.warning) setSendError(data.warning);

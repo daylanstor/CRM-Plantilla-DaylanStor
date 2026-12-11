@@ -202,3 +202,22 @@ test("promociones de seguimiento: plantillas a las 24, 36 y 48 h", () => {
   assert.match(promoText("seguimiento_promo_24h", "el perro robot 8 ruedas"), /te interesó el perro robot 8 ruedas 💛 Tenemos un \*5 % de descuento\*/);
   assert.match(promoText("seguimiento_promo_48h", "el perro robot 8 ruedas"), /10 % de descuento\* en el perro robot/);
 });
+
+test("solo envíos gratis: ventana de anuncio, 24 h y 1.000 mensajes del mes", () => {
+  const { decideFreeSend } = loadPureTypeScript("../src/lib/whatsapp-pricing.ts");
+  const now = new Date("2026-12-11T15:00:00Z");
+  const hoursAgo = (h) => new Date(now.getTime() - h * 3600_000);
+  const base = { now, entrySource: "UNKNOWN", referralAt: null, freeEntryExpiresAt: null, lastInboundAt: hoursAgo(1), freeServiceUsed: 10 };
+  assert.equal(decideFreeSend({ ...base, kind: "service" }).free, true);
+  assert.equal(decideFreeSend({ ...base, kind: "service", freeServiceUsed: 990 }).free, false);
+  assert.equal(decideFreeSend({ ...base, kind: "service", lastInboundAt: hoursAgo(25) }).free, false);
+  assert.equal(decideFreeSend({ ...base, kind: "template" }).free, false);
+  // Cliente de anuncio con ventana activa: todo gratis, incluso plantillas y sin cupo mensual.
+  const ad = { ...base, entrySource: "META_AD", referralAt: hoursAgo(30), freeEntryExpiresAt: new Date(now.getTime() + 4 * 86400_000), freeServiceUsed: 5000 };
+  assert.equal(decideFreeSend({ ...ad, kind: "template", lastInboundAt: hoursAgo(30) }).free, true);
+  assert.equal(decideFreeSend({ ...ad, kind: "service" }).free, true);
+  // Recién llegado del anuncio (aún sin ventana confirmada): la primera respuesta es gratis.
+  assert.equal(decideFreeSend({ ...base, kind: "service", entrySource: "META_AD", referralAt: hoursAgo(0.1), freeServiceUsed: 5000 }).free, true);
+  // Ventana de anuncio vencida: la plantilla se cobra.
+  assert.equal(decideFreeSend({ ...ad, kind: "template", freeEntryExpiresAt: hoursAgo(1) }).free, false);
+});

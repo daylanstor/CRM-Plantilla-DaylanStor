@@ -3,6 +3,7 @@ import { createGeminiReply, isAiTestPhone } from "@/lib/ai";
 import { persistAiUsage, persistOutboundMessage, recordAgentMilestones } from "@/lib/conversations";
 import { keepYcloudTyping, sendYcloudImage, sendYcloudText, sendYcloudVideo } from "@/lib/ycloud";
 import { asksToResend } from "@/lib/product-intent";
+import { checkFreeSend } from "@/lib/free-send";
 import { escalationFollowup } from "@/lib/escalation-followup";
 import { isFreshCommercialIntent, isIndependentQuestion } from "@/lib/agent-context";
 
@@ -93,6 +94,18 @@ export async function processNextAiJob() {
     const latest = inbound[inbound.length - 1];
     const lastInbound = new Date(latest.createdAt);
     handledAt = lastInbound;
+    // Solo se responde si el envío es gratis; si tendría costo, el chat queda pendiente para un asesor.
+    if (process.env.ONLY_FREE_MESSAGES !== "false") {
+      const cost = await checkFreeSend(job.conversationId, "service");
+      if (!cost.free) {
+        await finish(job, lastInbound);
+        await db()`UPDATE conversations SET inbox_state='PENDING_REPLY', updated_at=now() WHERE id=${job.conversationId}`;
+        await db()`UPDATE ai_response_jobs SET last_error=${`No enviado: ${cost.reason}`.slice(0, 300)} WHERE conversation_id=${job.conversationId}`;
+        await db()`INSERT INTO crm_audit_log(conversation_id,action,details,actor_name)
+          VALUES (${job.conversationId},'AI_SKIPPED_COST',${JSON.stringify({ reason: cost.reason })}::jsonb,'Asistente IA')`;
+        return true;
+      }
+    }
     // "Escribiendo…" en el WhatsApp del cliente hasta que salga la respuesta.
     if (latest.ycloudId) stopTyping = keepYcloudTyping(String(latest.ycloudId));
     const batch = inbound.map((item) => String(item.body ?? "")).join("\n");
@@ -260,7 +273,7 @@ export async function processNextAiJob() {
         const rows = await db()`SELECT contact.whatsapp_phone AS phone FROM conversations conversation
           JOIN contacts contact ON contact.id=conversation.contact_id WHERE conversation.id=${job.conversationId}`;
         const fallbackPhone = String(rows[0]?.phone ?? "");
-        if (isAiTestPhone(fallbackPhone)) {
+        if (isAiTestPhone(fallbackPhone) && (process.env.ONLY_FREE_MESSAGES === "false" || (await checkFreeSend(job.conversationId, "service")).free)) {
           const body = "No pude procesar tu consulta con seguridad. He señalado este chat para que un asesor te responda. ¿Puedes dejarme algún detalle adicional?";
           const sent = await sendYcloudText({ to: fallbackPhone, body });
           await persistOutboundMessage({ conversationId: job.conversationId, ycloudMessageId: sent.id, body, sender: "AI", payload: sent.payload });

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getConversationAutomationMode, getConversationRecipient, persistOutboundMessage } from "@/lib/conversations";
 import { sendYcloudText } from "@/lib/ycloud";
+import { checkFreeSend } from "@/lib/free-send";
 import { canAccessConversation, getSession } from "@/lib/auth";
 
 export async function POST(request: Request, { params }: { params: Promise<{ conversationId: string }> }) {
@@ -14,6 +15,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ con
     return NextResponse.json({ error: "Toma control de la conversación antes de enviar un mensaje manual." }, { status: 409 });
   const recipient = await getConversationRecipient(conversationId);
   if (!recipient) return NextResponse.json({ error: "No se encontró el contacto de esta conversación." }, { status: 404 });
+  // Si el mensaje tendría costo, se pide confirmación explícita antes de enviarlo.
+  if (process.env.ONLY_FREE_MESSAGES !== "false" && body?.confirmCost !== true) {
+    const cost = await checkFreeSend(conversationId, "service");
+    if (!cost.free) return NextResponse.json({ error: cost.reason, costWarning: cost.reason }, { status: 409 });
+  }
   let sent: Awaited<ReturnType<typeof sendYcloudText>>;
   try {
     sent = await sendYcloudText({ to: recipient, body: text });

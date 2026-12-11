@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { markWebhookFailed, markWebhookProcessed, persistBusinessAppMessage, persistInboundMessage, persistOutboundStatus, recordWhatsappPricing, registerWebhookEvent } from "@/lib/conversations";
 import { isAiTestPhone } from "@/lib/ai";
 import { showYcloudTyping } from "@/lib/ycloud";
+import { checkFreeSend } from "@/lib/free-send";
 
 function validSignature(rawBody: string, header: string, secret: string) {
   const match = /t=(\d+),s=([a-f0-9]+)/i.exec(header);
@@ -32,7 +33,11 @@ export async function POST(request: NextRequest) {
         if (!text) throw new Error("El mensaje entrante no contiene contenido legible.");
         const saved = await persistInboundMessage({ id: message.id, from: message.from, name: message.customerProfile?.name, text, contentType: message.type ?? "unknown", mediaUrl: media?.link ?? null, referral: message.referral, sentAt: message.sendTime, payload }, isAiTestPhone(message.from));
         // Si la IA va a responder, el cliente ve "escribiendo…" desde ya (no se espera: es solo visual).
-        if (saved.aiWillReply) void showYcloudTyping(message.id);
+        // Si la respuesta no saldría por tener costo, no se muestra "escribiendo…" para no crear expectativa.
+        if (saved.aiWillReply) void (async () => {
+          const cost = process.env.ONLY_FREE_MESSAGES === "false" ? { free: true } : await checkFreeSend(saved.conversationId, "service").catch(() => ({ free: false }));
+          if (cost.free) await showYcloudTyping(message.id);
+        })();
       }
     }
     // Mensajes que el negocio envía desde el celular (app WhatsApp Business): se muestran en el chat, sin activar la IA.
