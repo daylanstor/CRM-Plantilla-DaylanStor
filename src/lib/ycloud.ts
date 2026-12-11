@@ -10,6 +10,27 @@ export async function sendYcloudText(input: { to: string; body: string }) {
   return { id, payload };
 }
 
+// Marca el mensaje como leído y muestra "escribiendo…" al cliente. WhatsApp lo quita al responder o a los 25 s.
+// Es solo visual: si falla, no debe frenar la respuesta.
+export async function showYcloudTyping(inboundMessageId: string) {
+  const apiKey = process.env.YCLOUD_API_KEY;
+  if (!apiKey || !inboundMessageId) return false;
+  try {
+    const response = await fetch(`https://api.ycloud.com/v2/whatsapp/inboundMessages/${encodeURIComponent(inboundMessageId)}/typing`,
+      { method: "POST", headers: { "X-API-Key": apiKey }, signal: AbortSignal.timeout(8000) });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+// Mantiene "escribiendo…" visible mientras la IA prepara y envía la respuesta (se renueva antes de los 25 s).
+export function keepYcloudTyping(inboundMessageId: string) {
+  void showYcloudTyping(inboundMessageId);
+  const timer = setInterval(() => void showYcloudTyping(inboundMessageId), 20000);
+  return () => clearInterval(timer);
+}
+
 export async function sendYcloudImage(input: { to: string; link: string; caption?: string }) {
   const apiKey = process.env.YCLOUD_API_KEY;
   const from = process.env.YCLOUD_WHATSAPP_NUMBER;

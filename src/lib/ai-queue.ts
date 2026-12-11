@@ -1,7 +1,7 @@
 import { db } from "@/lib/database";
 import { createGeminiReply, isAiTestPhone } from "@/lib/ai";
 import { persistAiUsage, persistOutboundMessage, recordAgentMilestones } from "@/lib/conversations";
-import { sendYcloudImage, sendYcloudText, sendYcloudVideo } from "@/lib/ycloud";
+import { keepYcloudTyping, sendYcloudImage, sendYcloudText, sendYcloudVideo } from "@/lib/ycloud";
 import { requestedProductAsset } from "@/lib/product-intent";
 import { escalationFollowup } from "@/lib/escalation-followup";
 import { isFreshCommercialIntent, isIndependentQuestion } from "@/lib/agent-context";
@@ -78,11 +78,12 @@ export async function processNextAiJob() {
   let sentAny = false;
   let handledAt: Date | null = null;
   let imageError: string | null = null;
+  let stopTyping: (() => void) | null = null;
   try {
     const current = await stillCurrent(job);
     if (!current) { await finish(job, new Date(job.handledThrough)); return true; }
     const phone = current.phone;
-    const inbound = await db()`SELECT id::text AS id, body, content_type AS "contentType", media_url AS "mediaUrl",
+    const inbound = await db()`SELECT id::text AS id, ycloud_message_id AS "ycloudId", body, content_type AS "contentType", media_url AS "mediaUrl",
       provider_payload AS "providerPayload", created_at AS "createdAt" FROM messages
       WHERE conversation_id=${job.conversationId} AND direction='INBOUND' AND created_at > ${job.handledThrough}::timestamptz
       ORDER BY created_at ASC, id ASC LIMIT 21`;
@@ -92,6 +93,8 @@ export async function processNextAiJob() {
     const latest = inbound[inbound.length - 1];
     const lastInbound = new Date(latest.createdAt);
     handledAt = lastInbound;
+    // "Escribiendo…" en el WhatsApp del cliente hasta que salga la respuesta.
+    if (latest.ycloudId) stopTyping = keepYcloudTyping(String(latest.ycloudId));
     const batch = inbound.map((item) => String(item.body ?? "")).join("\n");
     const catalogTitles = current.mode === "ESCALATED" ? await db()`SELECT title FROM knowledge_entries WHERE status='APPROVED' AND category='PRODUCTO'` : [];
     const hasIncomingMedia = inbound.some((item) => ["audio", "image"].includes(String(item.contentType)));
@@ -260,6 +263,8 @@ export async function processNextAiJob() {
         console.error("[ai-job] No se pudo notificar la derivación:", handoffError instanceof Error ? handoffError.message.slice(0, 200) : "error desconocido");
       }
     }
+  } finally {
+    stopTyping?.();
   }
   return true;
 }

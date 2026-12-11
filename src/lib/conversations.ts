@@ -64,7 +64,8 @@ export async function persistInboundMessage(message: InboundMessage, allowAiRepl
           WHERE id=${conversationId} AND (free_entry_expires_at IS NULL OR free_entry_expires_at<now())`;
       }
     }
-    if (inserted.length && allowAiReply && ["AI", "ESCALATED"].includes(conversations[0].automation_mode)) {
+    const aiWillReply = inserted.length === 1 && allowAiReply && ["AI", "ESCALATED"].includes(conversations[0].automation_mode);
+    if (aiWillReply) {
       await tx`INSERT INTO ai_response_jobs(conversation_id, due_at, handled_through)
         VALUES (${conversationId}, now() + interval '12 seconds',
           COALESCE((SELECT MAX(created_at) FROM messages
@@ -72,7 +73,7 @@ export async function persistInboundMessage(message: InboundMessage, allowAiRepl
         ON CONFLICT (conversation_id) DO UPDATE SET generation=ai_response_jobs.generation+1,
           status='PENDING', due_at=EXCLUDED.due_at, attempts=0, last_error=NULL, updated_at=now()`;
     }
-    return { conversationId: conversationId as string, inserted: inserted.length === 1 };
+    return { conversationId: conversationId as string, inserted: inserted.length === 1, aiWillReply };
   });
 }
 
