@@ -2,9 +2,10 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/database";
 import { canAccessConversation, getSession } from "@/lib/auth";
 
-// Chats para atender desde el WhatsApp del celular (gratis):
-// - "late": el cliente escribió hace 12 h o más (últimos 30 días), de cualquier origen.
-// - "other": llegaron por fuera de los anuncios de Meta (TikTok, directo…) y escribieron hace menos de 12 h.
+// Chats que NO llegaron por anuncios de Meta (TikTok, directo…), para atenderlos desde el WhatsApp del celular (gratis):
+// - "late": el cliente escribió hace 12 h o más (últimos 30 días).
+// - "other": escribió hace menos de 12 h.
+// Los clientes de anuncios de Meta los atiende la IA y no aparecen aquí.
 // Se ocultan los marcados como atendidos hasta que el cliente vuelva a escribir.
 export async function GET(request: Request) {
   const user = await getSession(request);
@@ -17,7 +18,7 @@ export async function GET(request: Request) {
       CASE WHEN conversation.last_inbound_at <= now() - interval '12 hours' THEN 'late' ELSE 'other' END AS bucket
     FROM conversations conversation JOIN contacts contact ON contact.id=conversation.contact_id
     WHERE conversation.last_inbound_at > now() - interval '30 days'
-      AND (conversation.last_inbound_at <= now() - interval '12 hours' OR conversation.entry_source <> 'META_AD')
+      AND conversation.entry_source <> 'META_AD'
       AND (conversation.handoff_done_at IS NULL OR conversation.handoff_done_at < conversation.last_inbound_at)
       AND conversation.lead_level NOT IN ('WON','LOST')
       AND (${assignedUserId}::uuid IS NULL OR conversation.assigned_user_id = ${assignedUserId}::uuid)

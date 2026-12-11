@@ -33,7 +33,7 @@ export async function GET(request: Request) {
   const [handoff] = await db()`
     SELECT COUNT(*)::int AS total FROM conversations conversation
     WHERE conversation.last_inbound_at > now() - interval '30 days'
-      AND (conversation.last_inbound_at <= now() - interval '12 hours' OR conversation.entry_source <> 'META_AD')
+      AND conversation.entry_source <> 'META_AD'
       AND (conversation.handoff_done_at IS NULL OR conversation.handoff_done_at < conversation.last_inbound_at)
       AND conversation.lead_level NOT IN ('WON','LOST')
       AND (${assignedUserId}::uuid IS NULL OR conversation.assigned_user_id = ${assignedUserId}::uuid)`;

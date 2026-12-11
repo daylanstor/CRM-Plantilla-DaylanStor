@@ -47,12 +47,12 @@ export default function WhatsappHandoffView() {
   const other = items.filter((item) => item.bucket === "other");
   return <main className="app-shell"><AppSidebar /><section className="crm-page">
     <header className="module-head"><div><p>ATENCIÓN DESDE EL CELULAR</p><h1>Atender en mi WhatsApp</h1>
-      <span>Toca “Abrir en mi WhatsApp” para seguir la conversación desde tu celular, sin costo. “Ya lo atendí” lo quita de la lista hasta que el cliente vuelva a escribir.</span></div></header>
+      <span>Clientes que no vienen de tus anuncios de Meta (TikTok, directo…). Toca “Abrir en mi WhatsApp” para seguir la conversación desde tu celular, sin costo. “Ya lo atendí” lo quita de la lista hasta que el cliente vuelva a escribir.</span></div></header>
     <section className="task-grid">
       <article className="task-column"><h2>⏰ 12 horas o más sin escribir ({late.length})</h2>
         {loading ? <p className="wa-handoff-empty">Cargando…</p> : late.length ? late.map(row) : <p className="wa-handoff-empty">No hay clientes con 12 h o más sin escribir.</p>}</article>
-      <article className="task-column"><h2>📲 Vienen de otros lados ({other.length})</h2>
-        {loading ? <p className="wa-handoff-empty">Cargando…</p> : other.length ? other.map(row) : <p className="wa-handoff-empty">No hay clientes recientes de otros orígenes.</p>}</article>
+      <article className="task-column"><h2>📲 Recientes, menos de 12 h ({other.length})</h2>
+        {loading ? <p className="wa-handoff-empty">Cargando…</p> : other.length ? other.map(row) : <p className="wa-handoff-empty">No hay clientes recientes.</p>}</article>
     </section>
   </section></main>;
 }
