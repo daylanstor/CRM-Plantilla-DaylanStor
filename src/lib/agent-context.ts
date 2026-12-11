@@ -94,7 +94,9 @@ export function isIndependentQuestion(message: string) {
 export function finishWithQuestion(answer: string, question: string) {
   const clean = answer.trim();
   if (!clean) return question;
-  return /\?\s*$/.test(clean) ? clean : `${clean} ${question}`;
+  // Si ya termina en pregunta (aunque después vengan emojis o espacios), no se agrega otra.
+  const tail = clean.replace(/[^\p{L}\p{N}?]+$/u, "");
+  return tail.endsWith("?") ? clean : `${clean} ${question}`;
 }
 
 // Texto de venta determinista a partir de la ficha aprobada (precio y capas), sin inventar nada.

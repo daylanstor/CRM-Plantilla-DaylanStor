@@ -63,6 +63,8 @@ test("petición de catálogo no se confunde con otra foto", () => {
   assert.equal(resolveProduct(products, "Otro más, o solo esos dos", products[1].title), null);
   assert.equal(isProductInquiry("Quiero ver cómo son las zapatillas"), true);
   assert.equal(finishWithQuestion("No vendemos eso.", "¿Buscas otro producto?"), "No vendemos eso. ¿Buscas otro producto?");
+  assert.equal(finishWithQuestion("¿Te ayudo con el pedido? 😊 ✨", "¿En qué más puedo ayudarte?"), "¿Te ayudo con el pedido? 😊 ✨");
+  assert.equal(finishWithQuestion("¡Claro que sí! 😊💛", "¿Qué color te gusta?"), "¡Claro que sí! 😊💛 ¿Qué color te gusta?");
 });
 
 test("un reclamo cambia la prioridad aunque antes se hablara de un producto", () => {

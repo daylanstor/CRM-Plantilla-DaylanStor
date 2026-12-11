@@ -322,7 +322,7 @@ ${currentMessage}`;
   }
   if (input.firstReply && !/asistente de (?:ia|inteligencia artificial)/i.test(answer))
     answer = `Soy el asistente de IA de ${brand}. ${answer}`;
-  if (willAttachImage || willAttachVideo) answer = answer.replace(/\s*¿[^¿?]{0,180}\?\s*$/, "").trim();
+  if (willAttachImage || willAttachVideo) answer = answer.replace(/\s*¿[^¿?]{0,180}\?[^\p{L}\p{N}¿?]*$/u, "").trim();
   else answer = finishWithQuestion(answer, purchaseIntent ? "¿En qué distrito te encuentras?" : catalogRequest ? "¿Cuál de estos productos te interesa conocer?" : detectedProduct ? "¿Qué detalle te gustaría conocer?" : "¿En qué más puedo ayudarte?");
   return { messages: [answer], interestProduct: declinesProduct ? null : detectedProduct?.title ?? null, productTitle: willAttachImage || willAttachVideo ? detectedProduct?.title : null,
     imageRequested: willAttachImage, videoRequested: willAttachVideo, colorsRequested: willAttachColors, purchaseIntent, usedModel: true,
