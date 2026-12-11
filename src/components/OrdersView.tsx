@@ -4,7 +4,7 @@ import AppSidebar from "@/components/AppSidebar";
 
 // Pedidos: lista de solo lectura. Se crean y se marcan como pagados desde el chat (panel del contacto).
 type Item = { name: string; quantity: number; unitPricePen: string; subtotalPen: string };
-type Order = { id: string; items: Item[]; totalPen: string; status: "PENDING" | "PAID" | "CANCELLED"; closedBy: string; paidAt: string | null; createdAt: string; conversationId: string; contact: string; phone: string };
+type Order = { id: string; items: Item[]; totalPen: string; status: "PENDING" | "PAID" | "CANCELLED"; closedBy: string; paidAt: string | null; createdAt: string; conversationId: string; contact: string; phone: string; district?: string | null; address?: string | null; reference?: string | null; deliveryDay?: string | null; locationUrl?: string | null; paymentMethod?: string | null };
 type Tab = "PENDING" | "PAID" | "CANCELLED" | "ALL";
 const tabs: Array<[Tab, string]> = [["PENDING", "Por confirmar"], ["PAID", "Pagados"], ["CANCELLED", "Cancelados"], ["ALL", "Todos"]];
 const statusLabel = { PENDING: "Pago pendiente", PAID: "Pagado", CANCELLED: "Cancelado" } as const;
@@ -35,7 +35,7 @@ export default function OrdersView() {
   const pendingTotal = orders.filter(o => o.status === "PENDING").reduce((sum, o) => sum + Number(o.totalPen), 0);
 
   const exportCsv = () => {
-    const rows = [["Fecha", "Cliente", "Teléfono", "Productos", "Total (S/)", "Estado", "Cerró"], ...visible.map(o => [date(o.createdAt), o.contact, o.phone, (o.items || []).map(i => `${i.quantity} x ${i.name}`).join(" | "), o.totalPen, statusLabel[o.status], closerLabel[o.closedBy] ?? ""])];
+    const rows = [["Fecha", "Cliente", "Teléfono", "Productos", "Total (S/)", "Estado", "Cerró", "Pago", "Día de entrega", "Distrito", "Dirección", "Referencia", "Ubicación"], ...visible.map(o => [date(o.createdAt), o.contact, o.phone, (o.items || []).map(i => `${i.quantity} x ${i.name}`).join(" | "), o.totalPen, statusLabel[o.status], closerLabel[o.closedBy] ?? "", o.paymentMethod === "CONTRA_ENTREGA" ? "Contra entrega" : "", o.deliveryDay ?? "", o.district ?? "", o.address ?? "", o.reference ?? "", o.locationUrl ?? ""])];
     const csv = rows.map(row => row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(",")).join("\n");
     const link = document.createElement("a");
     link.href = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" }));
@@ -63,7 +63,7 @@ export default function OrdersView() {
       {!loading && !error && !visible.length && <p className="store-empty">{orders.length ? "No hay pedidos con este filtro." : "Todavía no hay pedidos. Regístralos desde el chat cuando el cliente confirme."}</p>}
       {visible.map(o => <a key={o.id} className="store-row orders" href={`/?conversation=${o.conversationId}`}>
         <span><strong>{o.contact}</strong><small>{o.phone}</small></span>
-        <span className="items">{(o.items || []).map(i => `${i.quantity} × ${i.name}`).join(", ")}</span>
+        <span className="items">{(o.items || []).map(i => `${i.quantity} × ${i.name}`).join(", ")}{(o.deliveryDay || o.address) && <small className="order-delivery">🚚 {[o.paymentMethod === "CONTRA_ENTREGA" ? "Contra entrega" : null, o.deliveryDay, [o.address, o.district].filter(Boolean).join(", "), o.reference ? `Ref: ${o.reference}` : null].filter(Boolean).join(" · ")}{o.locationUrl ? " · 📍 con ubicación" : o.address ? " · sin ubicación" : ""}</small>}</span>
         <span><strong>{money(o.totalPen)}</strong></span>
         <span>{closerLabel[o.closedBy] ?? "—"}</span>
         <span>{date(o.createdAt)}</span>

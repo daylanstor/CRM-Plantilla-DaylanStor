@@ -29,7 +29,13 @@ export async function POST(request: NextRequest) {
       const message = payload.whatsappInboundMessage;
       if (message?.id && message?.from) {
         const media = ["image", "audio", "video", "document", "sticker"].includes(message.type) ? message[message.type] : null;
-        const text = message.type === "text" ? message.text?.body : media?.caption || `[${message.type === "image" ? "Imagen recibida" : message.type === "audio" ? "Audio recibido" : `${message.type ?? "Archivo"} recibido`}]`;
+        // Ubicación de WhatsApp: se guarda como texto con enlace de Google Maps para el asesor y el motorizado.
+        const location = message.type === "location" ? message.location : null;
+        const locationUrl = location && Number.isFinite(Number(location.latitude)) && Number.isFinite(Number(location.longitude))
+          ? `https://maps.google.com/?q=${Number(location.latitude)},${Number(location.longitude)}` : null;
+        const text = message.type === "text" ? message.text?.body
+          : locationUrl ? `📍 Ubicación: ${[location.name, location.address].filter(Boolean).join(" · ").slice(0, 200) || "compartida"} ${locationUrl}`
+          : media?.caption || `[${message.type === "image" ? "Imagen recibida" : message.type === "audio" ? "Audio recibido" : `${message.type ?? "Archivo"} recibido`}]`;
         if (!text) throw new Error("El mensaje entrante no contiene contenido legible.");
         const saved = await persistInboundMessage({ id: message.id, from: message.from, name: message.customerProfile?.name, text, contentType: message.type ?? "unknown", mediaUrl: media?.link ?? null, referral: message.referral, sentAt: message.sendTime, payload }, isAiTestPhone(message.from),
           // La IA solo atiende chats que llegaron por un anuncio de Meta (el número de prueba explícito siempre, para probar).

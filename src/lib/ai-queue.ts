@@ -6,6 +6,7 @@ import { asksToResend } from "@/lib/product-intent";
 import { checkFreeSend } from "@/lib/free-send";
 import { escalationFollowup } from "@/lib/escalation-followup";
 import { isFreshCommercialIntent, isIndependentQuestion } from "@/lib/agent-context";
+import { attachLocationToLimaOrder, tryRegisterLimaOrder } from "@/lib/lima-order";
 
 type ClaimedJob = { conversationId: string; generation: number; handledThrough: string };
 
@@ -127,6 +128,35 @@ export async function processNextAiJob() {
       if (hasMore) await db()`UPDATE ai_response_jobs SET status='PENDING', due_at=now()+interval '2 seconds', updated_at=now()
         WHERE conversation_id=${job.conversationId} AND generation=${job.generation} AND status='IDLE'`;
       return true;
+    }
+    // Ubicación compartida después de un pedido de Lima: se guarda para el motorizado y se agradece.
+    const locationMessage = [...inbound].reverse().find((item) => String(item.contentType) === "location");
+    const locationUrl = String(locationMessage?.body ?? "").match(/https:\/\/maps\.google\.com\/\?q=[-\d.,]+/)?.[0];
+    if (current.mode === "AI" && locationUrl && await attachLocationToLimaOrder(job.conversationId, locationUrl)) {
+      if (await stillCurrent(job)) {
+        const body = "¡Gracias! 📍 Ya registramos tu ubicación para el motorizado 🛵 Te llamará cuando esté en ruta, entre las 11:00 a. m. y las 6:00 p. m. 💛";
+        const sent = await sendYcloudText({ to: phone, body });
+        sentAny = true;
+        await persistOutboundMessage({ conversationId: job.conversationId, ycloudMessageId: sent.id, body, sender: "AI", payload: sent.payload });
+      }
+      await finish(job, lastInbound);
+      return true;
+    }
+    // Pedido de Lima contra entrega: si el cliente ya dio dirección y confirmó el día, se registra la compra y se envía el voucher.
+    if (current.mode === "AI" && !hasIncomingMedia) {
+      let order: Awaited<ReturnType<typeof tryRegisterLimaOrder>> = null;
+      try { order = await tryRegisterLimaOrder({ conversationId: job.conversationId, batch }); }
+      catch (error) { console.error("[lima-order] No se pudo revisar el pedido:", error instanceof Error ? error.message.slice(0, 200) : "error desconocido"); }
+      if (order) {
+        await persistAiUsage({ conversationId: job.conversationId, model: order.model, inputTokens: order.inputTokens, outputTokens: order.outputTokens });
+        if (await stillCurrent(job)) {
+          const sent = await sendYcloudText({ to: phone, body: order.voucher });
+          sentAny = true;
+          await persistOutboundMessage({ conversationId: job.conversationId, ycloudMessageId: sent.id, body: order.voucher, sender: "AI", payload: sent.payload });
+        }
+        await finish(job, lastInbound);
+        return true;
+      }
     }
     const media = inbound.filter((item) => ["audio", "image"].includes(String(item.contentType))).slice(-2)
       .map((item) => ({ id: String(item.id), url: String(item.mediaUrl ?? ""), type: String(item.contentType), mimeType: String(item.providerPayload?.whatsappInboundMessage?.[item.contentType]?.mime_type ?? "") }));

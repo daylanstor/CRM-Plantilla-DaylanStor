@@ -10,6 +10,8 @@ export async function GET(request: Request) {
   const orders = await db()`
     SELECT sale.id::text AS id, sale.items, sale.total_pen::text AS "totalPen", sale.status,
       sale.closed_by AS "closedBy", sale.paid_at AS "paidAt", sale.created_at AS "createdAt",
+      sale.delivery_district AS district, sale.delivery_address AS address, sale.delivery_reference AS reference,
+      sale.delivery_day AS "deliveryDay", sale.delivery_location_url AS "locationUrl", sale.payment_method AS "paymentMethod",
       conversation.id::text AS "conversationId",
       COALESCE(contact.display_name, contact.whatsapp_phone) AS contact,
       '+' || contact.whatsapp_phone AS phone
