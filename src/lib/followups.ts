@@ -4,6 +4,7 @@ import { FREE_ENTRY_DAYS } from "@/lib/whatsapp-pricing";
 import { checkFreeSend } from "@/lib/free-send";
 import { persistOutboundMessage } from "@/lib/conversations";
 import { isYcloudTemplateApproved, sendYcloudImage, sendYcloudTemplate, sendYcloudText } from "@/lib/ycloud";
+import { seenRompevistosActive } from "@/lib/rompevistos";
 import { dueFollowupStep, isQuietHourLima, promoText, shortProductName } from "@/lib/followup-steps";
 
 let lastRun = 0;
@@ -28,6 +29,8 @@ export async function processFollowups() {
   if (Date.now() - lastRun < 60_000) return 0;
   lastRun = Date.now();
   if (process.env.AUTO_FOLLOWUP_ENABLED === "false" || isQuietHourLima()) return 0;
+  // Los rompevistos "Cliente dejó en visto" reemplazan este seguimiento fijo mientras estén activos.
+  if (await seenRompevistosActive()) return 0;
   // Candidatos: IA activa, el cliente escribió en las últimas 49 h, el último mensaje del chat es nuestro
   // (el cliente no respondió) y no hay una respuesta de IA en curso.
   const candidates = await db()`SELECT conversation.id::text AS id, contact.whatsapp_phone AS phone,

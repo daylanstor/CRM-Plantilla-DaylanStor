@@ -21,6 +21,7 @@ const afterChats: Item[] = [
 const team: Item[] = [
   { href: "/knowledge", icon: "✧", label: "Vendedor IA" },
   { href: "/probar-ia", icon: "💬", label: "Probar IA" },
+  { href: "/rompevistos", icon: "↻", label: "Rompevistos" },
 ];
 const business: Item[] = [
   { href: "/campaigns", icon: "✦", label: "Campañas Meta" },
@@ -82,7 +83,7 @@ export default function AppSidebar() {
     <a className="m-sheet-tasks" href="/tasks"><span>📋 Seguimientos</span>{count("overdueTasks") ? <b>{count("overdueTasks")}</b> : <em>›</em>}</a>
     <a className="m-sheet-cta" href="/?vista=atencion"><span>💬 Chats que te esperan</span>{count("attention") ? <b>{count("attention")}</b> : <em>›</em>}</a>
     <p>MI EQUIPO</p>
-    <div className="m-sheet-team"><a href="/knowledge"><span>IA</span><small>Vendedor IA</small></a><a href="/probar-ia"><span>💬</span><small>Probar IA</small></a><a href="/settings"><span>+</span><small>Sumar</small></a></div>
+    <div className="m-sheet-team"><a href="/knowledge"><span>IA</span><small>Vendedor IA</small></a><a href="/probar-ia"><span>💬</span><small>Probar IA</small></a><a href="/rompevistos"><span>↻</span><small>Rompevistos</small></a><a href="/settings"><span>+</span><small>Sumar</small></a></div>
     <p>MI NEGOCIO</p>
     <div className="m-sheet-links">
       {sheetLink("/mi-whatsapp", "✆", "Atender en mi WhatsApp", count("whatsappHandoff"))}

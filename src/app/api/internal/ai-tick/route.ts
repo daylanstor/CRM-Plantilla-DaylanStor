@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { processNextAiJob } from "@/lib/ai-queue";
 import { processFollowups } from "@/lib/followups";
+import { processRompevistos } from "@/lib/rompevistos";
 
 export async function POST(request: Request) {
   const secret = process.env.AUTH_SECRET;
@@ -18,5 +19,9 @@ export async function POST(request: Request) {
     console.error("[followup] Revisión fallida:", error instanceof Error ? error.message.slice(0, 200) : "error desconocido");
     return 0;
   });
-  return NextResponse.json({ processed, followups });
+  const rompevistos = await processRompevistos().catch((error) => {
+    console.error("[rompevistos] Revisión fallida:", error instanceof Error ? error.message.slice(0, 200) : "error desconocido");
+    return 0;
+  });
+  return NextResponse.json({ processed, followups, rompevistos });
 }

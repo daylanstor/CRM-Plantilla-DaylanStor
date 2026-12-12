@@ -64,3 +64,9 @@ CRM comercial para WhatsApp con agente de IA. Next.js 15, PostgreSQL, YCloud (Wh
 - Una foto del cliente mientras el pedido espera un pago se toma como captura: etiqueta "Pago por validar" y la IA agradece sin confirmar el pago.
 - El asesor avanza el pedido desde la tarjeta del pedido en el chat (`POST /api/conversations/[id]/sales/[saleId]/province`): `advance` (N.° de orden → voucher de envío, etiqueta "Compró"), `arrived` (código Shalom) y `paid` (clave de 4 dígitos → pedido Pagado).
 - Probar IA simula todo con pagos ficticios y botones de prueba.
+
+## Rompevistos (`/rompevistos`)
+- Secuencias de seguimiento editables (tabla `rompevistos`, envíos en `rompevistos_sends`). Activadores: `SEEN` (el cliente no respondió tras X), `STAGE` (etapa del chat o del pedido: `ORDER_LIMA`, `ORDER_ADVANCE`, `ORDER_AGENCY`) y `SCHEDULED` (una vez al día a la hora elegida). Filtros: cobertura, etiqueta y producto. Campos `{nombre}` y `{producto}`.
+- `processRompevistos()` corre en `ai-tick` (máx. 1 vez por minuto). Solo envía texto/imagen/video libres dentro de la ventana de 24 h, con las mismas reglas que el seguimiento automático (anuncio Meta o número de prueba, gratis, sin horario de descanso). Apagar todo con `ROMPEVISTOS_ENABLED=false`.
+- Si hay un rompevistos `SEEN` activo, `processFollowups()` (seguimiento fijo) se pausa.
+- Colores propios solo en esa sección (`src/app/rompevistos/rompevistos.css`).

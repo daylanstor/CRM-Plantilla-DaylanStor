@@ -1,0 +1,155 @@
+"use client";
+import { useEffect, useMemo, useState } from "react";
+import AppSidebar from "@/components/AppSidebar";
+import { RV_FIELDS, RV_STAGES, delayLabel, fillRompevisto, isVideoUrl, type RvCoverage, type RvTrigger } from "@/lib/rompevistos-rules";
+
+// Rompevistos: mensajes de seguimiento automáticos que el dueño crea, activa y edita.
+type Item = { key: string; id?: string; name: string; folder: string | null; active: boolean; trigger: RvTrigger; delayMinutes: number; stage: string | null;
+  scheduleHour: number | null; coverage: RvCoverage; tag: string | null; product: string | null; message: string; mediaUrl: string | null;
+  impressions?: number; reactivations?: number; conversions?: number };
+type Unit = "min" | "h" | "d";
+const triggerLabel: Record<RvTrigger, string> = { SEEN: "Cliente dejó en visto", STAGE: "Permanencia en etapa", SCHEDULED: "Programado" };
+const coverageLabel: Record<RvCoverage, string> = { ALL: "Todos", LIMA: "Lima · contra entrega", PROVINCIA: "Provincia · Shalom" };
+const unitFactor: Record<Unit, number> = { min: 1, h: 60, d: 1440 };
+const unitOf = (minutes: number): Unit => minutes % 1440 === 0 ? "d" : minutes % 60 === 0 ? "h" : "min";
+const newKey = () => Math.random().toString(36).slice(2);
+const blank = (n: number): Item => ({ key: newKey(), name: `Rompevistos ${n}`, folder: null, active: false, trigger: "SEEN", delayMinutes: 180, stage: null,
+  scheduleHour: 10, coverage: "ALL", tag: null, product: null, message: "", mediaUrl: null });
+
+export default function RompevistosView() {
+  const [items, setItems] = useState<Item[]>([]);
+  const [saved, setSaved] = useState("[]");
+  const [tags, setTags] = useState<string[]>([]);
+  const [products, setProducts] = useState<string[]>([]);
+  const [media, setMedia] = useState<string[]>([]);
+  const [canEdit, setCanEdit] = useState(false);
+  const [filter, setFilter] = useState<"ALL" | RvTrigger>("ALL");
+  const [folders, setFolders] = useState(false);
+  const [openFolder, setOpenFolder] = useState<string | null>(null);
+  const [help, setHelp] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+
+  const load = async () => {
+    const response = await fetch("/api/rompevistos", { cache: "no-store" });
+    const data = await response.json();
+    if (!response.ok) { setError(data.error || "No se pudieron cargar los rompevistos."); return; }
+    const list: Item[] = (data.items ?? []).map((i: Item) => ({ ...i, key: i.id ?? newKey() }));
+    setItems(list); setSaved(JSON.stringify(list.map(strip)));
+    setTags(data.tags ?? []); setProducts(data.products ?? []); setMedia(data.media ?? []); setCanEdit(Boolean(data.canEdit));
+  };
+  useEffect(() => { void load(); }, []);
+
+  const strip = ({ key: _k, impressions: _i, reactivations: _r, conversions: _c, ...rest }: Item) => rest;
+  const dirty = JSON.stringify(items.map(strip)) !== saved;
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => { if (dirty) event.preventDefault(); };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+
+  const change = (key: string, patch: Partial<Item>) => setItems((list) => list.map((item) => item.key === key ? { ...item, ...patch } : item));
+  const remove = (item: Item) => { if (window.confirm(`¿Eliminar "${item.name}"? Se borra al guardar los cambios.`)) setItems((list) => list.filter((i) => i.key !== item.key)); };
+  const add = () => setItems((list) => [...list, { ...blank(list.length + 1), folder: folders ? openFolder : null }]);
+  const save = async () => {
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const response = await fetch("/api/rompevistos", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items: items.map(strip) }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "No se pudieron guardar los cambios.");
+      await load(); setNotice("Cambios guardados ✓");
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "No se pudieron guardar los cambios."); }
+    finally { setBusy(false); }
+  };
+
+  const folderNames = useMemo(() => [...new Set(items.map((i) => i.folder).filter(Boolean) as string[])].sort(), [items]);
+  const visible = items.filter((i) => (filter === "ALL" || i.trigger === filter) && (!folders || (openFolder === null ? true : (i.folder ?? "") === openFolder)));
+  const totals = items.reduce((acc, i) => ({ impressions: acc.impressions + (i.impressions ?? 0), reactivations: acc.reactivations + (i.reactivations ?? 0), conversions: acc.conversions + (i.conversions ?? 0) }), { impressions: 0, reactivations: 0, conversions: 0 });
+
+  return <main className="app-shell"><AppSidebar /><section className="rv-page">
+    <header className="rv-hero">
+      <div><span className="rv-kicker">Automatizaciones</span><h1>Rompevistos</h1>
+        <p>Recupera la atención de tus clientes: mensajes automáticos para quien dejó de responder, para quien lleva tiempo en una etapa o a una hora programada.</p></div>
+      <div className="rv-kpis"><span><b>{totals.impressions}</b>Impresiones</span><span><b>{totals.reactivations}</b>Reactivaciones</span><span><b>{totals.conversions}</b>Conversiones</span></div>
+    </header>
+
+    <button className="rv-help" onClick={() => setHelp(!help)}>ⓘ ¿Cómo funciona Rompevistos? <span>{help ? "▴" : "▾"}</span></button>
+    {help && <div className="rv-help-body">
+      <p><b>1. Elige el activador.</b> <i>Cliente dejó en visto</i>: la IA le escribió y el cliente no respondió en el tiempo que pongas. <i>Permanencia en etapa</i>: el chat o su pedido lleva ese tiempo en una etapa (por ejemplo, pedido en agencia Shalom sin recoger). <i>Programado</i>: sale una vez al día a la hora que elijas para los chats que cumplan los filtros.</p>
+      <p><b>2. Filtra</b> por cobertura (Lima o provincia), etiqueta o producto. <b>3. Escribe el mensaje</b> con campos como {"{nombre}"} y {"{producto}"}, y si quieres agrega una foto o video de tus productos. <b>4. Actívalo</b> con el interruptor y toca <b>Guardar cambios</b>.</p>
+      <p>Si tienes dos rompevistos iguales de 3 y 6 horas, primero sale el de 3 horas y 3 horas después el de 6. Mientras un rompevistos <i>Cliente dejó en visto</i> esté activo, se pausa el seguimiento automático fijo para no escribir dos veces.</p>
+    </div>}
+    <div className="rv-warning">⚠️ <span><b>Importante:</b> por las políticas de WhatsApp, estos mensajes solo salen dentro de las <b>24 horas</b> desde el último mensaje del cliente, solo a clientes que llegaron por un anuncio, y solo cuando son gratis. Nunca se escribe de 9 p. m. a 8 a. m.</span></div>
+
+    <div className="rv-toolbar">
+      <div className="rv-tabs">{(["ALL", "SEEN", "STAGE", "SCHEDULED"] as const).map((key) => <button key={key} className={filter === key ? "on" : ""} onClick={() => setFilter(key)}>{key === "ALL" ? "Todos" : triggerLabel[key]}</button>)}</div>
+      <div className="rv-actions">
+        {dirty && <span className="rv-dirty">• Hay cambios sin guardar</span>}
+        <div className="rv-view"><button className={!folders ? "on" : ""} onClick={() => setFolders(false)} title="Tarjetas">▦</button><button className={folders ? "on" : ""} onClick={() => { setFolders(true); setOpenFolder(null); }} title="Carpetas">🗀</button></div>
+        {canEdit && <button className="rv-ghost" onClick={add}>＋ Nueva secuencia</button>}
+        {canEdit && <button className="rv-save" disabled={busy || !dirty} onClick={save}>{busy ? "Guardando…" : "Guardar cambios"}</button>}
+      </div>
+    </div>
+    {notice && <p className="rv-notice">{notice}</p>}
+    {error && <p className="rv-error">{error}</p>}
+    {!canEdit && <p className="rv-notice">Solo el administrador puede editar los rompevistos.</p>}
+
+    {folders && <div className="rv-folders">
+      <button className={openFolder === null ? "on" : ""} onClick={() => setOpenFolder(null)}><span>🗂</span>Todas<small>{items.length}</small></button>
+      <button className={openFolder === "" ? "on" : ""} onClick={() => setOpenFolder("")}><span>🗀</span>Sin carpeta<small>{items.filter((i) => !i.folder).length}</small></button>
+      {folderNames.map((name) => <button key={name} className={openFolder === name ? "on" : ""} onClick={() => setOpenFolder(name)}><span>🗀</span>{name}<small>{items.filter((i) => i.folder === name).length}</small></button>)}
+      {canEdit && <button className="rv-folder-new" onClick={() => { const name = window.prompt("Nombre de la carpeta (por ejemplo, el producto):")?.trim().slice(0, 40); if (name) setOpenFolder(name); }}><span>＋</span>Nueva carpeta</button>}
+    </div>}
+
+    <div className="rv-grid">
+      {visible.map((item) => {
+        const unit = unitOf(item.delayMinutes);
+        const preview = fillRompevisto(item.message || "…", { nombre: "Rosa", producto: "el perro robot" });
+        return <article key={item.key} className={`rv-card ${item.active ? "is-on" : ""}`}>
+          <div className="rv-card-head">
+            <span className="rv-grip">⋮⋮</span>
+            <input className="rv-name" value={item.name} maxLength={60} disabled={!canEdit} onChange={(e) => change(item.key, { name: e.target.value })} />
+            <label className="rv-switch" title={item.active ? "Activo" : "Apagado"}><input type="checkbox" checked={item.active} disabled={!canEdit} onChange={(e) => change(item.key, { active: e.target.checked })} /><i /></label>
+            {canEdit && <button className="rv-del" onClick={() => remove(item)} aria-label="Eliminar">🗑</button>}
+          </div>
+          <div className="rv-fields">
+            <label>Activador<select value={item.trigger} disabled={!canEdit} onChange={(e) => { const trigger = e.target.value as RvTrigger; change(item.key, { trigger, stage: trigger === "STAGE" ? item.stage ?? "ORDER_AGENCY" : null }); }}>
+              {(Object.keys(triggerLabel) as RvTrigger[]).map((key) => <option key={key} value={key}>{triggerLabel[key]}</option>)}</select></label>
+            {item.trigger === "SCHEDULED"
+              ? <label>Hora de envío<select value={item.scheduleHour ?? 10} disabled={!canEdit} onChange={(e) => change(item.key, { scheduleHour: Number(e.target.value) })}>
+                  {Array.from({ length: 13 }, (_, i) => i + 8).map((h) => <option key={h} value={h}>{h <= 12 ? `${h}:00 ${h === 12 ? "p. m." : "a. m."}` : `${h - 12}:00 p. m.`}</option>)}</select></label>
+              : <label>Se envía luego de<span className="rv-delay"><input type="number" min={1} value={item.delayMinutes / unitFactor[unit]} disabled={!canEdit}
+                  onChange={(e) => change(item.key, { delayMinutes: Math.max(1, Math.round(Number(e.target.value) || 1)) * unitFactor[unit] })} />
+                  <select value={unit} disabled={!canEdit} onChange={(e) => change(item.key, { delayMinutes: Math.max(1, Math.round(item.delayMinutes / unitFactor[unit])) * unitFactor[e.target.value as Unit] })}>
+                    <option value="min">Minutos</option><option value="h">Horas</option><option value="d">Días</option></select></span></label>}
+            {item.trigger === "STAGE" && <label className="rv-wide">Etapa a monitorear<select value={item.stage ?? ""} disabled={!canEdit} onChange={(e) => change(item.key, { stage: e.target.value })}>
+              {Object.entries(RV_STAGES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>}
+            <label>Tipo de cobertura<select value={item.coverage} disabled={!canEdit} onChange={(e) => change(item.key, { coverage: e.target.value as RvCoverage })}>
+              {(Object.keys(coverageLabel) as RvCoverage[]).map((key) => <option key={key} value={key}>{coverageLabel[key]}</option>)}</select></label>
+            <label>Etiqueta<select value={item.tag ?? ""} disabled={!canEdit} onChange={(e) => change(item.key, { tag: e.target.value || null })}>
+              <option value="">Todas las etiquetas</option>{tags.map((t) => <option key={t} value={t}>{t}</option>)}</select></label>
+            <label>Producto<select value={item.product ?? ""} disabled={!canEdit} onChange={(e) => change(item.key, { product: e.target.value || null })}>
+              <option value="">Todos</option>{products.map((p) => <option key={p} value={p}>{p.slice(0, 50)}</option>)}</select></label>
+            <label>Carpeta<input value={item.folder ?? ""} maxLength={40} placeholder="Sin carpeta" disabled={!canEdit} onChange={(e) => change(item.key, { folder: e.target.value || null })} list="rv-folder-list" /></label>
+          </div>
+          <div className="rv-message">
+            <div className="rv-chips">{RV_FIELDS.map((field) => <button key={field} disabled={!canEdit} onClick={() => change(item.key, { message: `${item.message}${item.message && !item.message.endsWith(" ") ? " " : ""}${field}` })}>＋ {field.replace(/[{}]/g, "")}</button>)}</div>
+            <textarea value={item.message} maxLength={1000} rows={4} disabled={!canEdit} placeholder="Ej.: ¡Hola {nombre}! 😊 ¿Pudiste ver la información de {producto}?" onChange={(e) => change(item.key, { message: e.target.value })} />
+            <label className="rv-media">📎 Foto o video<select value={item.mediaUrl ?? ""} disabled={!canEdit} onChange={(e) => change(item.key, { mediaUrl: e.target.value || null })}>
+              <option value="">Sin archivo (solo texto)</option>{media.map((m) => <option key={m} value={m}>{isVideoUrl(m) ? "🎬 " : "🖼 "}{m.split("/").pop()}</option>)}</select></label>
+          </div>
+          <div className="rv-preview"><small>Vista previa</small>{item.mediaUrl && (isVideoUrl(item.mediaUrl) ? <video src={item.mediaUrl} muted playsInline preload="metadata" /> : <img src={item.mediaUrl} alt="" />)}<p>{preview}</p></div>
+          <footer className="rv-metrics">
+            <span title="Veces enviado"><b>{item.impressions ?? 0}</b>Impresiones</span>
+            <span title="Chats que volvieron a escribir"><b>{item.reactivations ?? 0}</b>Reactivaciones</span>
+            <span title="De esos, los que compraron"><b>{item.conversions ?? 0}</b>Conversiones</span>
+            <em>{item.trigger === "SCHEDULED" ? `Diario · ${item.scheduleHour}:00` : delayLabel(item.delayMinutes)}</em>
+          </footer>
+        </article>;
+      })}
+      {!visible.length && <div className="rv-empty">No hay rompevistos aquí todavía.{canEdit && <button className="rv-save" onClick={add}>＋ Crear uno</button>}</div>}
+    </div>
+    <datalist id="rv-folder-list">{folderNames.map((name) => <option key={name} value={name} />)}</datalist>
+  </section></main>;
+}
