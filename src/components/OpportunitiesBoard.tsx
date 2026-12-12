@@ -53,7 +53,7 @@ export function OpportunitiesBoard() {
 
   return <main className="app-shell"><AppSidebar /><section className="crm-page opp-page">
     <header className="module-head"><div><p>GESTIÓN COMERCIAL</p><h1>Oportunidades</h1>
-      <span>La IA lee cada conversación y ubica al cliente en su etapa, con el motivo y qué hacer. Si mueves a alguien a mano, se respeta hasta que vuelva a escribir.</span></div>
+      <span>Solo chats que llegaron por anuncios de Meta. La IA lee cada conversación y ubica al cliente en su etapa, con el motivo y qué hacer. Si mueves a alguien a mano, se respeta hasta que vuelva a escribir.</span></div>
       {canClassify && <button className="primary-button" onClick={() => void classify()} disabled={busy}>{busy ? "Clasificando…" : `Clasificar ahora${pending ? ` (${pending} pendientes)` : ""}`}</button>}
     </header>
     {notice && <p className="opp-notice">{notice}</p>}

@@ -3,7 +3,7 @@ import { db } from "@/lib/database";
 import { getSession } from "@/lib/auth";
 import { classifyPending } from "@/lib/lead-stage";
 
-// Embudo de Oportunidades: cada chat con la etapa, el motivo y la acción que la IA leyó en su conversación.
+// Embudo de Oportunidades (solo chats que llegaron por anuncios de Meta): cada chat con la etapa, el motivo y la acción que la IA leyó en su conversación.
 export async function GET(request: NextRequest) {
   const user = await getSession(request);
   if (!user) return NextResponse.json({ error: "Sesión requerida." }, { status: 401 });
@@ -21,12 +21,13 @@ export async function GET(request: NextRequest) {
     LEFT JOIN conversation_summaries summary ON summary.conversation_id = conversation.id
     LEFT JOIN LATERAL (SELECT ARRAY_AGG(tag.name ORDER BY tag.name) AS items FROM conversation_tags ct
       JOIN tags tag ON tag.id = ct.tag_id WHERE ct.conversation_id = conversation.id) tag_list ON TRUE
-    WHERE (${user.role} = 'ADMIN' OR conversation.assigned_user_id = ${user.id}::uuid)
+    WHERE conversation.entry_source = 'META_AD'
+      AND (${user.role} = 'ADMIN' OR conversation.assigned_user_id = ${user.id}::uuid)
     ORDER BY GREATEST(conversation.last_inbound_at, COALESCE(conversation.last_outbound_at, to_timestamp(0))) DESC NULLS LAST
     LIMIT 300`;
   const pending = await db()`SELECT COUNT(*)::int AS count FROM conversations conversation
     LEFT JOIN conversation_summaries summary ON summary.conversation_id = conversation.id
-    WHERE GREATEST(conversation.last_inbound_at, COALESCE(conversation.last_outbound_at, to_timestamp(0))) > now() - interval '30 days'
+    WHERE conversation.entry_source = 'META_AD' AND GREATEST(conversation.last_inbound_at, COALESCE(conversation.last_outbound_at, to_timestamp(0))) > now() - interval '30 days'
       AND (SELECT COUNT(*) FROM messages WHERE conversation_id = conversation.id) >= 2
       AND (summary.conversation_id IS NULL OR summary.stage IS NULL
         OR (SELECT COUNT(*) FROM messages WHERE conversation_id = conversation.id) > summary.message_count)`;

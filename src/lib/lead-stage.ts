@@ -20,11 +20,11 @@ export async function classifyConversation(conversationId: string) {
   return result;
 }
 
-// Chats con mensajes nuevos desde su última clasificación, tranquilos hace 3 minutos y activos en los últimos 30 días.
+// Solo chats de anuncios de Meta, con mensajes nuevos desde su última clasificación, tranquilos hace 3 minutos y activos en los últimos 30 días.
 async function pendingConversations(limit: number) {
   return db()`SELECT conversation.id::text AS id FROM conversations conversation
     LEFT JOIN conversation_summaries summary ON summary.conversation_id = conversation.id
-    WHERE GREATEST(conversation.last_inbound_at, COALESCE(conversation.last_outbound_at, to_timestamp(0))) > now() - interval '30 days'
+    WHERE conversation.entry_source = 'META_AD' AND GREATEST(conversation.last_inbound_at, COALESCE(conversation.last_outbound_at, to_timestamp(0))) > now() - interval '30 days'
       AND (SELECT COUNT(*) FROM messages WHERE conversation_id = conversation.id) >= 2
       AND (SELECT MAX(created_at) FROM messages WHERE conversation_id = conversation.id) < now() - interval '3 minutes'
       AND (summary.conversation_id IS NULL OR summary.stage IS NULL
