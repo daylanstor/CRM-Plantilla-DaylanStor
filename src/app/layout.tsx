@@ -3,6 +3,7 @@ import "./globals.css";
 import "./brand.css";
 import "./sidebar.css";
 import "./mobile.css";
+import "./probar-ia/simulator.css";
 import { BRAND } from "@/lib/brand";
 
 export const metadata: Metadata = {

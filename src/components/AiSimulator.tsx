@@ -25,6 +25,17 @@ const examples = ["Hola, quiero información del perro robot", "¿Cuánto cuesta
 const time = () => new Date().toLocaleTimeString("es-PE", { hour: "numeric", minute: "2-digit" });
 
 export default function AiSimulator() {
+  return <main className="app-shell"><AppSidebar /><section className="sim-page">
+    <header className="sim-head">
+      <div><h1>Probar IA</h1><span>Escribe como si fueras un cliente. La IA responde igual que en WhatsApp, pero aquí no se envía nada ni se guarda ningún pedido.</span></div>
+    </header>
+    <SimulatorChat />
+    <p className="sim-foot">Usa los productos, precios y reglas reales de tu Vendedor IA. Cada respuesta consume un poco de IA, igual que un chat real.</p>
+  </section></main>;
+}
+
+// Chat de prueba reutilizable: página Probar IA y panel flotante "Prueba del bot". Comparten la misma prueba guardada.
+export function SimulatorChat({ onClose }: { onClose?: () => void }) {
   const [state, setState] = useState<State>(empty);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
@@ -84,13 +95,10 @@ export default function AiSimulator() {
   };
   const reset = () => { if (!state.messages.length || window.confirm("¿Empezar una prueba nueva? Se borra este chat de práctica.")) { setState(empty); setError(""); } };
 
-  return <main className="app-shell"><AppSidebar /><section className="sim-page">
-    <header className="sim-head">
-      <div><h1>Probar IA</h1><span>Escribe como si fueras un cliente. La IA responde igual que en WhatsApp, pero aquí no se envía nada ni se guarda ningún pedido.</span></div>
-      <button className="ghost-button" onClick={reset}>↺ Nueva prueba</button>
-    </header>
+  return <>
     <div className="sim-phone">
-      <div className="sim-bar"><span className="sim-avatar">{BRAND.name.slice(0, 1).toUpperCase()}</span><div><strong>{BRAND.name}</strong><small>{busy ? "escribiendo…" : "Vendedor IA · chat de prueba"}</small></div></div>
+      <div className="sim-bar"><span className="sim-avatar">{BRAND.name.slice(0, 1).toUpperCase()}</span><div><strong>{BRAND.name}</strong><small>{busy ? "escribiendo…" : "Vendedor IA · chat de prueba"}</small></div>
+        <span className="sim-bar-actions"><button type="button" onClick={reset} title="Empezar una prueba nueva">↺ Nueva</button>{onClose && <button type="button" onClick={onClose} aria-label="Cerrar">✕</button>}</span></div>
       <div className="sim-messages" ref={listRef}>
         {!state.messages.length && <div className="sim-empty"><p>Empieza escribiendo como un cliente. Por ejemplo:</p>{examples.map((e) => <button key={e} onClick={() => send(e)}>{e}</button>)}</div>}
         {state.messages.map((m, i) => m.role === "note"
@@ -110,6 +118,5 @@ export default function AiSimulator() {
         <button disabled={busy || !draft.trim()} aria-label="Enviar">➤</button>
       </form>
     </div>
-    <p className="sim-foot">Usa los productos, precios y reglas reales de tu Vendedor IA. Cada respuesta consume un poco de IA, igual que un chat real.</p>
-  </section></main>;
+  </>;
 }
