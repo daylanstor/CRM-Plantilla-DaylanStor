@@ -69,6 +69,17 @@ export async function persistInboundMessage(message: InboundMessage, allowAiRepl
     if (options.requireAdSource) {
       const source = await tx`SELECT entry_source AS "entrySource" FROM conversations WHERE id=${conversationId}`;
       fromAd = source[0]?.entrySource === "META_AD";
+      // WhatsApp a veces entrega el primer mensaje de un cliente nuevo como "no disponible" (error 131060), sin texto
+      // ni dato del anuncio. Si es lo primero que escribe, la IA lo atiende igual (responde gratis dentro de las 24 h).
+      if (!fromAd && message.contentType === "unsupported" && inserted.length === 1) {
+        const previous = await tx`SELECT 1 FROM messages WHERE conversation_id=${conversationId} AND id<>${inserted[0].id} LIMIT 1`;
+        fromAd = previous.length === 0;
+      }
+      // Si la IA ya conversa en este chat (lo atendió por lo anterior o con "IA activa"), sigue atendiéndolo.
+      if (!fromAd) {
+        const aiTalked = await tx`SELECT 1 FROM messages WHERE conversation_id=${conversationId} AND direction='OUTBOUND' AND sender='AI' LIMIT 1`;
+        fromAd = aiTalked.length > 0;
+      }
     }
     const aiWillReply = inserted.length === 1 && allowAiReply && fromAd && ["AI", "ESCALATED"].includes(conversations[0].automation_mode);
     if (aiWillReply) {

@@ -70,3 +70,6 @@ CRM comercial para WhatsApp con agente de IA. Next.js 15, PostgreSQL, YCloud (Wh
 - `processRompevistos()` corre en `ai-tick` (máx. 1 vez por minuto). Solo envía texto/imagen/video libres dentro de la ventana de 24 h, con las mismas reglas que el seguimiento automático (anuncio Meta o número de prueba, gratis, sin horario de descanso). Apagar todo con `ROMPEVISTOS_ENABLED=false`.
 - Si hay un rompevistos `SEEN` activo, `processFollowups()` (seguimiento fijo) se pausa.
 - Colores propios solo en esa sección (`src/app/rompevistos/rompevistos.css`).
+
+## IA en chats sin dato de anuncio
+- La IA solo atiende chats META_AD (`AI_ONLY_META_ADS`), salvo: (1) el primer mensaje de un contacto nuevo llega como `unsupported` (WhatsApp error 131060, sin referral); (2) la IA ya respondió antes en ese chat; (3) el asesor toca "IA activa" (responde lo pendiente de las últimas 23,5 h).
