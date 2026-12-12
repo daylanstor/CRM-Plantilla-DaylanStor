@@ -9,6 +9,8 @@ import { isFreshCommercialIntent, isIndependentQuestion } from "@/lib/agent-cont
 import { attachLocationToLimaOrder, registerProvincePaymentProof, tryRegisterLimaOrder } from "@/lib/lima-order";
 import { nextShowcase } from "@/lib/showcase";
 
+export const UNSUPPORTED_TEXT = "(El cliente escribió desde WhatsApp con un mensaje que no se puede leer. Salúdalo y preséntale lo que vendemos.)";
+
 type ClaimedJob = { conversationId: string; generation: number; handledThrough: string };
 
 async function claimJob(): Promise<ClaimedJob | null> {
@@ -110,7 +112,8 @@ export async function processNextAiJob() {
     }
     // "Escribiendo…" en el WhatsApp del cliente hasta que salga la respuesta.
     if (latest.ycloudId) stopTyping = keepYcloudTyping(String(latest.ycloudId));
-    const batch = inbound.map((item) => String(item.body ?? "")).join("\n");
+    // Un mensaje "no soportado" (p. ej. botones de anuncios nuevos) no trae texto: se trata como un saludo.
+    const batch = inbound.map((item) => String(item.contentType) === "unsupported" ? UNSUPPORTED_TEXT : String(item.body ?? "")).join("\n");
     const catalogTitles = current.mode === "ESCALATED" ? await db()`SELECT title FROM knowledge_entries WHERE status='APPROVED' AND category='PRODUCTO'` : [];
     const hasIncomingMedia = inbound.some((item) => ["audio", "image"].includes(String(item.contentType)));
     const newCommercialTopic = current.mode === "ESCALATED" &&

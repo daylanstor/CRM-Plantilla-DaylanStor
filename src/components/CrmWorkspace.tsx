@@ -57,7 +57,9 @@ export default function CrmWorkspace() {
     const serverMode = mode === "IA" ? "AI" : "HUMAN";
     const response = await fetch(`/api/conversations/${selectedId}/automation`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: serverMode }) });
     if (!response.ok) { setSendError("No se pudo actualizar el control de la IA."); return; }
+    const data = await response.json().catch(() => null);
     setAgentMode(mode);
+    setSendError(data?.queued ? "La IA está respondiendo lo pendiente de este chat." : null);
   };
   const [messages, setMessages] = useState<Array<{ id: string; direction: "INBOUND" | "OUTBOUND"; sender: string; body: string; contentType?: string; mediaUrl?: string | null; status: string | null; errorDetail?: string | null; createdAt: string }>>([]);
 

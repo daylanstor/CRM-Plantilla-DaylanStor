@@ -101,7 +101,7 @@ export async function createGeminiReply(input: { customerMessage: string; conver
   ]);
   const mediaParts = mediaResults.filter((part): part is PromiseFulfilledResult<Awaited<ReturnType<typeof downloadMedia>>> => part.status === "fulfilled").map((part) => part.value);
   const missingMedia = mediaResults.some((part) => part.status === "rejected");
-  const context = history.reverse().map((item) => `${item.direction === "INBOUND" ? "Cliente" : item.sender === "HUMAN" ? "Asesor" : "Asistente IA"}: ${item.body || `[${item.contentType}]`}`).join("\n");
+  const context = history.reverse().map((item) => `${item.direction === "INBOUND" ? "Cliente" : item.sender === "HUMAN" ? "Asesor" : "Asistente IA"}: ${item.contentType === "unsupported" ? "[mensaje que WhatsApp no permite leer]" : item.body || `[${item.contentType}]`}`).join("\n");
   const lastAssistantMessage = String([...history].reverse().find((item) => item.sender === "AI" && item.contentType === "text")?.body ?? "");
   const productKnowledge: CatalogProduct[] = approvedProducts.map((item) => ({ title: String(item.title), content: String(item.content), mediaUrl: typeof item.mediaUrl === "string" ? item.mediaUrl : null, videoUrl: typeof item.videoUrl === "string" ? item.videoUrl : null, colorsUrl: typeof item.colorsUrl === "string" ? item.colorsUrl : null }));
   const rememberedTitle = String(memories.find((item) => item.kind === "PRODUCT_INTEREST")?.subject ?? "");
