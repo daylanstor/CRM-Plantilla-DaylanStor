@@ -63,7 +63,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ con
     const stage = typeof body.stage === "string" ? body.stage.trim().slice(0, 100) : null;
     if (!mode && !level && !stage) return NextResponse.json({ error: "No hay cambios válidos." }, { status: 400 });
     await db().begin(async (tx) => {
-      await tx`UPDATE conversations SET automation_mode=COALESCE(${mode},automation_mode), lead_level=COALESCE(${level},lead_level), pipeline_stage=COALESCE(${stage},pipeline_stage), updated_at=now() WHERE id=${conversationId}`;
+      await tx`UPDATE conversations SET automation_mode=COALESCE(${mode},automation_mode), lead_level=COALESCE(${level},lead_level), lead_level_manual_at=CASE WHEN ${level}::text IS NULL THEN lead_level_manual_at ELSE now() END, pipeline_stage=COALESCE(${stage},pipeline_stage), updated_at=now() WHERE id=${conversationId}`;
       if (mode === "HUMAN" || mode === "PAUSED") await tx`UPDATE ai_response_jobs SET generation=generation+1,
         status='IDLE', claimed_at=NULL, updated_at=now() WHERE conversation_id=${conversationId}`;
       if (level === "WON") await tx`INSERT INTO contact_memories(contact_id,conversation_id,kind,subject)

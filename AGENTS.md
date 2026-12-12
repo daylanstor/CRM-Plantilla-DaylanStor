@@ -73,3 +73,7 @@ CRM comercial para WhatsApp con agente de IA. Next.js 15, PostgreSQL, YCloud (Wh
 
 ## IA en chats sin dato de anuncio
 - La IA solo atiende chats META_AD (`AI_ONLY_META_ADS`), salvo: (1) el primer mensaje de un contacto nuevo llega como `unsupported` (WhatsApp error 131060, sin referral); (2) la IA ya respondió antes en ese chat; (3) el asesor toca "IA activa" (responde lo pendiente de las últimas 23,5 h).
+
+## Oportunidades por conversación
+- `src/lib/lead-stage.ts`: en cada ai-tick (máx. 1/min, 3 chats) la IA reclasifica chats con mensajes nuevos (quietos 3 min, activos 30 días) usando el prompt de `conversation-summary.ts` (etapa, acción llamar/escribir/esperar/cerrado, motivo). No baja a WON; respeta `lead_level_manual_at` hasta que haya mensajes nuevos. Apagar con `LEAD_STAGE_AI=false`.
+- `/api/opportunities` (GET lista, POST admin "Clasificar ahora" 8 chats) y `OpportunitiesBoard.tsx`.

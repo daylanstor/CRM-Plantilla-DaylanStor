@@ -1,0 +1,20 @@
+.opp-page .opp-notice{margin:-10px 0 14px;color:#087b56;font-size:13px;font-weight:700}
+.opp-filters{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.opp-filters button{border:1px solid var(--line);background:#fff;border-radius:20px;padding:7px 13px;font:inherit;font-size:13px;font-weight:700;color:#57534e;cursor:pointer}
+.opp-filters button.on{background:#8d3f87;border-color:#8d3f87;color:#fff}
+.opp-card .opp-top{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+.opp-card .opp-top strong{min-width:0;overflow-wrap:anywhere}
+.opp-action{flex:none;font-style:normal;font-size:10px;font-weight:800;padding:3px 7px;border-radius:12px;background:#f5f5f4;color:#57534e}
+.opp-action.llamar{background:#fee8e8;color:#bd3333}
+.opp-action.escribir{background:#fff3db;color:#aa6705}
+.opp-action.esperar{background:#eef2ff;color:#4f46e5}
+.opp-action.cerrado{background:#ddf7ec;color:#087b56}
+.opp-card.act-llamar{border-left:3px solid #ef4444}
+.opp-card.act-escribir{border-left:3px solid #f59e0b}
+.opp-reason{margin:0 0 6px;font-size:12px;color:#44403c;line-height:1.4}
+.opp-next{margin:0 0 6px;font-size:12px;color:#8d3f87;font-weight:700;line-height:1.4}
+.opp-time{margin:0 0 6px;font-size:11px;color:#78716c}
+.opp-time b{color:#bd3333}
+.opp-buttons{display:flex;gap:6px;margin-top:8px}
+.opp-buttons a{flex:1;text-align:center;border:1px solid #e7e5e4;border-radius:6px;padding:6px;font-size:11px;font-weight:800;color:#57534e;text-decoration:none;background:#fafaf9}
+.opp-buttons a:first-child{border-color:#fecaca;background:#fef2f2;color:#bd3333}
