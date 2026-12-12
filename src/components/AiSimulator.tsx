@@ -57,6 +57,8 @@ export function SimulatorChat({ onClose }: { onClose?: () => void }) {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "No se pudo generar la respuesta.");
       const replies: SimMessage[] = (data.messages ?? []).map((m: SimMessage) => ({ ...m, at: time() }));
+      // En la prueba también suena la caja cuando la IA cierra la compra (voucher).
+      if (data.orderDone && !before.orderDone) void new Audio("/sounds/compra.mp3").play().catch(() => {});
       setState({ messages: [...withClient.messages, ...replies], memories: data.memories ?? before.memories, orderDone: Boolean(data.orderDone), province: data.province ?? before.province ?? null });
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo generar la respuesta.");

@@ -1,5 +1,6 @@
 "use client";
 import BotTestLauncher from "@/components/BotTestLauncher";
+import SaleChime from "@/components/SaleChime";
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { BRAND } from "@/lib/brand";
@@ -66,6 +67,7 @@ export default function AppSidebar() {
 
   return <>
   <BotTestLauncher />
+  <SaleChime />
   {/* Celular: barra inferior tipo app (Inicio · Chats · Menú · Pedidos · Productos) y menú completo en hoja. */}
   <nav className="m-tabbar" aria-label="Navegación del celular">
     {tab("/dashboard", <svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z"/></svg>, "Inicio", pathname === "/dashboard")}
