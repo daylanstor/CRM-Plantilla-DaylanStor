@@ -6,17 +6,18 @@ import { provinceArrivedMessage, provincePickupMessage, provinceProofReceived, p
 
 // Probar IA: chat de práctica. Tú escribes como si fueras un cliente y la IA responde como en WhatsApp.
 // No se envía nada por WhatsApp ni se guardan mensajes, pedidos o etiquetas. La prueba vive en este navegador.
-type SimMessage = { role: "client" | "ai" | "note"; text: string; kind?: "text" | "image" | "video"; mediaUrl?: string | null; at?: string };
+type SimMessage = { role: "client" | "ai" | "note"; text: string; kind?: "text" | "image" | "video" | "yape"; mediaUrl?: string | null; at?: string;
+  yape?: { amount: string; to: string; operation: string; date: string } };
 type Stage = "advance" | "advanceProof" | "shipped" | "arrived" | "balanceProof" | "done";
 type Province = { order: ProvinceOrder; payment: ProvincePayment; stage: Stage };
 type State = { messages: SimMessage[]; memories: Array<{ kind: string; subject: string }>; orderDone: boolean; province?: Province | null };
 const digits = (n: number) => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join("");
 // Pasos del pedido de provincia con pago FICTICIO: el botón hace de cliente (captura) o de asesor (validar y enviar).
 const stageButton: Record<Exclude<Stage, "done">, string> = {
-  advance: "📸 Cliente: enviar captura ficticia del adelanto",
+  advance: "💜 Simular pago con Yape (adelanto)",
   advanceProof: "👤 Asesor: adelanto recibido → enviar voucher de envío",
   shipped: "📦 Simular: el pedido llegó a la agencia Shalom",
-  arrived: "📸 Cliente: enviar captura ficticia del saldo",
+  arrived: "💜 Simular pago con Yape (saldo)",
   balanceProof: "👤 Asesor: saldo recibido → enviar clave de 4 dígitos",
 };
 const KEY = "probar-ia-chat";
@@ -73,7 +74,9 @@ export function SimulatorChat({ onClose }: { onClose?: () => void }) {
     let stage: Stage = province.stage;
     if (stage === "advance" || stage === "arrived") {
       const amount = stage === "advance" ? order.advancePen : order.balancePen;
-      add.push({ role: "client", text: `📸 [Captura de Yape FICTICIA · S/ ${amount}]`, at });
+      const date = new Date().toLocaleString("es-PE", { day: "2-digit", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
+      add.push({ role: "client", kind: "yape", text: `📸 [Captura de Yape FICTICIA · S/ ${amount}]`, at,
+        yape: { amount, to: payment.yapeName ?? "Tienda", operation: digits(8), date } });
       add.push({ role: "ai", text: provinceProofReceived, at });
       add.push({ role: "note", text: "En WhatsApp el chat se marca \"Pago por validar\". La IA no confirma el pago: el asesor revisa la captura y toca el botón del pedido." });
       stage = stage === "advance" ? "advanceProof" : "balanceProof";
@@ -106,9 +109,17 @@ export function SimulatorChat({ onClose }: { onClose?: () => void }) {
         {state.messages.map((m, i) => m.role === "note"
           ? <p key={i} className="sim-note">ⓘ {m.text}</p>
           : <div key={i} className={`sim-bubble ${m.role === "client" ? "out" : "in"}`}>
+            {m.kind === "yape" && m.yape ? <div className="yape-receipt" aria-label={m.text}>
+              <span className="yape-sim">SIMULACIÓN</span>
+              <b className="yape-logo">yape</b>
+              <strong>¡Yapeaste!</strong>
+              <em>S/ {m.yape.amount}</em>
+              <dl><dt>Para</dt><dd>{m.yape.to}</dd><dt>Fecha</dt><dd>{m.yape.date}</dd><dt>N.° de operación</dt><dd>{m.yape.operation}</dd></dl>
+              <small>Pago ficticio de prueba · no es un comprobante real</small>
+            </div> : null}
             {m.kind === "image" && m.mediaUrl ? <img src={m.mediaUrl} alt={m.text} /> : null}
             {m.kind === "video" && m.mediaUrl ? <video src={m.mediaUrl} controls playsInline preload="metadata" /> : null}
-            {m.text ? <p>{m.text}</p> : null}
+            {m.text && m.kind !== "yape" ? <p>{m.text}</p> : null}
             <small>{m.at}{m.role === "client" ? " ✓✓" : ""}</small>
           </div>)}
         {busy && <div className="sim-bubble in typing"><i /><i /><i /></div>}
