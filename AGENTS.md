@@ -95,3 +95,9 @@ Cada una va aparte, con la estructura de Rompevistos (`src/app/secciones/section
 - `/inventario` (`/api/inventario`, tablas `inventory_products` e `inventory_moves`): stock = ingresos − unidades de pedidos no cancelados desde `started_at`. Solo ADMIN.
 - `/reparto` (`/api/reparto`): hoja de reparto de Lima por distrito, imprimible y copiable.
 - App para celular: `public/manifest.webmanifest` e íconos; abre en `/mi-dia`.
+
+## Lote 2 (14/12/2026): Difusiones, Tienda online y Automatizaciones
+- Migración 034: `broadcasts`, `broadcast_recipients`, `shop_settings`, columnas `shop_*` en `knowledge_entries`, `automation_rules`, `automation_runs`.
+- `/difusiones` (`/api/difusiones`, `src/lib/broadcasts.ts`, reglas en `src/lib/broadcast-rules.ts`), solo ADMIN. Gratis = solo chats dentro de las 24 h (se revisa otra vez al enviar). Plantilla = exige plantilla aprobada en YCloud, precio por mensaje y aceptar el gasto; si el público con costo crece después de calcular, responde 409. `processBroadcasts()` en `ai-tick`: 20 por minuto, sin envíos de 9 p. m. a 8 a. m. Nunca envía a la etiqueta "No escribir" y por defecto no repite en 7 días. Apagar con `BROADCASTS_ENABLED=false`.
+- `/tienda` es pública (en `PUBLIC_PATHS`): solo productos APPROVED con `shop_visible`, foto, video, precio de oferta y `shop_description`; nunca el contenido interno de la ficha. Se configura en `/mi-tienda`. El botón usa `wa.me` con `YCLOUD_WHATSAPP_NUMBER`.
+- `/automatizaciones` (`src/lib/automations.ts`, catálogo en `src/lib/automation-rules.ts`): 6 reglas fijas que solo crean `follow_up_tasks` con nota `[Automático]` (no escriben al cliente). Cada 5 min en `ai-tick`, un seguimiento automático abierto por chat, sin repetir el mismo caso (`automation_runs`). Vienen apagadas. Apagar todo con `AUTOMATIONS_ENABLED=false`.

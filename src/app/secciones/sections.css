@@ -62,3 +62,24 @@ a.sx-row:hover{background:#f0fdf4;margin:0 -8px;padding-left:8px;padding-right:8
   .sx-hero{box-shadow:none;padding:12px 16px;border-radius:8px}
   .sx-card{break-inside:avoid;box-shadow:none}
 }
+
+/* Formularios de Difusiones, Automatizaciones y Mi tienda */
+.sx-form{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;margin:6px 0 4px}
+.sx-form label{display:flex;flex-direction:column;gap:5px;font-size:12.5px;font-weight:700;color:var(--sx-muted)}
+.sx-form label.wide{grid-column:1/-1}
+.sx-page textarea{border:1px solid var(--sx-line);border-radius:9px;padding:9px 10px;font:inherit;font-size:13.5px;background:#fff;color:var(--sx-text);min-height:86px;resize:vertical}
+.sx-chips{display:flex;gap:6px;flex-wrap:wrap}
+.sx-chips button{border:1px solid var(--sx-line);background:#fff;border-radius:99px;padding:6px 12px;font:inherit;font-size:12.5px;font-weight:600;color:var(--sx-muted);cursor:pointer}
+.sx-chips button.on{background:#0f1b2d;border-color:#0f1b2d;color:#fff}
+.sx-cost{border:1px solid #fcd34d;background:#fffbeb;border-radius:12px;padding:12px 14px;margin:12px 0;font-size:13.5px;line-height:1.5}
+.sx-cost.free{border-color:#86efac;background:#f0fdf4}
+.sx-cost label{display:flex;gap:8px;align-items:flex-start;margin-top:8px;font-weight:700}
+.sx-switch{position:relative;width:44px;height:24px;border-radius:99px;border:0;background:#cbd5e1;cursor:pointer;flex:none;transition:background .15s}
+.sx-switch::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:left .15s}
+.sx-switch.on{background:#16a34a}.sx-switch.on::after{left:23px}
+.sx-rule{display:flex;gap:12px;align-items:flex-start}
+.sx-rule .sx-rule-icon{font-size:22px;line-height:1}
+.sx-rule p{margin:2px 0;font-size:13.5px}
+.sx-rule p.then{color:#15803d;font-weight:700}
+.sx-product{display:grid;grid-template-columns:72px 1fr;gap:12px;align-items:start}
+.sx-product img{width:72px;height:72px;object-fit:cover;border-radius:10px;background:#f1f5f9}

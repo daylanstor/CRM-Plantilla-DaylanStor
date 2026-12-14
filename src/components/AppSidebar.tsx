@@ -19,6 +19,7 @@ const afterChats: Item[] = [
   { href: "/reparto", icon: "🛵", label: "Hoja de reparto" },
   { href: "/catalogo", icon: "◫", label: "Productos" },
   { href: "/inventario", icon: "▣", label: "Inventario" },
+  { href: "/mi-tienda", icon: "🛍", label: "Tienda online" },
   { href: "/tasks", icon: "✓", label: "Seguimientos", badge: "overdueTasks", alert: true },
   { href: "/mi-whatsapp", icon: "✆", label: "Atender en mi WhatsApp", badge: "whatsappHandoff", alert: true },
 ];
@@ -26,6 +27,8 @@ const team: Item[] = [
   { href: "/knowledge", icon: "✧", label: "Vendedor IA" },
   { href: "/probar-ia", icon: "💬", label: "Probar IA" },
   { href: "/rompevistos", icon: "↻", label: "Rompevistos" },
+  { href: "/difusiones", icon: "📣", label: "Difusiones" },
+  { href: "/automatizaciones", icon: "⚡", label: "Automatizaciones" },
 ];
 const business: Item[] = [
   { href: "/meta-del-mes", icon: "◎", label: "Meta del mes" },
@@ -99,6 +102,9 @@ export default function AppSidebar() {
       {sheetLink("/por-cobrar", "💰", "Por cobrar")}
       {sheetLink("/reparto", "🛵", "Hoja de reparto")}
       {sheetLink("/inventario", "📦", "Inventario")}
+      {sheetLink("/mi-tienda", "🛍", "Tienda online")}
+      {sheetLink("/difusiones", "📣", "Difusiones")}
+      {sheetLink("/automatizaciones", "⚡", "Automatizaciones")}
       {sheetLink("/meta-del-mes", "🎯", "Meta del mes")}
       {sheetLink("/reportes", "📈", "Reportes")}
       {sheetLink("/meta-ads", "📊", "Métricas Meta")}

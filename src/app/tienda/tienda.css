@@ -1,0 +1,18 @@
+/* Tienda pública: azul noche + verde (mismos colores del CRM). */
+.tn-page{min-height:100vh;background:#f1f5f9;color:#0f172a;font-family:"Bricolage Grotesque",system-ui,sans-serif}
+.tn-hero{background:linear-gradient(135deg,#0f1b2d,#1e3a5f);color:#fff;text-align:center;padding:48px 20px 56px}
+.tn-hero h1{margin:0;font-size:clamp(28px,6vw,42px);font-weight:800}
+.tn-hero p{margin:10px auto 18px;max-width:560px;color:#cbd5e1;font-size:16px}
+.tn-btn{display:inline-block;background:#16a34a;color:#fff;text-decoration:none;font-weight:700;border-radius:99px;padding:11px 18px;font-size:14.5px;white-space:nowrap}
+.tn-btn:hover{background:#15803d}
+.tn-btn.ghost{background:transparent;border:2px solid #4ade80;color:#4ade80}
+.tn-grid{max-width:1100px;margin:-28px auto 0;padding:0 16px 30px;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:18px}
+.tn-card{background:#fff;border-radius:18px;overflow:hidden;box-shadow:0 8px 24px rgba(15,27,45,.08);display:flex;flex-direction:column}
+.tn-card img,.tn-card video,.tn-noimg{width:100%;aspect-ratio:1/1;object-fit:cover;background:#e2e8f0;display:block}
+.tn-body{padding:14px 16px 16px;display:flex;flex-direction:column;gap:8px;flex:1}
+.tn-body h2{margin:0;font-size:17px}
+.tn-body p{margin:0;color:#475569;font-size:14px;line-height:1.45;white-space:pre-line}
+.tn-foot{margin-top:auto;display:flex;justify-content:space-between;align-items:center;gap:10px;padding-top:6px}
+.tn-foot strong{font-size:22px;color:#15803d}
+.tn-empty,.tn-closed{text-align:center;color:#64748b;padding:60px 20px;grid-column:1/-1}
+.tn-footer{text-align:center;color:#94a3b8;font-size:13px;padding:10px 0 30px}

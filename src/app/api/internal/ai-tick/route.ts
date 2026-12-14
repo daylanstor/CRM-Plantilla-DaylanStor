@@ -4,6 +4,8 @@ import { processNextAiJob } from "@/lib/ai-queue";
 import { processFollowups } from "@/lib/followups";
 import { processRompevistos } from "@/lib/rompevistos";
 import { processLeadStages } from "@/lib/lead-stage";
+import { processBroadcasts } from "@/lib/broadcasts";
+import { processAutomations } from "@/lib/automations";
 
 export async function POST(request: Request) {
   const secret = process.env.AUTH_SECRET;
@@ -29,5 +31,14 @@ export async function POST(request: Request) {
     console.error("[etapa] Revisión fallida:", error instanceof Error ? error.message.slice(0, 200) : "error desconocido");
     return 0;
   });
-  return NextResponse.json({ processed, followups, rompevistos, stages });
+  // Difusiones en curso (20 por minuto) y automatizaciones internas (cada 5 min).
+  const broadcasts = await processBroadcasts().catch((error) => {
+    console.error("[difusion] Revisión fallida:", error instanceof Error ? error.message.slice(0, 200) : "error desconocido");
+    return 0;
+  });
+  const automations = await processAutomations().catch((error) => {
+    console.error("[automatizacion] Revisión fallida:", error instanceof Error ? error.message.slice(0, 200) : "error desconocido");
+    return 0;
+  });
+  return NextResponse.json({ processed, followups, rompevistos, stages, broadcasts, automations });
 }
