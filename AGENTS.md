@@ -86,3 +86,12 @@ CRM comercial para WhatsApp con agente de IA. Next.js 15, PostgreSQL, YCloud (Wh
 - Lima contra entrega se mueve desde Pedidos (`POST /api/orders/[id]/delivery`: `dispatched`, `failed` con motivo, `delivered` = Pagado). No le escribe al cliente.
 - Provincia (Shalom) sigue en el chat (`.../sales/[saleId]/province`), porque cada paso envía un mensaje.
 - `/por-cobrar` lista lo pendiente por motivo y antigüedad. Migración 032: `delivery_attempts`, `delivery_note`, `delivery_failed_at`.
+
+## Secciones nuevas (14/12/2026, ideas tomadas de Flacore y rehechas aquí)
+Cada una va aparte, con la estructura de Rompevistos (`src/app/secciones/sections.css`, piezas en `src/components/secciones/kit.tsx`):
+- `/mi-dia` (`/api/mi-dia`): lo que toca hoy (despachar, cobrar en agencia, calientes esperando, llamar, ventana 24 h, seguimientos, adelantos). Asesor = solo sus chats.
+- `/meta-del-mes` (`/api/meta-del-mes`, tabla `business_goals`): meta en soles, ritmo, proyección. Reglas en `src/lib/goal-rules.ts`.
+- `/reportes` (`/api/reportes`): orgánico vs anuncio, horarios, productos, por qué no compraron. Solo ADMIN.
+- `/inventario` (`/api/inventario`, tablas `inventory_products` e `inventory_moves`): stock = ingresos − unidades de pedidos no cancelados desde `started_at`. Solo ADMIN.
+- `/reparto` (`/api/reparto`): hoja de reparto de Lima por distrito, imprimible y copiable.
+- App para celular: `public/manifest.webmanifest` e íconos; abre en `/mi-dia`.

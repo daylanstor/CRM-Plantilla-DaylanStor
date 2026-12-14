@@ -1,7 +1,7 @@
 import { jwtVerify } from "jose";
 import { NextRequest, NextResponse } from "next/server";
 
-const PUBLIC_PATHS = ["/login", "/api/auth/login", "/api/auth/logout", "/api/webhook/ycloud", "/api/internal/ai-tick", "/api/health", "/products/", "/brand/", "/icon.png"];
+const PUBLIC_PATHS = ["/login", "/api/auth/login", "/api/auth/logout", "/api/webhook/ycloud", "/api/internal/ai-tick", "/api/health", "/products/", "/brand/", "/icon.png", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/manifest.webmanifest"];
 function secret() { return new TextEncoder().encode(process.env.AUTH_SECRET ?? ""); }
 
 export async function middleware(request: NextRequest) {
@@ -16,4 +16,4 @@ export async function middleware(request: NextRequest) {
     return response;
   }
 }
-export const config = { matcher: ["/((?!_next/static|_next/image|favicon.svg|icon.png|brand/).*)"] };
+export const config = { matcher: ["/((?!_next/static|_next/image|favicon.svg|icon.png|icon-192.png|icon-512.png|apple-touch-icon.png|manifest.webmanifest|brand/).*)"] };

@@ -11,11 +11,14 @@ type Item = { href: string; icon: string; label: string; badge?: keyof Counts; a
 
 const main: Item[] = [
   { href: "/dashboard", icon: "⌂", label: "Inicio" },
+  { href: "/mi-dia", icon: "☀", label: "Mi día" },
 ];
 const afterChats: Item[] = [
   { href: "/pedidos", icon: "▤", label: "Pedidos", badge: "pendingOrders", alert: true },
   { href: "/por-cobrar", icon: "S/", label: "Por cobrar" },
+  { href: "/reparto", icon: "🛵", label: "Hoja de reparto" },
   { href: "/catalogo", icon: "◫", label: "Productos" },
+  { href: "/inventario", icon: "▣", label: "Inventario" },
   { href: "/tasks", icon: "✓", label: "Seguimientos", badge: "overdueTasks", alert: true },
   { href: "/mi-whatsapp", icon: "✆", label: "Atender en mi WhatsApp", badge: "whatsappHandoff", alert: true },
 ];
@@ -25,6 +28,8 @@ const team: Item[] = [
   { href: "/rompevistos", icon: "↻", label: "Rompevistos" },
 ];
 const business: Item[] = [
+  { href: "/meta-del-mes", icon: "◎", label: "Meta del mes" },
+  { href: "/reportes", icon: "▥", label: "Reportes" },
   { href: "/meta-ads", icon: "▦", label: "Métricas Meta" },
   { href: "/campaigns", icon: "✦", label: "Campañas Meta" },
   { href: "/contacts", icon: "◉", label: "Contactos" },
@@ -82,6 +87,7 @@ export default function AppSidebar() {
   {sheet && <div className="m-sheet" role="dialog" aria-label="Menú">
     <header><a href="/dashboard" className="m-sheet-brand">{BRAND.product}</a><button aria-label="Cerrar menú" onClick={() => setSheet(false)}>✕</button></header>
     <div className="m-sheet-store"><span>{BRAND.name.slice(0, 2).toUpperCase()}</span><strong>{BRAND.name}</strong></div>
+    <a className="m-sheet-cta" href="/mi-dia"><span>☀ Mi día: lo que toca hoy</span><em>›</em></a>
     <a className="m-sheet-tasks" href="/tasks"><span>📋 Seguimientos</span>{count("overdueTasks") ? <b>{count("overdueTasks")}</b> : <em>›</em>}</a>
     <a className="m-sheet-cta" href="/?vista=atencion"><span>💬 Chats que te esperan</span>{count("attention") ? <b>{count("attention")}</b> : <em>›</em>}</a>
     <p>MI EQUIPO</p>
@@ -91,6 +97,10 @@ export default function AppSidebar() {
       {sheetLink("/mi-whatsapp", "✆", "Atender en mi WhatsApp", count("whatsappHandoff"))}
       {sheetLink("/?vista=meta", "✦", "Chats de anuncios Meta", count("metaAds"))}
       {sheetLink("/por-cobrar", "💰", "Por cobrar")}
+      {sheetLink("/reparto", "🛵", "Hoja de reparto")}
+      {sheetLink("/inventario", "📦", "Inventario")}
+      {sheetLink("/meta-del-mes", "🎯", "Meta del mes")}
+      {sheetLink("/reportes", "📈", "Reportes")}
       {sheetLink("/meta-ads", "📊", "Métricas Meta")}
       {sheetLink("/campaigns", "📣", "Campañas Meta")}
       {sheetLink("/contacts", "👥", "Contactos")}
