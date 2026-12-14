@@ -17,6 +17,7 @@ const afterChats: Item[] = [
   { href: "/pedidos", icon: "▤", label: "Pedidos", badge: "pendingOrders", alert: true },
   { href: "/por-cobrar", icon: "S/", label: "Por cobrar" },
   { href: "/reparto", icon: "🛵", label: "Hoja de reparto" },
+  { href: "/envios-shalom", icon: "🚚", label: "Envíos Shalom" },
   { href: "/catalogo", icon: "◫", label: "Productos" },
   { href: "/inventario", icon: "▣", label: "Inventario" },
   { href: "/mi-tienda", icon: "🛍", label: "Tienda online" },
@@ -101,6 +102,7 @@ export default function AppSidebar() {
       {sheetLink("/?vista=meta", "✦", "Chats de anuncios Meta", count("metaAds"))}
       {sheetLink("/por-cobrar", "💰", "Por cobrar")}
       {sheetLink("/reparto", "🛵", "Hoja de reparto")}
+      {sheetLink("/envios-shalom", "🚚", "Envíos Shalom")}
       {sheetLink("/inventario", "📦", "Inventario")}
       {sheetLink("/mi-tienda", "🛍", "Tienda online")}
       {sheetLink("/difusiones", "📣", "Difusiones")}

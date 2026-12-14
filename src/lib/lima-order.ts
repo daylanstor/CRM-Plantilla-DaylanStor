@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { db } from "@/lib/database";
 import { generateContent } from "@/lib/ai-provider";
 import { DELIVERY_ZONES } from "@/lib/brand";
+import { agencyLabel, matchAgency } from "@/lib/shalom/agencias";
 import { limaVoucher, mayContainOrderData, provincePaymentFromRules, provinceProofReceived, provinceVoucher, validateLimaOrder, validateProvinceOrder,
   type ExtractedOrder, type ProvinceOrder, type ProvincePayment, type ValidOrder } from "@/lib/lima-order-rules";
 
@@ -140,10 +141,15 @@ async function saveProvinceOrder(conversationId: string, order: ProvinceOrder) {
     const again = await tx`SELECT 1 FROM sales_orders WHERE conversation_id=${conversationId} AND status<>'CANCELLED' LIMIT 1`;
     if (again.length) return null;
     const items = order.items.map(({ name, quantity, unitPricePen, subtotalPen }) => ({ name, quantity, unitPricePen, subtotalPen }));
+    // Agencia de la lista oficial de Shalom: si se reconoce sin dudas, el pedido y el voucher usan su nombre real;
+    // si no, queda "por confirmar" en Envíos Shalom con sugerencias para el asesor.
+    const match = matchAgency(order.agency, order.city);
+    if (match.sure && match.agency) order.agency = agencyLabel(match.agency);
     const [row] = await tx`INSERT INTO sales_orders (conversation_id, request_id, items, total_pen, status, closed_by,
-        delivery_city, delivery_address, payment_method, customer_name, customer_document, advance_pen)
+        delivery_city, delivery_address, payment_method, customer_name, customer_document, advance_pen, shalom_agency_id, shalom_agency_sure)
       VALUES (${conversationId}, ${randomUUID()}, ${JSON.stringify(items)}::text::jsonb, ${order.totalPen}, 'PENDING', 'AI',
-        ${order.city}, ${`Agencia Shalom ${order.agency}`}, 'ADELANTO_YAPE', ${order.customerName}, ${order.customerDocument}, ${order.advancePen})
+        ${order.city}, ${`Agencia Shalom ${order.agency}`}, 'ADELANTO_YAPE', ${order.customerName}, ${order.customerDocument}, ${order.advancePen},
+        ${match.agency?.id ?? null}, ${match.sure})
       RETURNING id::text AS id`;
     await tx`INSERT INTO tags (name, color) VALUES ('Adelanto pendiente', '#b7791f') ON CONFLICT (name) DO NOTHING`;
     await tx`INSERT INTO conversation_tags (conversation_id, tag_id) SELECT ${conversationId}, id FROM tags WHERE name='Adelanto pendiente' ON CONFLICT DO NOTHING`;
