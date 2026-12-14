@@ -14,6 +14,7 @@ const main: Item[] = [
 ];
 const afterChats: Item[] = [
   { href: "/pedidos", icon: "▤", label: "Pedidos", badge: "pendingOrders", alert: true },
+  { href: "/por-cobrar", icon: "S/", label: "Por cobrar" },
   { href: "/catalogo", icon: "◫", label: "Productos" },
   { href: "/tasks", icon: "✓", label: "Seguimientos", badge: "overdueTasks", alert: true },
   { href: "/mi-whatsapp", icon: "✆", label: "Atender en mi WhatsApp", badge: "whatsappHandoff", alert: true },
@@ -89,6 +90,7 @@ export default function AppSidebar() {
     <div className="m-sheet-links">
       {sheetLink("/mi-whatsapp", "✆", "Atender en mi WhatsApp", count("whatsappHandoff"))}
       {sheetLink("/?vista=meta", "✦", "Chats de anuncios Meta", count("metaAds"))}
+      {sheetLink("/por-cobrar", "💰", "Por cobrar")}
       {sheetLink("/meta-ads", "📊", "Métricas Meta")}
       {sheetLink("/campaigns", "📣", "Campañas Meta")}
       {sheetLink("/contacts", "👥", "Contactos")}

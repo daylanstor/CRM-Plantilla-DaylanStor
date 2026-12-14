@@ -49,3 +49,32 @@ a.store-row:hover{background:#f3e8f2}
 }
 .pill.video{background:var(--coral-soft);color:var(--coral-deep);margin-left:8px;font-size:10.5px;vertical-align:middle}
 .store-row .items .order-delivery{display:block;white-space:normal;margin-top:4px;font-size:12px;color:var(--muted);line-height:1.4}
+
+/* Envíos y Por cobrar */
+.store-row.clickable{cursor:pointer}
+.store-row.clickable:hover{background:#f3e8f2}
+.pill.route{background:#e3eefb;color:#1d4f91}
+.pill.agency{background:#efe6fb;color:#5b2d91}
+.store-row span>small{display:block}
+.order-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;white-space:normal}
+.order-actions button,.order-actions a{border:1px solid var(--line);background:#fff;border-radius:9px;padding:5px 10px;font-size:12px;font-weight:600;color:var(--sage-dark);cursor:pointer;text-decoration:none}
+.order-actions button.ok{background:#e4f1e6;border-color:#bcdcc3;color:#2f6b3d}
+.order-actions button.ghost{color:#9b2c2c}
+.order-actions button:disabled{opacity:.5;cursor:wait}
+.order-actions a{color:#5b2d91}
+.order-actions-error{flex-basis:100%;color:#b42318!important}
+.order-failed{display:block;color:#b45309!important;white-space:normal}
+.collect-kpis{grid-template-columns:repeat(4,1fr)}
+.collect-group{margin-bottom:18px}
+.collect-group h2{display:flex;justify-content:space-between;align-items:baseline;font-size:15px;margin:0 0 8px;color:var(--sage-dark)}
+.collect-group h2 small{font-size:12.5px;color:var(--muted);font-weight:600}
+.collect-group>p{margin:-4px 0 8px;font-size:12.5px;color:var(--muted)}
+.store-row.collect{grid-template-columns:1.3fr 1.6fr .8fr .7fr}
+.collect-days{font-weight:700}
+.collect-days.late{color:#b42318}
+.collect-call{display:inline-block;margin-top:4px;font-size:12px;color:#5b2d91;text-decoration:none}
+@media (max-width:820px){
+  .collect-kpis{grid-template-columns:1fr 1fr}
+  .store-row.collect{grid-template-columns:1fr auto;row-gap:4px}
+  .store-row.collect>span:nth-child(2){grid-column:1/-1}
+}

@@ -80,3 +80,9 @@ CRM comercial para WhatsApp con agente de IA. Next.js 15, PostgreSQL, YCloud (Wh
 
 ## Métricas Meta
 - `/meta-ads` (`MetaAdsView.tsx`, `/api/meta-ads`, `src/lib/meta-insights.ts`): insights de Meta (cuenta, anuncio, día, campañas con estado y presupuesto) cruzados por `referral_source_id` = ad_id con chats, pedidos y ventas del CRM. Solo lectura, solo ADMIN, caché 5 min. Necesita `META_ADS_ACCESS_TOKEN` (ads_read) y `META_AD_ACCOUNT_ID`.
+
+## Envíos y Por cobrar (14/12/2026)
+- La etapa de cada pedido se calcula en `src/lib/order-stage.ts` con los datos que ya guarda (`shipped_at`, `arrived_at`, `advance_paid_at`, `status`). No hay columna de etapa.
+- Lima contra entrega se mueve desde Pedidos (`POST /api/orders/[id]/delivery`: `dispatched`, `failed` con motivo, `delivered` = Pagado). No le escribe al cliente.
+- Provincia (Shalom) sigue en el chat (`.../sales/[saleId]/province`), porque cada paso envía un mensaje.
+- `/por-cobrar` lista lo pendiente por motivo y antigüedad. Migración 032: `delivery_attempts`, `delivery_note`, `delivery_failed_at`.
