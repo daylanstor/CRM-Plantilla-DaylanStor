@@ -33,7 +33,7 @@ export async function GET(request: NextRequest) {
     const agency = agencyById(o.agencyId);
     const match = !o.sure ? matchAgency(String(o.address ?? "").replace(/^Agencia Shalom\s*/i, ""), o.city ? String(o.city) : null) : null;
     const check = checkMassRow({ customer: String(o.customerName ?? ""), document: o.document, phone: o.phone, agencyId: o.sure ? o.agencyId : null, quantity: o.quantity });
-    return { ...o, agency: agency ? brief(agency) : null, suggestions: (match?.suggestions ?? (match?.agency ? [match.agency] : [])).slice(0, 6).map(brief),
+    return { ...o, agency: agency ? brief(agency) : null, suggestions: (match ? (match.agency ? [match.agency, ...match.suggestions] : match.suggestions) : []).slice(0, 6).map(brief),
       massReady: check.ok, massReasons: check.ok ? [] : check.reasons };
   });
   const s = settings[0] ?? { originAgencyId: null, package: "PAQUETE S", trackingEnabled: false };
