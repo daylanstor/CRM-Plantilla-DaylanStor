@@ -24,7 +24,7 @@ test("envíos: Lima contra entrega", () => {
 
 test("envíos: provincia Shalom cobra adelanto y luego el saldo", () => {
   const p = { ...base, status: "PENDING", paymentMethod: "ADELANTO_YAPE", advancePen: "30" };
-  assert.equal(orderStage(p).key, "WAITING_ADVANCE"); assert.equal(orderStage(p).owedPen, 30);
+  assert.equal(orderStage(p).key, "WAITING_ADVANCE"); assert.equal(orderStage(p).owedPen, 119.9); assert.match(orderStage(p).owedLabel, /30\.00/);
   const transit = orderStage({ ...p, advancePaidAt: "2026-12-11T00:00:00Z", shippedAt: "2026-12-11T00:00:00Z" });
   assert.equal(transit.key, "IN_TRANSIT"); assert.equal(transit.owedPen, 89.9);
   const agency = orderStage({ ...p, advancePaidAt: "2026-12-11T00:00:00Z", arrivedAt: "2026-12-13T00:00:00Z" });

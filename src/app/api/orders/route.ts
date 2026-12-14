@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/database";
 import { getSession } from "@/lib/auth";
 
+// Todos los pendientes (para que Por cobrar no pierda ninguno) y lo demás de los últimos 180 días.
 // Lista de pedidos para Pedidos y Por cobrar. Se crean desde el chat; el envío de Lima se mueve en /api/orders/[id]/delivery.
 export async function GET(request: Request) {
   const user = await getSession(request);
@@ -23,7 +24,8 @@ export async function GET(request: Request) {
     JOIN conversations conversation ON conversation.id = sale.conversation_id
     JOIN contacts contact ON contact.id = conversation.contact_id
     WHERE (${assignedUserId}::uuid IS NULL OR conversation.assigned_user_id = ${assignedUserId}::uuid)
+      AND (sale.status = 'PENDING' OR sale.created_at > now() - interval '180 days')
     ORDER BY sale.created_at DESC
-    LIMIT 500`;
+    LIMIT 2000`;
   return NextResponse.json({ orders });
 }

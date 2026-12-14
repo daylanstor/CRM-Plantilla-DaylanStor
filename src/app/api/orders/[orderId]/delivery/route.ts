@@ -28,14 +28,17 @@ export async function POST(request: Request, { params }: Context) {
   if (action === "failed" && !order.shippedAt) return NextResponse.json({ error: "Primero marca que salió a reparto." }, { status: 409 });
   const conversationId = order.conversationId as string;
 
-  await db().begin(async (tx) => {
+  const changed = await db().begin(async (tx) => {
     if (action === "dispatched") {
-      await tx`UPDATE sales_orders SET shipped_at=now(), updated_at=now() WHERE id=${orderId} AND status='PENDING'`;
+      const rows = await tx`UPDATE sales_orders SET shipped_at=now(), updated_at=now() WHERE id=${orderId} AND status='PENDING' RETURNING id`;
+      if (!rows.length) return false;
     } else if (action === "failed") {
-      await tx`UPDATE sales_orders SET shipped_at=NULL, delivery_attempts=delivery_attempts+1, delivery_note=${note},
-        delivery_failed_at=now(), updated_at=now() WHERE id=${orderId} AND status='PENDING'`;
+      const rows = await tx`UPDATE sales_orders SET shipped_at=NULL, delivery_attempts=delivery_attempts+1, delivery_note=${note},
+        delivery_failed_at=now(), updated_at=now() WHERE id=${orderId} AND status='PENDING' AND shipped_at IS NOT NULL RETURNING id`;
+      if (!rows.length) return false;
     } else {
-      await tx`UPDATE sales_orders SET status='PAID', paid_at=now(), shipped_at=COALESCE(shipped_at,now()), version=version+1, updated_at=now() WHERE id=${orderId} AND status='PENDING'`;
+      const rows = await tx`UPDATE sales_orders SET status='PAID', paid_at=now(), shipped_at=COALESCE(shipped_at,now()), version=version+1, updated_at=now() WHERE id=${orderId} AND status='PENDING' RETURNING id`;
+      if (!rows.length) return false;
       await tx`UPDATE conversations SET lead_level='WON', pipeline_stage='VENTA', updated_at=now() WHERE id=${conversationId}`;
       for (const item of Array.isArray(order.items) ? order.items : []) {
         if (typeof item?.name !== "string" || !item.name) continue;
@@ -46,6 +49,8 @@ export async function POST(request: Request, { params }: Context) {
     }
     await tx`INSERT INTO crm_audit_log(conversation_id,action,details,actor_name)
       VALUES (${conversationId},${`DELIVERY_${action.toUpperCase()}`},${JSON.stringify({ orderId, note: note || undefined })}::text::jsonb,${user.name})`;
+    return true;
   });
+  if (!changed) return NextResponse.json({ error: "El pedido cambió mientras tanto. Recarga la página." }, { status: 409 });
   return NextResponse.json({ ok: true });
 }
