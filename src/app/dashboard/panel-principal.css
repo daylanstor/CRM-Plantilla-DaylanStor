@@ -12,7 +12,7 @@
 .pp-btn:disabled{opacity:.5;cursor:default}
 .pp-ghost{border-color:transparent;background:transparent;color:var(--muted)}
 .pp-help{width:24px;height:24px;border-radius:50%;border:1.5px solid var(--muted);background:none;color:var(--muted);font-weight:700;font-size:13px;cursor:pointer;margin-left:6px}
-.pp-menu{position:absolute;z-index:20;top:calc(100% + 6px);left:0;min-width:210px;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 14px 40px #1c19171f;padding:6px;display:grid;gap:2px}
+.pp-menu{position:absolute;z-index:20;top:calc(100% + 6px);left:0;min-width:210px;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 14px 40px #0f172a1f;padding:6px;display:grid;gap:2px}
 .pp-menu>button{border:0;background:none;text-align:left;padding:9px 11px;border-radius:8px;font:inherit;font-size:14px;color:var(--sage-dark);cursor:pointer}
 .pp-menu>button:hover,.pp-menu>button.on{background:var(--coral-soft);color:var(--coral-dark)}
 .pp-menu-note{font-size:13px;color:var(--muted);padding:8px 10px;max-width:240px}
@@ -56,12 +56,12 @@
 .pp-rank li>div{min-width:0}
 .pp-rank li>div>span{display:flex;align-items:center;gap:6px;font-size:15px;font-weight:500;color:var(--sage-dark);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pp-rank li>div>span a{color:var(--muted);text-decoration:none;font-size:14px}
-.pp-rank u{display:block;height:9px;margin-top:9px;background:#f2f0ef;border-radius:9px;overflow:hidden;text-decoration:none}
-.pp-rank s{display:block;height:100%;border-radius:9px;background:linear-gradient(90deg,#2b3a67,#8d3f87);text-decoration:none}
+.pp-rank u{display:block;height:9px;margin-top:9px;background:#eef2f6;border-radius:9px;overflow:hidden;text-decoration:none}
+.pp-rank s{display:block;height:100%;border-radius:9px;background:linear-gradient(90deg,#2b3a67,#16a34a);text-decoration:none}
 .pp-rank em{font-style:normal;text-align:right;min-width:62px}
 .pp-rank em b{display:block;font-size:16px;color:var(--sage-dark)}
 .pp-rank em small{display:block;font-size:13px;color:var(--muted);margin-top:3px}
-.pp-more{align-self:center;margin-top:8px;border:1px solid var(--line);background:#fff;color:var(--coral);border-radius:99px;padding:5px 14px;font:inherit;font-size:13px;font-weight:700;cursor:pointer;box-shadow:0 4px 12px #1c191712}
+.pp-more{align-self:center;margin-top:8px;border:1px solid var(--line);background:#fff;color:var(--coral);border-radius:99px;padding:5px 14px;font:inherit;font-size:13px;font-weight:700;cursor:pointer;box-shadow:0 4px 12px #0f172a12}
 .pp-empty{color:var(--muted);font-size:14px;margin:auto 0;text-align:center;padding:30px 0}
 .pp-chart{width:100%;height:auto;display:block;overflow:visible}
 .pp-chart text{font-size:12px;fill:var(--muted)}
@@ -77,7 +77,7 @@
 .pp-heat-days b{text-align:center;font-weight:400;font-size:12px;color:var(--muted);padding-top:6px}
 .pp-legend{width:180px;margin:14px auto 0}
 .pp-legend div{display:flex;justify-content:space-between;font-size:12px;color:var(--muted)}
-.pp-legend i{display:block;height:5px;border-radius:5px;background:linear-gradient(90deg,#efe3ee,#6a2f65);margin-top:4px}
+.pp-legend i{display:block;height:5px;border-radius:5px;background:linear-gradient(90deg,#efe3ee,#15803d);margin-top:4px}
 .pp-note{margin:12px 0 0;font-size:12px;color:var(--muted);text-align:center}
 .pp-foot{margin:16px 0 0;color:var(--muted);font-size:12px}
 .pp-loading{color:var(--muted);padding:20px 0}

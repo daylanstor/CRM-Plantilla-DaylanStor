@@ -16,7 +16,7 @@ type Data = { range: { from: string; to: string; today: string }; kpis: Kpis; pr
 const WIDGETS = [["funnel", "Funnel de conversión"], ["ads", "Rendimiento por anuncio"], ["clients", "Clientes y ventas"],
   ["sales", "Ventas por período"], ["products", "Top productos vendidos"], ["heatmap", "Horarios de mayor actividad y de mayor venta"]] as const;
 type WidgetId = typeof WIDGETS[number][0];
-const NAVY = "#2b3a67", INDIGO = "#5b55a8", PURPLE = "#8d3f87";
+const NAVY = "#2b3a67", INDIGO = "#5b55a8", PURPLE = "#16a34a";
 
 const num = (value: number) => Number(value || 0).toLocaleString("en-US");
 const soles = (value: number) => `S/ ${Number(value || 0).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
@@ -279,7 +279,7 @@ function ClientsChart({ series, granularity }: { series: Point[]; granularity: s
   return <svg className="pp-chart" viewBox={`0 0 ${W} 290`} role="img" aria-label="Clientes, clientes con venta y tasa de conversión por período">
     <text x="4" y="12" className="pp-chart-title" fill={PURPLE}>Clientes</text>
     {block(22, 50, clientsMax, num)}
-    {n > 0 && <path d={`${smoothPath(clientPts)} L${x(n - 1)},72 L${x(0)},72 Z`} fill="#f3e8f2" opacity=".8" />}
+    {n > 0 && <path d={`${smoothPath(clientPts)} L${x(n - 1)},72 L${x(0)},72 Z`} fill="#ecfdf3" opacity=".8" />}
     <path d={smoothPath(clientPts)} fill="none" stroke={PURPLE} strokeWidth="2" />
     {clientPts.map(([px, py], i) => <circle key={i} cx={px} cy={py} r="3" fill={PURPLE}><title>{`${xLabel(series[i].bucket, granularity)}: ${num(series[i].clients)} clientes`}</title></circle>)}
     <text x="4" y="106" className="pp-chart-title" fill={NAVY}>Con venta</text>
@@ -303,7 +303,7 @@ function SalesChart({ series, granularity }: { series: Point[]; granularity: str
   const every = tickEvery(n);
   return <svg className="pp-chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Pedidos por período">
     {ticks.map((f) => <g key={f}><line x1={left} x2={W - right} y1={top + height - height * f} y2={top + height - height * f} className="pp-grid-line" /><text x={left - 8} y={top + height - height * f + 4} textAnchor="end">{num(Math.round(max * f))}</text></g>)}
-    {n > 0 && <path d={`${smoothPath(pts)} L${x(n - 1)},${top + height} L${x(0)},${top + height} Z`} fill="#f3e8f2" opacity=".75" />}
+    {n > 0 && <path d={`${smoothPath(pts)} L${x(n - 1)},${top + height} L${x(0)},${top + height} Z`} fill="#ecfdf3" opacity=".75" />}
     <path d={smoothPath(pts)} fill="none" stroke={PURPLE} strokeWidth="2.4" />
     {pts.map(([px, py], i) => <circle key={i} cx={px} cy={py} r="3.5" fill={PURPLE}><title>{`${xLabel(series[i].bucket, granularity)}: ${num(series[i].orders)} pedidos · ${soles(series[i].amount)}`}</title></circle>)}
     {series.map((p, i) => i % every === 0 ? <text key={i} x={x(i)} y={H - 10} textAnchor="middle">{xLabel(p.bucket, granularity)}</text> : null)}
@@ -318,7 +318,7 @@ function Heatmap({ data, editing, onRemove }: { data: { activity: Cell[]; sales:
   const hours = [21, 18, 15, 12, 9, 6, 3, 0];
   const days = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
   const color = (v: number) => {
-    if (!v) return "#f5f0f4";
+    if (!v) return "#f0fdf4";
     const t = Math.min(1, v / max), from = [229, 211, 228], to = [106, 47, 101];
     return `rgb(${from.map((c, i) => Math.round(c + (to[i] - c) * (0.15 + 0.85 * t))).join(",")})`;
   };
