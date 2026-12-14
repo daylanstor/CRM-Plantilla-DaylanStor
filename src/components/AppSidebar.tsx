@@ -24,6 +24,7 @@ const team: Item[] = [
   { href: "/rompevistos", icon: "↻", label: "Rompevistos" },
 ];
 const business: Item[] = [
+  { href: "/meta-ads", icon: "▦", label: "Métricas Meta" },
   { href: "/campaigns", icon: "✦", label: "Campañas Meta" },
   { href: "/contacts", icon: "◉", label: "Contactos" },
   { href: "/opportunities", icon: "◇", label: "Oportunidades" },
@@ -88,6 +89,7 @@ export default function AppSidebar() {
     <div className="m-sheet-links">
       {sheetLink("/mi-whatsapp", "✆", "Atender en mi WhatsApp", count("whatsappHandoff"))}
       {sheetLink("/?vista=meta", "✦", "Chats de anuncios Meta", count("metaAds"))}
+      {sheetLink("/meta-ads", "📊", "Métricas Meta")}
       {sheetLink("/campaigns", "📣", "Campañas Meta")}
       {sheetLink("/contacts", "👥", "Contactos")}
       {sheetLink("/opportunities", "◇", "Oportunidades")}

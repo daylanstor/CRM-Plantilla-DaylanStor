@@ -77,3 +77,6 @@ CRM comercial para WhatsApp con agente de IA. Next.js 15, PostgreSQL, YCloud (Wh
 ## Oportunidades por conversación
 - `src/lib/lead-stage.ts`: en cada ai-tick (máx. 1/min, 3 chats) la IA reclasifica chats META_AD con mensajes nuevos (quietos 3 min, activos 30 días) usando el prompt de `conversation-summary.ts` (etapa, acción llamar/escribir/esperar/cerrado, motivo). No baja a WON; respeta `lead_level_manual_at` hasta que haya mensajes nuevos. Apagar con `LEAD_STAGE_AI=false`.
 - `/api/opportunities` (GET lista, POST admin "Clasificar ahora" 8 chats) y `OpportunitiesBoard.tsx`.
+
+## Métricas Meta
+- `/meta-ads` (`MetaAdsView.tsx`, `/api/meta-ads`, `src/lib/meta-insights.ts`): insights de Meta (cuenta, anuncio, día, campañas con estado y presupuesto) cruzados por `referral_source_id` = ad_id con chats, pedidos y ventas del CRM. Solo lectura, solo ADMIN, caché 5 min. Necesita `META_ADS_ACCESS_TOKEN` (ads_read) y `META_AD_ACCOUNT_ID`.
