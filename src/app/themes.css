@@ -1,0 +1,51 @@
+/* Temas del CRM (src/components/ThemeLayer.tsx). Solo presentación.
+   Navidad: verde pino para acciones, rojo navideño de acento, dorado en detalles y guirnalda arriba del menú y las cabeceras.
+   Los colores de estado (ámbar pendiente, rojo problema) no cambian de significado. */
+
+/* Nieve: encima de todo pero transparente a los clics. */
+.theme-snow{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:2147483000}
+
+/* Selector de tema */
+.theme-picker,.ys-sidebar .theme-picker{display:flex !important;flex-wrap:wrap;gap:6px;margin:8px 4px 0 !important}
+.theme-picker button{display:inline-flex;align-items:center;gap:5px;border:1px solid #334155;background:transparent;color:#cbd5e1;border-radius:99px;padding:4px 10px;font:inherit;font-size:12px;font-weight:600;cursor:pointer}
+.theme-picker button.on{background:#16a34a;border-color:#16a34a;color:#fff}
+.m-sheet .theme-picker button{border-color:#cbd5e1;color:#334155}
+.m-sheet .theme-picker button.on{color:#fff}
+
+/* ── Navidad ─────────────────────────────────────────────────────────────── */
+html[data-theme="navidad"]{--coral:#15803d;--coral-deep:#15803d;--coral-dark:#166534;--coral-soft:#ecfdf3;--xmas-red:#c8102e;--xmas-gold:#e8b931;--canvas:#f6f4ef}
+html[data-theme="navidad"] body{background:radial-gradient(circle at 100% 0,#fde8e8 0,transparent 35%),radial-gradient(circle at 0 100%,#e7f6ec 0,transparent 40%),var(--canvas)}
+
+/* Guirnalda: tira roja, verde y dorada. */
+html[data-theme="navidad"] .global-sidebar.ys-sidebar::before,
+html[data-theme="navidad"] .sx-hero::before{content:"";position:absolute;left:0;right:0;top:0;height:5px;
+  background:repeating-linear-gradient(90deg,var(--xmas-red) 0 18px,var(--xmas-gold) 18px 24px,#15803d 24px 42px,var(--xmas-gold) 42px 48px)}
+
+@media (min-width:768px){
+  html[data-theme="navidad"] .global-sidebar.ys-sidebar{background:linear-gradient(180deg,#0f2a1d 0,#0f1b2d 55%)}
+  html[data-theme="navidad"] .global-sidebar.ys-sidebar a.active{background:linear-gradient(90deg,#c8102e,#9f1239);color:#fff}
+  html[data-theme="navidad"] .global-sidebar.ys-sidebar a.active .nav-icon{color:#fff}
+}
+html[data-theme="navidad"] .ys-sidebar .sidebar-brand strong::after{content:" 🎄";font-size:.8em}
+html[data-theme="navidad"] .ys-sidebar .sidebar-tagline::after{content:" · ¡FELICES FIESTAS!";color:var(--xmas-gold)}
+html[data-theme="navidad"] .ys-sidebar .nav-badge.alert{background:var(--xmas-red)}
+html[data-theme="navidad"] .ys-sidebar .ys-store-avatar{background:var(--xmas-red);box-shadow:0 0 0 2px var(--xmas-gold)}
+
+/* Cabeceras de las secciones (estilo Rompevistos) */
+html[data-theme="navidad"] .sx-hero{position:relative;overflow:hidden;background:radial-gradient(circle at 90% -10%,#7f1d1d 0,transparent 45%),radial-gradient(circle at 0 120%,#14532d 0,transparent 50%),#0f1b2d}
+html[data-theme="navidad"] .sx-hero::after{content:"🎄";position:absolute;right:18px;top:12px;font-size:34px;opacity:.9;pointer-events:none}
+html[data-theme="navidad"] .sx-kicker{background:#7f1d1d !important;color:#fde68a !important}
+html[data-theme="navidad"] .sx-kpis b{color:#86efac}
+html[data-theme="navidad"] .sx-btn{background:linear-gradient(180deg,#16a34a,#15803d)}
+html[data-theme="navidad"] .sx-card{border-top:3px solid #fecaca}
+html[data-theme="navidad"] .sx-tabs button.on{background:var(--xmas-red);border-color:var(--xmas-red)}
+
+/* Menú del celular */
+html[data-theme="navidad"] .m-tabbar{border-top:3px solid var(--xmas-red)}
+html[data-theme="navidad"] .m-sheet-brand::after{content:" 🎄"}
+
+/* Login */
+html[data-theme="navidad"] .login-card{border-top:5px solid var(--xmas-red)}
+html[data-theme="navidad"] .login-card h1::after{content:" 🎄"}
+
+@media print{.theme-snow{display:none!important}}

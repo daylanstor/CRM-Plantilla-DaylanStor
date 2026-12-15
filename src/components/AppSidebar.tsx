@@ -1,5 +1,6 @@
 "use client";
 import BotTestLauncher from "@/components/BotTestLauncher";
+import { ThemePicker } from "@/components/ThemeLayer";
 import SaleChime from "@/components/SaleChime";
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
@@ -116,6 +117,8 @@ export default function AppSidebar() {
       {sheetLink("/insights", "📈", "Métricas IA")}
       {sheetLink("/settings", "⚙", "Configuración")}
     </div>
+    <p>TEMA</p>
+    <ThemePicker compact />
     <footer><span>{(counts?.userName || BRAND.name).slice(0, 2).toUpperCase()}</span>{counts?.userName || BRAND.name}<button onClick={() => fetch("/api/auth/logout", { method: "POST" }).finally(() => { window.location.href = "/login"; })}>Salir</button></footer>
   </div>}
   <nav className={`global-sidebar ys-sidebar ${open ? "open" : ""}`} aria-label="Navegación principal">
@@ -136,5 +139,6 @@ export default function AppSidebar() {
       {link({ href: "/settings", icon: "⚙", label: "Configuración" })}
     </div>
     <div className="ys-store"><span className="ys-store-avatar">{BRAND.name.slice(0, 1).toUpperCase()}</span><span><strong>{BRAND.name}</strong><small><i className="online" />Sistema operativo</small></span></div>
+    <ThemePicker />
   </nav></>;
 }

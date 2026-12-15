@@ -108,3 +108,8 @@ Cada una va aparte, con la estructura de Rompevistos (`src/app/secciones/section
 - `/envios-shalom` (`/api/shalom`, `/api/shalom/excel`): elegir la agencia (sugerencias o buscador), agencia de origen y paquete (`shalom_settings`), y descargar el Excel masivo (solo filas con DNI, celular 9XXXXXXXX y agencia confirmada). Migración 035.
 - Rastreo automático: pendiente. La página pública de Shalom busca por `ose_id` (número interno, no la guía) y falta confirmar cómo obtenerlo con el N.° de orden y el código.
 - **Despacho de provincia (15/12/2026):** paso nuevo `validate` en `.../sales/[saleId]/province`: valida el adelanto SIN escribirle al cliente, guarda `dispatch_date` (migración 036) y pone las etiquetas "Compró" y "Por despachar". El pedido queda en la etapa "Adelanto validado · por despachar" (Pedidos, Mi día, Envíos Shalom y Excel masivo). Después, `advance` = enviado: pide el N.° de orden y manda el voucher (también valida el adelanto si nadie lo hizo antes).
+
+## Temas (15/12/2026)
+- `src/components/ThemeLayer.tsx` + `src/app/themes.css`: temas Clásico y Navidad con `html[data-theme]`. Se elige en el menú lateral (abajo) o en el menú del celular, y se guarda en el navegador (localStorage `crm-theme`; sin elección, Navidad del 1/12 al 6/1). `THEME_BOOT` en `<head>` evita el parpadeo.
+- Nieve: lienzo con `pointer-events:none` (no bloquea clics), pocos copos lentos, se pausa con la pestaña oculta, se apaga con "❄ Nieve" o si el sistema pide menos movimiento. No sale al imprimir.
+- Para un tema nuevo: agregarlo a `THEMES` y sus reglas `html[data-theme="..."]` en `themes.css`.
