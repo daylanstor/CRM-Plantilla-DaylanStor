@@ -18,7 +18,7 @@ export async function GET(request: Request) {
         COALESCE(SUM(sale.total_pen) FILTER (WHERE sale.created_at < ${start}::timestamptz),0)::float AS "yesterdayRevenue"
       FROM sales_orders sale JOIN conversations conversation ON conversation.id=sale.conversation_id
       WHERE sale.status<>'CANCELLED' AND sale.created_at >= ${yesterday}::timestamptz AND (${mine}::uuid IS NULL OR conversation.assigned_user_id = ${mine}::uuid)`,
-    db()`SELECT COALESCE(contact.display_name, contact.whatsapp_phone) AS name, '+' || contact.whatsapp_phone AS phone, conversation.id::text AS "conversationId", sale.total_pen::float AS amount, COALESCE(sale.delivery_date, sale.dispatch_date) AS "deliveryDate", sale.delivery_day AS "deliveryDay",
+    db()`SELECT COALESCE(contact.display_name, contact.whatsapp_phone) AS name, '+' || contact.whatsapp_phone AS phone, conversation.id::text AS "conversationId", sale.total_pen::float AS amount, to_char(COALESCE(sale.delivery_date, sale.dispatch_date), 'YYYY-MM-DD') AS "deliveryDate", sale.delivery_day AS "deliveryDay",
         CASE WHEN sale.payment_method='ADELANTO_YAPE' THEN 'Shalom · ' || COALESCE(sale.delivery_city,'provincia') ELSE sale.delivery_district END AS district
       FROM sales_orders sale JOIN conversations conversation ON conversation.id=sale.conversation_id JOIN contacts contact ON contact.id=conversation.contact_id
       WHERE sale.status='PENDING' AND sale.shipped_at IS NULL

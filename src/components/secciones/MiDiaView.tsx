@@ -31,8 +31,8 @@ export default function MiDiaView() {
     {error && <p className="sx-error">{error}</p>}
     {loading && !data && <p className="sx-empty">Cargando tu día…</p>}
     {data && <div className="sx-grid" style={{ marginTop: 16 }}>
-      <Block title="🛵 Despachar hoy (Lima)" hint="Contra entrega para hoy o atrasados que aún no salen." list={data.toShip} empty="Nada por despachar."
-        right={(p) => <><b>{money(p.amount ?? 0)}</b><small>{p.deliveryDate && p.deliveryDate < data.today ? <span className="sx-badge bad">atrasado</span> : p.deliveryDay || "sin fecha"}{p.district ? ` · ${p.district}` : ""}</small></>} />
+      <Block title="🛵 Despachar hoy" hint="Lima contra entrega y provincia (Shalom) con adelanto validado: para hoy o atrasados que aún no salen." list={data.toShip} empty="Nada por despachar."
+        right={(p) => <><b>{money(p.amount ?? 0)}</b><small>{p.deliveryDate && p.deliveryDate < data.today ? <span className="sx-badge bad">atrasado</span> : p.deliveryDay || (p.deliveryDate === data.today ? "hoy" : p.deliveryDate ? p.deliveryDate.split("-").reverse().slice(0, 2).join("/") : "sin fecha")}{p.district ? ` · ${p.district}` : ""}</small></>} />
       <Block title="💰 Cobrar saldo en agencia" hint="Ya llegaron a Shalom: falta que paguen para mandarles la clave." list={data.atAgency} empty="Nadie esperando en agencia."
         right={(p) => <><b>{money(p.amount ?? 0)}</b><small>llegó {ago(p.since)}</small></>} />
       <Block title="🔥 Calientes esperando respuesta" hint="Listos para comprar o con pago pendiente, y el último mensaje es del cliente." list={data.hot} empty="Ningún cliente caliente esperando."
