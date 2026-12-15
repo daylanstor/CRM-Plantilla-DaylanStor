@@ -38,3 +38,9 @@ test("envíos: cancelados y pedidos sin método", () => {
   assert.equal(daysSince("2026-12-10T15:00:00Z", Date.parse("2026-12-13T16:00:00Z")), 3);
   assert.equal(daysSince("nada"), 0);
 });
+
+test("provincia con adelanto validado y sin enviar: por despachar, se debe el saldo", () => {
+  const s = orderStage({ status: "PENDING", paymentMethod: "ADELANTO_YAPE", totalPen: "119.90", advancePen: "30", advancePaidAt: "2026-12-14T15:00:00Z", shippedAt: null, arrivedAt: null, createdAt: "2026-12-14T14:00:00Z" });
+  assert.equal(s.key, "TO_SHIP");
+  assert.equal(s.owedPen, 89.9);
+});

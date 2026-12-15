@@ -6,12 +6,12 @@ import { chatHref, Help, Hero, Kpi, money, useJson } from "@/components/seccione
 // Envíos Shalom: agencia de cada pedido de provincia (reconocida o por elegir), buscador de agencias y Excel masivo.
 type Agency = { id: number; label: string; name: string; address: string };
 type Order = { id: string; conversationId: string; customerName: string | null; document: string | null; phone: string | null; city: string | null; address: string | null;
-  agencyId: number | null; sure: boolean; total: number; advance: number | null; advancePaidAt: string | null; shippedAt: string | null; arrivedAt: string | null;
+  agencyId: number | null; sure: boolean; total: number; advance: number | null; advancePaidAt: string | null; shippedAt: string | null; dispatchDate: string | null; arrivedAt: string | null;
   tracking: string | null; excelAt: string | null; createdAt: string; quantity: number; agency: Agency | null; suggestions: Agency[]; massReady: boolean; massReasons: string[] };
 type Data = { settings: { originAgencyId: number | null; package: string; trackingEnabled: boolean; originLabel: string | null }; origins: { id: number; label: string }[]; orders: Order[] };
 const PACKAGES = ["SOBRE", "PAQUETE XXS", "PAQUETE XS", "PAQUETE S", "PAQUETE M", "PAQUETE L"];
 const date = (iso: string) => new Date(iso).toLocaleString("es-PE", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "America/Lima" });
-const stage = (o: Order): [string, string] => o.arrivedAt ? ["en agencia", "blue"] : o.shippedAt ? ["en camino", "blue"] : o.advancePaidAt ? ["listo para enviar", ""] : ["esperando adelanto", "warn"];
+const stage = (o: Order): [string, string] => o.arrivedAt ? ["en agencia", "blue"] : o.shippedAt ? ["en camino", "blue"] : o.advancePaidAt ? [`por despachar${o.dispatchDate ? ` ${o.dispatchDate.slice(8)}/${o.dispatchDate.slice(5, 7)}` : ""}`, ""] : ["esperando adelanto", "warn"];
 
 export default function ShalomView() {
   const { data, error, reload } = useJson<Data>("/api/shalom");

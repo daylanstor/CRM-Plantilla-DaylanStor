@@ -21,7 +21,7 @@ export async function GET(request: NextRequest) {
     db()`SELECT origin_agency_id AS "originAgencyId", package, tracking_enabled AS "trackingEnabled" FROM shalom_settings WHERE id = 1`,
     db()`SELECT o.id::text AS id, o.conversation_id::text AS "conversationId", o.customer_name AS "customerName", o.customer_document AS document,
         ct.whatsapp_phone AS phone, o.delivery_city AS city, o.delivery_address AS address, o.shalom_agency_id AS "agencyId", o.shalom_agency_sure AS sure,
-        o.total_pen::float AS total, o.advance_pen::float AS advance, o.advance_paid_at AS "advancePaidAt", o.shipped_at AS "shippedAt",
+        o.total_pen::float AS total, o.advance_pen::float AS advance, o.advance_paid_at AS "advancePaidAt", o.shipped_at AS "shippedAt", to_char(o.dispatch_date, 'YYYY-MM-DD') AS "dispatchDate",
         o.arrived_at AS "arrivedAt", o.shipping_tracking AS tracking, o.shalom_excel_at AS "excelAt", o.created_at AS "createdAt",
         o.shalom_status AS "shalomStatus", o.shalom_status_text AS "shalomStatusText", o.shalom_delayed AS "shalomDelayed", o.shalom_checked_at AS "shalomCheckedAt",
         COALESCE((SELECT SUM((i->>'quantity')::numeric) FROM jsonb_array_elements(o.items) i), 1)::int AS quantity

@@ -14,7 +14,7 @@ export async function GET(request: Request, { params }: Context) {
   const orders = await db()`SELECT id::text AS id, items, total_pen::text AS "totalPen", status, version,
     closed_by AS "closedBy", paid_at AS "paidAt", created_at AS "createdAt", updated_at AS "updatedAt",
     payment_method AS "paymentMethod", delivery_city AS "city", delivery_address AS "address", customer_name AS "customerName",
-    customer_document AS "customerDocument", advance_pen::text AS "advancePen", advance_proof_at AS "proofAt", advance_paid_at AS "advancePaidAt",
+    customer_document AS "customerDocument", advance_pen::text AS "advancePen", advance_proof_at AS "proofAt", advance_paid_at AS "advancePaidAt", shipped_at AS "shippedAt", to_char(dispatch_date, 'YYYY-MM-DD') AS "dispatchDate",
     shipping_tracking AS "tracking", arrived_at AS "arrivedAt", shipping_code AS "shalomCode", pickup_code AS "pickupCode"
     FROM sales_orders WHERE conversation_id=${conversationId} ORDER BY created_at DESC`;
   return NextResponse.json({ orders });

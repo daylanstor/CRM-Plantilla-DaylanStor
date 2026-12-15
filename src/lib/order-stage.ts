@@ -25,6 +25,7 @@ export function orderStage(order: StageOrder): Stage {
   if (order.status === "PAID") return make("DONE", "DONE", province ? "Retirado en agencia" : order.paymentMethod === "CONTRA_ENTREGA" ? "Entregado y cobrado" : "Pagado", 0, "");
   if (province) {
     if (!order.advancePaidAt) return make("WAITING_ADVANCE", "TO_SHIP", "Esperando adelanto", total, advance ? `Primero el adelanto de S/ ${advance.toFixed(2)}` : "Adelanto");
+    if (!order.shippedAt && !order.arrivedAt) return make("TO_SHIP", "TO_SHIP", "Adelanto validado · por despachar", total - advance, "Saldo al llegar");
     if (order.arrivedAt) return make("AT_AGENCY", "TO_COLLECT", "En agencia · falta el saldo", total - advance, "Saldo", order.arrivedAt);
     return make("IN_TRANSIT", "ON_THE_WAY", "En camino a la agencia", total - advance, "Saldo al llegar", order.shippedAt);
   }

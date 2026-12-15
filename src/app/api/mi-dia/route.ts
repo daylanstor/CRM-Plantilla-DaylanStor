@@ -18,11 +18,13 @@ export async function GET(request: Request) {
         COALESCE(SUM(sale.total_pen) FILTER (WHERE sale.created_at < ${start}::timestamptz),0)::float AS "yesterdayRevenue"
       FROM sales_orders sale JOIN conversations conversation ON conversation.id=sale.conversation_id
       WHERE sale.status<>'CANCELLED' AND sale.created_at >= ${yesterday}::timestamptz AND (${mine}::uuid IS NULL OR conversation.assigned_user_id = ${mine}::uuid)`,
-    db()`SELECT COALESCE(contact.display_name, contact.whatsapp_phone) AS name, '+' || contact.whatsapp_phone AS phone, conversation.id::text AS "conversationId", sale.total_pen::float AS amount, sale.delivery_date AS "deliveryDate", sale.delivery_day AS "deliveryDay", sale.delivery_district AS district
+    db()`SELECT COALESCE(contact.display_name, contact.whatsapp_phone) AS name, '+' || contact.whatsapp_phone AS phone, conversation.id::text AS "conversationId", sale.total_pen::float AS amount, COALESCE(sale.delivery_date, sale.dispatch_date) AS "deliveryDate", sale.delivery_day AS "deliveryDay",
+        CASE WHEN sale.payment_method='ADELANTO_YAPE' THEN 'Shalom · ' || COALESCE(sale.delivery_city,'provincia') ELSE sale.delivery_district END AS district
       FROM sales_orders sale JOIN conversations conversation ON conversation.id=sale.conversation_id JOIN contacts contact ON contact.id=conversation.contact_id
-      WHERE sale.status='PENDING' AND sale.payment_method='CONTRA_ENTREGA' AND sale.shipped_at IS NULL
-        AND (sale.delivery_date IS NULL OR sale.delivery_date <= ${today}::date) AND (${mine}::uuid IS NULL OR conversation.assigned_user_id = ${mine}::uuid)
-      ORDER BY sale.delivery_date NULLS LAST, sale.created_at LIMIT 20`,
+      WHERE sale.status='PENDING' AND sale.shipped_at IS NULL
+        AND ((sale.payment_method='CONTRA_ENTREGA' AND (sale.delivery_date IS NULL OR sale.delivery_date <= ${today}::date))
+          OR (sale.payment_method='ADELANTO_YAPE' AND sale.advance_paid_at IS NOT NULL AND (sale.dispatch_date IS NULL OR sale.dispatch_date <= ${today}::date))) AND (${mine}::uuid IS NULL OR conversation.assigned_user_id = ${mine}::uuid)
+      ORDER BY COALESCE(sale.delivery_date, sale.dispatch_date) NULLS LAST, sale.created_at LIMIT 20`,
     db()`SELECT COALESCE(contact.display_name, contact.whatsapp_phone) AS name, '+' || contact.whatsapp_phone AS phone, conversation.id::text AS "conversationId", (sale.total_pen - COALESCE(sale.advance_pen,0))::float AS amount, sale.arrived_at AS since
       FROM sales_orders sale JOIN conversations conversation ON conversation.id=sale.conversation_id JOIN contacts contact ON contact.id=conversation.contact_id
       WHERE sale.status='PENDING' AND sale.payment_method='ADELANTO_YAPE' AND sale.arrived_at IS NOT NULL AND (${mine}::uuid IS NULL OR conversation.assigned_user_id = ${mine}::uuid)
