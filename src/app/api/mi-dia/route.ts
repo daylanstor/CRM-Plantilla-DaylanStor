@@ -29,7 +29,8 @@ export async function GET(request: Request) {
       FROM sales_orders sale JOIN conversations conversation ON conversation.id=sale.conversation_id JOIN contacts contact ON contact.id=conversation.contact_id
       WHERE sale.status='PENDING' AND sale.payment_method='ADELANTO_YAPE' AND sale.arrived_at IS NOT NULL AND (${mine}::uuid IS NULL OR conversation.assigned_user_id = ${mine}::uuid)
       ORDER BY sale.arrived_at LIMIT 20`,
-    db()`SELECT COALESCE(contact.display_name, contact.whatsapp_phone) AS name, '+' || contact.whatsapp_phone AS phone, conversation.id::text AS "conversationId", COALESCE(sale.advance_pen, sale.total_pen)::float AS amount, sale.created_at AS since
+    db()`SELECT COALESCE(contact.display_name, contact.whatsapp_phone) AS name, '+' || contact.whatsapp_phone AS phone, conversation.id::text AS "conversationId", COALESCE(sale.advance_pen, sale.total_pen)::float AS amount, sale.created_at AS since,
+        CASE WHEN sale.advance_proof_at IS NOT NULL THEN 'captura' END AS note
       FROM sales_orders sale JOIN conversations conversation ON conversation.id=sale.conversation_id JOIN contacts contact ON contact.id=conversation.contact_id
       WHERE sale.status='PENDING' AND sale.payment_method='ADELANTO_YAPE' AND sale.advance_paid_at IS NULL AND (${mine}::uuid IS NULL OR conversation.assigned_user_id = ${mine}::uuid)
       ORDER BY sale.created_at LIMIT 20`,

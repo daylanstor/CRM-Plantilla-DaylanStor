@@ -10,7 +10,7 @@ const GROUPS: Array<{ keys: StageKey[]; title: string; hint: string }> = [
   { keys: ["IN_ROUTE"], title: "Lima · en reparto", hint: "Salieron a entregar. Se cobra al entregar." },
   { keys: ["TO_SHIP"], title: "Lima · por despachar", hint: "Contra entrega que aún no sale." },
   { keys: ["IN_TRANSIT"], title: "Provincia · en camino", hint: "Pagaron el adelanto. El saldo se cobra cuando lleguen a la agencia." },
-  { keys: ["WAITING_ADVANCE"], title: "Provincia · esperando adelanto", hint: "Todavía no envían el adelanto por Yape. No se despachan hasta pagarlo." },
+  { keys: ["WAITING_ADVANCE"], title: "Provincia · adelanto", hint: "Si dice “captura por validar”, el cliente ya pagó: valídalo en su chat y pasa a despacho. Si no, todavía no envía el adelanto." },
   { keys: ["TO_CONFIRM"], title: "Pago por confirmar", hint: "Pedidos registrados sin forma de entrega." },
 ];
 const LATE_DAYS = 3;

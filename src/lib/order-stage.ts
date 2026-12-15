@@ -5,7 +5,7 @@ export type StageKey = "TO_SHIP" | "WAITING_ADVANCE" | "IN_ROUTE" | "IN_TRANSIT"
 export type StageGroup = "TO_SHIP" | "ON_THE_WAY" | "TO_COLLECT" | "DONE" | "CANCELLED";
 export type StageOrder = {
   status: "PENDING" | "PAID" | "CANCELLED"; paymentMethod?: string | null; totalPen: string | number; advancePen?: string | number | null;
-  advancePaidAt?: string | null; shippedAt?: string | null; arrivedAt?: string | null; createdAt: string;
+  advancePaidAt?: string | null; proofAt?: string | null; shippedAt?: string | null; arrivedAt?: string | null; createdAt: string;
 };
 export type Stage = { key: StageKey; group: StageGroup; label: string; owedPen: number; owedLabel: string; since: string };
 
@@ -24,6 +24,8 @@ export function orderStage(order: StageOrder): Stage {
   const province = order.paymentMethod === "ADELANTO_YAPE";
   if (order.status === "PAID") return make("DONE", "DONE", province ? "Retirado en agencia" : order.paymentMethod === "CONTRA_ENTREGA" ? "Entregado y cobrado" : "Pagado", 0, "");
   if (province) {
+    // Mandó la captura del Yape: ya pagó, falta que el asesor la valide (no es "esperando").
+    if (!order.advancePaidAt && order.proofAt) return make("WAITING_ADVANCE", "TO_SHIP", "📸 Pagó el adelanto · captura por validar", total, "Validar la captura del adelanto", order.proofAt);
     if (!order.advancePaidAt) return make("WAITING_ADVANCE", "TO_SHIP", "Esperando adelanto", total, advance ? `Primero el adelanto de S/ ${advance.toFixed(2)}` : "Adelanto");
     if (!order.shippedAt && !order.arrivedAt) return make("TO_SHIP", "TO_SHIP", "Adelanto validado · por despachar", total - advance, "Saldo al llegar");
     if (order.arrivedAt) return make("AT_AGENCY", "TO_COLLECT", "En agencia · falta el saldo", total - advance, "Saldo", order.arrivedAt);

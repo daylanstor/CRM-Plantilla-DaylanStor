@@ -44,3 +44,8 @@ test("provincia con adelanto validado y sin enviar: por despachar, se debe el sa
   assert.equal(s.key, "TO_SHIP");
   assert.equal(s.owedPen, 89.9);
 });
+
+test("provincia con captura enviada: dice que pagó y falta validar", () => {
+  const s = orderStage({ status: "PENDING", paymentMethod: "ADELANTO_YAPE", totalPen: "119.90", advancePen: "30", advancePaidAt: null, proofAt: "2026-12-14T14:14:00Z", createdAt: "2026-12-14T14:00:00Z" });
+  assert.match(s.label, /captura por validar/);
+});

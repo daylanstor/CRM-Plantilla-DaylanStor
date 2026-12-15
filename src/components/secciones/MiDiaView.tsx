@@ -43,8 +43,8 @@ export default function MiDiaView() {
         right={(p) => <span className="sx-badge warn">{ago(p.since)}</span>} />
       <Block title="✓ Seguimientos de hoy" hint="Tareas vencidas o que vencen hoy." list={data.tasks} empty="Sin seguimientos pendientes."
         right={(p) => <><small style={{ maxWidth: 220 }}>{p.note || "Seguimiento"}</small><small>{p.since && Date.parse(p.since) < Date.now() ? <span className="sx-badge bad">vencido</span> : "hoy"}</small></>} />
-      <Block title="⌛ Esperando adelanto (provincia)" hint="Pidieron por Shalom y aún no envían el adelanto." list={data.advance} empty="Nadie debe adelanto."
-        right={(p) => <><b>{money(p.amount ?? 0)}</b><small>{ago(p.since)}</small></>} />
+      <Block title="⌛ Adelantos de provincia" hint="Pidieron por Shalom. Si ya mandaron la captura, valídala en su chat y el pedido pasa a despacho." list={data.advance} empty="Nadie debe adelanto."
+        right={(p) => <><b>{money(p.amount ?? 0)}</b>{p.note === "captura" ? <span className="sx-badge">📸 pagó · validar</span> : <small>sin pagar · {ago(p.since)}</small>}</>} />
     </div>}
   </section></main>;
 }

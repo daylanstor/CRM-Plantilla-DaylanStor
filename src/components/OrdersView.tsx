@@ -10,7 +10,7 @@ export type Order = {
   id: string; items: Item[]; totalPen: string; status: "PENDING" | "PAID" | "CANCELLED"; closedBy: string; paidAt: string | null; createdAt: string;
   conversationId: string; contact: string; phone: string; district?: string | null; address?: string | null; reference?: string | null;
   deliveryDay?: string | null; locationUrl?: string | null; paymentMethod?: string | null; city?: string | null; customerName?: string | null;
-  advancePen?: string | null; advancePaidAt?: string | null; shippedAt?: string | null; arrivedAt?: string | null; tracking?: string | null;
+  advancePen?: string | null; advancePaidAt?: string | null; proofAt?: string | null; shippedAt?: string | null; arrivedAt?: string | null; tracking?: string | null;
   shippingCode?: string | null; deliveryAttempts?: number; deliveryNote?: string | null; deliveryFailedAt?: string | null;
 };
 type Tab = StageGroup | "ALL";
