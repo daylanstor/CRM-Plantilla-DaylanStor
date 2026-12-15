@@ -82,7 +82,7 @@ export default function ThemeLayer() {
     // Pocos copos, pequeños y lentos: decoran sin distraer.
     const count = width < 700 ? 28 : 55;
     const flakes = Array.from({ length: count }, () => ({
-      x: Math.random() * width, y: Math.random() * height, r: 0.8 + Math.random() * 2.4,
+      x: Math.random() * width, y: Math.random() * height, r: 1.2 + Math.random() * 2.4,
       speed: 0.25 + Math.random() * 0.6, drift: Math.random() * Math.PI * 2, sway: 0.2 + Math.random() * 0.5, alpha: 0.35 + Math.random() * 0.45,
     }));
     let last = performance.now();
@@ -93,8 +93,12 @@ export default function ThemeLayer() {
         f.y += f.speed * dt; f.drift += 0.01 * dt; f.x += Math.sin(f.drift) * f.sway * dt * 0.5;
         if (f.y > height + 5) { f.y = -5; f.x = Math.random() * width; }
         if (f.x > width + 5) f.x = -5; else if (f.x < -5) f.x = width + 5;
+        // Centro blanco con borde y brillo azul: en lo blanco del CRM se ve azul, en el menú oscuro se ve blanco.
         ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(255,255,255,${f.alpha})`; ctx.shadowColor = "rgba(148,163,184,.55)"; ctx.shadowBlur = 3; ctx.fill();
+        ctx.shadowColor = "rgba(37,99,235,.65)"; ctx.shadowBlur = 6;
+        ctx.fillStyle = `rgba(239,246,255,${f.alpha + 0.15})`; ctx.fill();
+        ctx.shadowBlur = 0; ctx.lineWidth = 1;
+        ctx.strokeStyle = `rgba(59,130,246,${Math.min(0.9, f.alpha + 0.3)})`; ctx.stroke();
       }
       frame = requestAnimationFrame(tick);
     };
