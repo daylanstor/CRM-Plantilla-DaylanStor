@@ -3,6 +3,8 @@ import { aiProvider, generateContent } from "@/lib/ai-provider";
 import { BRAND, DELIVERY_ZONES } from "@/lib/brand";
 import { requestedProductAsset, requestedProductColors, requestedProductVideo, wantsToBuy } from "@/lib/product-intent";
 import { productFromAd, explicitProduct, finishWithQuestion, isBusinessQuestion, isCatalogRequest, isLocationQuestion, findDistrict, isProductInquiry, normalizeText, productBlurb, productMenu, resolveProduct, type CatalogProduct } from "@/lib/agent-context";
+import { forNiche, nicheKey, productsOfNiche } from "@/lib/niches";
+import { nicheOfAd } from "@/lib/niche-ad";
 import { isComplaint, needsHumanForUnknown, parseAudioTranscript } from "@/lib/agent-escalation";
 import { isClosingMessage } from "@/lib/escalation-followup";
 import { hasAssistantIntro, offeredColors, salvageModelText, unofferedColors, wantsDiscount } from "@/lib/reply-guards";
@@ -89,9 +91,9 @@ export async function createGeminiReply(input: { customerMessage: string; conver
   const model = process.env.GOOGLE_AI_MODEL;
   if (!model) throw new Error("GOOGLE_AI_MODEL no está configurado.");
   const [matchedKnowledge, fallbackKnowledge, approvedProducts, history, memories, mediaResults] = await Promise.all([
-    db()`SELECT title, content, media_url AS "mediaUrl" FROM knowledge_entries WHERE status = 'APPROVED' AND to_tsvector('spanish', title || ' ' || content) @@ websearch_to_tsquery('spanish', ${input.customerMessage}) ORDER BY ts_rank(to_tsvector('spanish', title || ' ' || content), websearch_to_tsquery('spanish', ${input.customerMessage})) DESC LIMIT 5`,
-    db()`SELECT title, content, media_url AS "mediaUrl" FROM knowledge_entries WHERE status = 'APPROVED' AND category IN ('FORMA_DE_HABLAR','REGLAS','RESTRICCIONES') ORDER BY title LIMIT 30`,
-    db()`SELECT title, content, media_url AS "mediaUrl", video_url AS "videoUrl", colors_url AS "colorsUrl" FROM knowledge_entries WHERE status = 'APPROVED' AND category = 'PRODUCTO' ORDER BY title LIMIT 50`,
+    db()`SELECT title, content, media_url AS "mediaUrl", category, niche FROM knowledge_entries WHERE status = 'APPROVED' AND to_tsvector('spanish', title || ' ' || content) @@ websearch_to_tsquery('spanish', ${input.customerMessage}) ORDER BY ts_rank(to_tsvector('spanish', title || ' ' || content), websearch_to_tsquery('spanish', ${input.customerMessage})) DESC LIMIT 5`,
+    db()`SELECT title, content, media_url AS "mediaUrl", category, niche FROM knowledge_entries WHERE status = 'APPROVED' AND category IN ('FORMA_DE_HABLAR','REGLAS','RESTRICCIONES') ORDER BY title LIMIT 30`,
+    db()`SELECT title, content, media_url AS "mediaUrl", video_url AS "videoUrl", colors_url AS "colorsUrl", niche FROM knowledge_entries WHERE status = 'APPROVED' AND category = 'PRODUCTO' ORDER BY title LIMIT 50`,
     input.sandbox ? Promise.resolve(input.sandbox.history.slice(-20).reverse() as Array<Record<string, any>>)
       : db()`SELECT direction, sender, body, content_type AS "contentType" FROM messages WHERE conversation_id = ${input.conversationId} ORDER BY created_at DESC LIMIT 20`,
     input.sandbox ? Promise.resolve(input.sandbox.memories.slice(0, 8) as Array<Record<string, any>>)
@@ -104,11 +106,14 @@ export async function createGeminiReply(input: { customerMessage: string; conver
   const missingMedia = mediaResults.some((part) => part.status === "rejected");
   const context = history.reverse().map((item) => `${item.direction === "INBOUND" ? "Cliente" : item.sender === "HUMAN" ? "Asesor" : "Asistente IA"}: ${item.contentType === "unsupported" ? "[mensaje que WhatsApp no permite leer]" : item.body || `[${item.contentType}]`}`).join("\n");
   const lastAssistantMessage = String([...history].reverse().find((item) => item.sender === "AI" && item.contentType === "text")?.body ?? "");
-  const productKnowledge: CatalogProduct[] = approvedProducts.map((item) => ({ title: String(item.title), content: String(item.content), mediaUrl: typeof item.mediaUrl === "string" ? item.mediaUrl : null, videoUrl: typeof item.videoUrl === "string" ? item.videoUrl : null, colorsUrl: typeof item.colorsUrl === "string" ? item.colorsUrl : null }));
+  const productKnowledge: CatalogProduct[] = approvedProducts.map((item) => ({ title: String(item.title), niche: item.niche ? String(item.niche) : null, content: String(item.content), mediaUrl: typeof item.mediaUrl === "string" ? item.mediaUrl : null, videoUrl: typeof item.videoUrl === "string" ? item.videoUrl : null, colorsUrl: typeof item.colorsUrl === "string" ? item.colorsUrl : null }));
   // Si el cliente aún no habló de ningún producto, se usa el del anuncio de Meta del que llegó (así no hay que preguntarle cuál).
   const memoryTitle = String(memories.find((item) => item.kind === "PRODUCT_INTEREST")?.subject ?? "");
-  const adHeadline = input.sandbox || memoryTitle ? "" : String((await db()`SELECT referral_headline AS h FROM conversations WHERE id=${input.conversationId}`)[0]?.h ?? "");
-  const adProduct = memoryTitle ? null : productFromAd(productKnowledge, adHeadline);
+  // Nicho del chat (Juguetes, Belleza…): el guardado, o el de la cuenta publicitaria del anuncio del que llegó.
+  const convo = input.sandbox ? null : (await db()`SELECT referral_headline AS h, referral_source_id AS ad, niche FROM conversations WHERE id=${input.conversationId}`)[0];
+  const chatNiche: string | null = convo?.niche ? String(convo.niche) : convo?.ad ? await nicheOfAd(String(convo.ad)).catch(() => null) : null;
+  const adHeadline = memoryTitle ? "" : String(convo?.h ?? "") || (chatNiche ? "anuncio" : "");
+  const adProduct = memoryTitle ? null : productFromAd(productsOfNiche(productKnowledge, chatNiche), adHeadline);
   const rememberedTitle = memoryTitle || adProduct?.title || "";
   const inboundImage = (input.media ?? []).some((item) => item.type === "image");
   const loadedImages = mediaResults.flatMap((part, index) => input.media?.[index]?.type === "image" && part.status === "fulfilled" ? [part.value] : []);
@@ -180,6 +185,10 @@ export async function createGeminiReply(input: { customerMessage: string; conver
   const explicit = named ?? fromAd;
   const remembered = productKnowledge.find((item) => item.title === rememberedTitle) ?? null;
   const detectedProduct = resolveProduct(productKnowledge, currentMessage, rememberedTitle) ?? fromAd;
+  // El nicho manda qué reglas, promociones y productos ve la IA: el del producto del que habla, o el del chat.
+  const niche = detectedProduct?.niche ?? productKnowledge.find((item) => item.title === rememberedTitle)?.niche ?? chatNiche ?? null;
+  if (!input.sandbox && niche && nicheKey(niche) !== nicheKey(convo?.niche)) await db()`UPDATE conversations SET niche=${niche} WHERE id=${input.conversationId}`.catch(() => null);
+  const nicheProducts = productsOfNiche(productKnowledge, niche);
   console.info("[ai-product]", JSON.stringify({ audio: inboundAudio, ad: fromAd?.title ?? null, explicit: explicit?.title ?? null, remembered: rememberedTitle || null, detected: detectedProduct?.title ?? null }));
   const declinesProduct = /\b(no quiero|no me interesa|no deseo)\b/.test(normalizeText(currentMessage));
   if (isComplaint(currentMessage)) return { ...complaintReply(), usedModel: audioInputTokens > 0,
@@ -261,7 +270,7 @@ export async function createGeminiReply(input: { customerMessage: string; conver
         imageRequested: hasImage, colorsRequested: hasColors, purchaseIntent: true, usedModel: audioInputTokens > 0, inputTokens: audioInputTokens, outputTokens: audioOutputTokens, model };
     }
     if (!product) {
-      const menu = productMenu(productKnowledge);
+      const menu = productMenu(nicheProducts);
       const answer = menu
         ? `¡Claro que sí! 😊 Esto es lo que tenemos: ${menu}. ¿Cuál te interesa más? 😊 Después un asesor te confirma disponibilidad, pago y entrega 💛`
         : "Te ayudo a avanzar con tu compra; un asesor confirmará disponibilidad, entrega y pago antes de cerrarla. ¿Cuál de nuestros productos te interesa?";
@@ -270,13 +279,13 @@ export async function createGeminiReply(input: { customerMessage: string; conver
     }
     // Producto claro y color ya elegido: sigue la IA para pedir solo los datos que faltan.
   }
-  const currentKnowledge = currentMessage === input.customerMessage ? matchedKnowledge : await db()`SELECT title, content, media_url AS "mediaUrl"
+  const currentKnowledge = currentMessage === input.customerMessage ? matchedKnowledge : await db()`SELECT title, content, media_url AS "mediaUrl", category, niche
     FROM knowledge_entries WHERE status='APPROVED' AND to_tsvector('spanish', title || ' ' || content)
       @@ websearch_to_tsquery('spanish', ${currentMessage})
     ORDER BY ts_rank(to_tsvector('spanish', title || ' ' || content), websearch_to_tsquery('spanish', ${currentMessage})) DESC LIMIT 5`;
-  const knowledge = [...fallbackKnowledge, ...currentKnowledge.filter((entry) => !fallbackKnowledge.some((rule) => rule.title === entry.title))];
+  const knowledge = forNiche([...fallbackKnowledge, ...currentKnowledge.filter((entry) => !fallbackKnowledge.some((rule) => rule.title === entry.title))], niche);
   // Para listar el catálogo o entender un audio, ofrecer las fichas aprobadas vigentes.
-  if (mediaParts.length || catalogRequest) for (const product of productKnowledge)
+  if (mediaParts.length || catalogRequest) for (const product of nicheProducts)
     if (!knowledge.some((entry) => entry.title === product.title)) knowledge.push(product);
   const businessQuestion = isBusinessQuestion(currentMessage);
   if (detectedProduct && !businessQuestion && !knowledge.some((entry) => entry.title === detectedProduct.title)) knowledge.push(detectedProduct);

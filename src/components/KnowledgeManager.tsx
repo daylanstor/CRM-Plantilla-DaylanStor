@@ -5,11 +5,11 @@ import AppSidebar from "@/components/AppSidebar";
 import { sendForm, sendJson } from "@/lib/api-client";
 
 type Status = "DRAFT" | "APPROVED" | "ARCHIVED";
-type Entry = { id: string; title: string; category: string; content: string; status: Status; version: number; mediaUrl: string | null; videoUrl?: string | null; colorsUrl?: string | null; followupImages?: string[] };
+type Entry = { id: string; title: string; category: string; content: string; status: Status; version: number; mediaUrl: string | null; videoUrl?: string | null; colorsUrl?: string | null; followupImages?: string[]; niche?: string | null };
 type View = "ALL" | "PRODUCTO" | "GUIDE";
 const categories = ["FORMA_DE_HABLAR", "PRODUCTO", "REGLAS", "RESTRICCIONES", "PAGOS", "ENTREGAS", "STOCK", "GENERAL"];
 const guideCategories = new Set(["FORMA_DE_HABLAR", "REGLAS", "RESTRICCIONES"]);
-const newEntry = (category: string): Entry => ({ id: `new-${Date.now()}`, title: "", category, content: "", status: "DRAFT", version: 0, mediaUrl: null, videoUrl: null, colorsUrl: null, followupImages: [] });
+const newEntry = (category: string): Entry => ({ id: `new-${Date.now()}`, title: "", category, content: "", status: "DRAFT", version: 0, mediaUrl: null, videoUrl: null, colorsUrl: null, followupImages: [], niche: null });
 const statusLabel: Record<Status, string> = { DRAFT: "Borrador", APPROVED: "Publicada", ARCHIVED: "Archivada" };
 
 export default function KnowledgeManager() {
@@ -123,13 +123,16 @@ export default function KnowledgeManager() {
         </div>
       </header>
       {loading ? <div className="knowledge-list-state">Cargando información…</div> : loadError ? <div className="knowledge-list-state" role="alert">{loadError}<button onClick={() => void load()}>Reintentar</button></div> : filtered.length === 0 ? <div className="knowledge-list-state">{entries.length ? "No hay resultados para esta búsqueda." : "Aún no hay entradas. Crea un producto o información general para empezar."}</div> : filtered.map(item => <button key={item.id} onClick={() => { setEntry({ ...item }); setNotice(""); }} className={entry?.id === item.id ? "selected" : ""}>
-        <span className={item.status === "APPROVED" ? "published" : ""}/><div><b>{item.title}</b><small>{item.category.replaceAll("_", " ")} · V{item.version}</small></div><em>{statusLabel[item.status] || item.status}</em>
+        <span className={item.status === "APPROVED" ? "published" : ""}/><div><b>{item.title}</b><small>{item.category.replaceAll("_", " ")}{item.niche ? ` · 🏷 ${item.niche}` : ""} · V{item.version}</small></div><em>{statusLabel[item.status] || item.status}</em>
       </button>)}
     </section>
     <section className="knowledge-editor">{entry ? <>
       <header><p>{entry.id.startsWith("new-") ? "NUEVA ENTRADA" : `EDITAR · VERSIÓN ${entry.version}`}</p><h2>{entry.title || "Nueva información"}</h2><span>El contenido comercial es editable; las reglas técnicas y de seguridad del agente permanecen protegidas.</span></header>
       <label>Título<input maxLength={180} value={entry.title} onChange={event => change("title", event.target.value)} placeholder={entry.category === "PRODUCTO" ? "Nombre exacto del producto" : "Tema de la información"}/></label>
       <div className="editor-row"><label>Categoría<select value={entry.category} onChange={event => change("category", event.target.value)}>{categories.map(category => <option key={category} value={category}>{category.replaceAll("_", " ")}</option>)}</select></label><label>Estado<select value={entry.status} onChange={event => change("status", event.target.value as Status)}><option value="DRAFT">Borrador — no visible para IA</option><option value="APPROVED">Publicada — visible para IA</option><option value="ARCHIVED">Archivada — no visible para IA</option></select></label></div>
+      <label>Nicho (tienda) <small style={{ fontWeight: 400 }}>· vacío = vale para todos los nichos. Ej.: Juguetes, Belleza. Debe coincidir con el nicho de la cuenta publicitaria.</small>
+        <input maxLength={40} list="knowledge-niches" value={entry.niche || ""} onChange={event => change("niche", event.target.value)} placeholder="Todos los nichos"/>
+        <datalist id="knowledge-niches">{[...new Set(entries.map(item => item.niche).filter(Boolean))].map(n => <option key={n!} value={n!}/>)}</datalist></label>
       <label>{entry.category === "PRODUCTO" ? "Ficha completa del producto" : "Información e instrucciones comerciales"}<textarea maxLength={12000} value={entry.content} onChange={event => change("content", event.target.value)} placeholder={entry.category === "PRODUCTO" ? "Descripción, precio aprobado, características, restricciones y respuestas frecuentes…" : "Escribe aquí la información aprobada que el agente debe conocer…"}/><small>{entry.content.length}/12000 caracteres</small></label>
       {entry.category === "PRODUCTO" && <div className="knowledge-media"><h3>Imagen del producto</h3><p>El agente podrá adjuntarla cuando corresponda a la conversación.</p>{entry.mediaUrl && <div className="knowledge-image-preview"><img key={entry.mediaUrl} src={entry.mediaUrl} alt={`Imagen de ${entry.title || "producto"}`} onError={event => { event.currentTarget.style.display = "none"; }}/></div>}
         {mediaConfigured ? <label className="knowledge-upload">{uploading ? "Subiendo…" : "Subir nueva imagen JPEG o PNG (máx. 5 MB)"}<input type="file" accept="image/jpeg,image/png" disabled={uploading} onChange={event => { const file = event.target.files?.[0]; if (file) void upload(file); event.target.value = ""; }}/></label> : <p className="knowledge-media-warning">La carga directa requiere configurar un almacenamiento S3/R2 en EasyPanel. Puedes usar una URL pública mientras tanto.</p>}

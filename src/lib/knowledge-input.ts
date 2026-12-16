@@ -25,5 +25,8 @@ export function parseKnowledgeInput(body: unknown) {
   const rawFollowup = Array.isArray(value.followupImages) ? value.followupImages : typeof value.followupImages === "string" ? value.followupImages.split("\n") : [];
   const followupImages = rawFollowup.map((item) => typeof item === "string" ? item.trim() : "").filter(Boolean);
   if (followupImages.length > 10 || followupImages.some((item) => !safeMediaUrl(item, "png|jpg|jpeg|webp"))) return null;
-  return { title, content, category, status, mediaUrl: mediaUrl || null, videoUrl: videoUrl || null, colorsUrl: colorsUrl || null, followupImages };
+  // Nicho (Juguetes, Belleza…): vacío = sirve para todos. hasNiche = el cliente lo envió (los antiguos no lo envían y no se toca).
+  const hasNiche = "niche" in value;
+  const niche = typeof value.niche === "string" ? value.niche.trim().slice(0, 40) : "";
+  return { title, content, category, status, mediaUrl: mediaUrl || null, videoUrl: videoUrl || null, colorsUrl: colorsUrl || null, followupImages, hasNiche, niche: niche || null };
 }

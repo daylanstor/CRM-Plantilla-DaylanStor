@@ -37,6 +37,7 @@ export async function processFollowups() {
       conversation.last_inbound_at AS "lastInbound", conversation.interest_product AS product,
       (SELECT followup_images FROM knowledge_entries WHERE status='APPROVED' AND title=conversation.interest_product LIMIT 1) AS images,
       conversation.entry_source AS source, conversation.referral_at AS "referralAt",
+      COALESCE((SELECT niche FROM knowledge_entries WHERE status='APPROVED' AND title=conversation.interest_product LIMIT 1), conversation.niche) AS niche,
       CASE WHEN conversation.followup_anchor = conversation.last_inbound_at THEN conversation.followup_step ELSE 0 END AS step
     FROM conversations conversation JOIN contacts contact ON contact.id=conversation.contact_id
     WHERE conversation.automation_mode='AI' AND conversation.lead_level NOT IN ('WON','LOST')
@@ -54,7 +55,8 @@ export async function processFollowups() {
     if (!fromAd && !isExplicitTestPhone(String(row.phone))) continue;
     const lastInbound = new Date(row.lastInbound);
     const minutes = (Date.now() - lastInbound.getTime()) / 60_000;
-    const next = dueFollowupStep(minutes, Number(row.step));
+    const niche = row.niche ? String(row.niche) : null;
+    const next = dueFollowupStep(minutes, Number(row.step), niche);
     if (!next) continue;
     // Promociones: solo salen si Meta ya aprobó esa plantilla (se consulta a YCloud) y no se apagaron con
     // FOLLOWUP_PROMOS_ENABLED=false. Si aún no está aprobada, se salta sin consumir el paso.
@@ -87,7 +89,7 @@ export async function processFollowups() {
       continue;
     }
     if (!next.text) continue;
-    const body = next.text(product);
+    const body = next.text(product, niche);
     try {
       // Pasos con imagen: la primera imagen de seguimiento que aún no se envió en este chat, con el mensaje como texto.
       const image = next.withImage ? await unsentImage(String(row.id), images) : null;

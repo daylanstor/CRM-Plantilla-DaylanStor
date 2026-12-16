@@ -147,3 +147,8 @@ Cada una va aparte, con la estructura de Rompevistos (`src/app/secciones/section
 - Tablas: `meta_campaign_groups` (migración 044) + `meta_campaigns.group_id/structure`. Activar/pausar actúa sobre todo el grupo.
 - Flujo: `mkStart` (JSON) crea campaña+conjunto; luego un `mkAd` (multipart) por video, desde el navegador, para no pasar el tiempo límite. Videos de Drive: `driveList` + descarga en el servidor (solo enlaces públicos que pega el usuario).
 - Creativo: bienvenida + mensaje predefinido (`page_welcome_message`), sin mejoras Advantage+ ni multianunciante; si Meta rechaza alguna opción se reintenta sin ella. Todo EN PAUSA.
+
+## IA por nicho (tienda)
+- `knowledge_entries.niche` (NULL = todos los nichos), `conversations.niche` y `meta_ad_accounts.niche` (migración 045). Nicho = texto (“Juguetes”, “Belleza”), se compara sin tildes ni mayúsculas.
+- Nicho del chat: el del producto del que habla → el guardado → el de la cuenta publicitaria del anuncio (`src/lib/niche-ad.ts`: anuncio → cuenta → nicho). Con nicho, la IA solo ve reglas generales + las de su nicho y solo ofrece productos de su nicho (`src/lib/niches.ts`).
+- Seguimiento: las plantillas de promoción (24/36/48 h) solo para Juguetes o sin nicho (`promosAllowed` en `followup-steps.ts`).
