@@ -8,6 +8,7 @@ import { nicheOfAd } from "@/lib/niche-ad";
 import { isComplaint, needsHumanForUnknown, parseAudioTranscript } from "@/lib/agent-escalation";
 import { isClosingMessage } from "@/lib/escalation-followup";
 import { discountReply, hasAssistantIntro, offeredColors, salvageModelText, unofferedColors, wantsDiscount } from "@/lib/reply-guards";
+import { promosAllowed } from "@/lib/followup-steps";
 
 export function isAiTestPhone(phone: string) {
   // Sin valor no hay respuestas automáticas (evita habilitarlas por accidente).
@@ -252,7 +253,8 @@ export async function createGeminiReply(input: { customerMessage: string; conver
   const purchaseIntent = wantsToBuy(currentMessage) ||
     (/\b(como hago|siguiente paso)\b/.test(normalizeText(currentMessage)) && memories.some((item) => item.kind === "PURCHASE_INTENT"));
   const alsoAsksLocation = isLocationQuestion(currentMessage);
-  if (purchaseIntent && !alsoAsksLocation) {
+  // Otras tiendas (jabón…): la IA sigue su estrategia (promo, dolor, cierre) en vez del atajo de juguetes con colores.
+  if (purchaseIntent && !alsoAsksLocation && promosAllowed(niche)) {
     const changesProduct = /\b(otro producto|algo diferente|uno diferente)\b/.test(normalizeText(currentMessage));
     const product = explicit ?? (changesProduct ? null : remembered);
     // Si ya eligió color o ya se le mostraron los colores, no se repite la imagen de colores ni la pregunta:
