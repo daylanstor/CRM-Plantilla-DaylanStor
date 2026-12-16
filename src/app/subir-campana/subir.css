@@ -1,0 +1,109 @@
+/* Subir campaña: pasos numerados de colores, opciones como botones grandes y resumen antes de crear.
+   Rojo = testeo · Azul = escala · Morado = IA · Verde = crear/activar · Ámbar = dinero. */
+.sc-accounts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:12px 14px;margin-bottom:14px}
+.sc-accounts>b{font-size:14px;color:#0f172a;margin-right:4px}
+.sc-acc{border:2px solid #e2e8f0;background:#fff;border-radius:12px;padding:7px 12px;font:inherit;font-size:13px;cursor:pointer;text-align:left;line-height:1.25}
+.sc-acc b{display:block;color:#0f172a}.sc-acc small{color:#64748b;font-size:11.5px}
+.sc-acc.on{border-color:#16a34a;background:#f0fdf4}
+.sc-acc.add{border-style:dashed;color:#2563eb;font-weight:700;text-decoration:none;display:inline-flex;align-items:center}
+
+.sc-flow{display:grid;gap:14px;margin-bottom:16px}
+.sc-step{background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:16px 18px;display:grid;grid-template-columns:36px 1fr;gap:14px;box-shadow:0 4px 14px #0f172a0a}
+.sc-num{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;font-weight:800;color:#fff;font-size:15px;background:#2563eb}
+.sc-step.c1 .sc-num{background:#0f172a}.sc-step.c2 .sc-num{background:#d97706}.sc-step.c3 .sc-num{background:#dc2626}
+.sc-step.c4 .sc-num{background:#7c3aed}.sc-step.c5 .sc-num{background:#0891b2}.sc-step.c6 .sc-num{background:#16a34a}
+.sc-step h3{margin:5px 0 4px;font-size:16px;color:#0f172a}
+.sc-step .sc-hint{display:block;color:#64748b;font-size:12.5px;margin-bottom:10px}
+.sc-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.sc-label{display:block;font-size:12px;font-weight:700;color:#475569;text-transform:uppercase;letter-spacing:.04em;margin:12px 0 6px}
+
+/* Opciones grandes */
+.sc-big{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.sc-opt{text-align:left;border:2px solid #e2e8f0;background:#fff;border-radius:14px;padding:12px 14px;cursor:pointer;font:inherit;transition:all .12s}
+.sc-opt:hover{border-color:#94a3b8}
+.sc-opt b{display:block;font-size:15px;color:#0f172a}
+.sc-opt small{color:#64748b;font-size:12.5px}
+.sc-opt.on.test{border-color:#dc2626;background:#fef2f2}
+.sc-opt.on.scale{border-color:#2563eb;background:#eff6ff}
+.sc-opt.on.ai{border-color:#7c3aed;background:#f5f3ff}
+.sc-opt.on.me{border-color:#0f172a;background:#f8fafc}
+.sc-opt.on.media{border-color:#dc2626;background:#fef2f2}
+
+/* Pastillas (montos, días, edades, configuraciones) */
+.sc-pill{border:1.5px solid #e2e8f0;background:#fff;border-radius:99px;padding:7px 13px;font:inherit;font-size:13px;font-weight:700;color:#334155;cursor:pointer}
+.sc-pill:hover{border-color:#94a3b8}
+.sc-pill.on{background:#0f172a;border-color:#0f172a;color:#fff}
+.sc-pill.money.on{background:#d97706;border-color:#d97706}
+.sc-pill.preset.on{background:#d97706;border-color:#d97706}
+.sc-pill.new{border-style:dashed;color:#2563eb}
+.sc-pill.place{background:#ecfeff;border-color:#67e8f9;color:#155e75}
+.sc-pill.add{background:#fff;border-style:dashed;color:#0891b2}
+.sc-mini{width:90px !important;padding:7px 10px;border:1.5px solid #e2e8f0;border-radius:10px;font:inherit}
+.sc-input{flex:1;min-width:180px;padding:9px 12px;border:1.5px solid #e2e8f0;border-radius:10px;font:inherit}
+
+/* Subir archivo */
+.sc-drop{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border:2.5px dashed #fca5a5;background:#fff7f7;border-radius:16px;padding:24px;cursor:pointer;text-align:center;color:#7f1d1d}
+.sc-drop:hover{background:#fef2f2;border-color:#dc2626}
+.sc-drop b{font-size:15px}.sc-drop small{color:#991b1b;opacity:.75}
+.sc-drop input{display:none}
+.sc-media{display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap}
+.sc-media video,.sc-media img{max-height:280px;border-radius:12px;background:#000}
+.sc-check{border-radius:12px;padding:10px 12px;font-size:13px;font-weight:600}
+.sc-check.ok{background:#f0fdf4;color:#166534}.sc-check.wait{background:#eff6ff;color:#1e40af}
+.sc-check.bad{background:#fffbeb;color:#78350f;border:1.5px solid #fcd34d}
+
+/* Ganadores para escalar */
+.sc-wins{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.sc-win{display:flex;gap:10px;align-items:center;text-align:left;border:2px solid #e2e8f0;background:#fff;border-radius:14px;padding:10px;cursor:pointer;font:inherit}
+.sc-win img{width:42px;height:58px;object-fit:cover;border-radius:8px}
+.sc-win b{display:block;font-size:13.5px;color:#0f172a}.sc-win small{font-size:12px;color:#64748b}
+.sc-win.on{border-color:#2563eb;background:#eff6ff}
+.sc-win.top{box-shadow:inset 0 0 0 1px #eab308}
+
+/* Textos con IA */
+.sc-ai{display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:linear-gradient(90deg,#f5f3ff,#fff);border:1.5px solid #ddd6fe;border-radius:14px;padding:10px 12px;margin-bottom:10px}
+.sc-switch{display:inline-flex;align-items:center;gap:8px;font-weight:700;font-size:13px;color:#4c1d95;cursor:pointer}
+.sc-switch i{width:40px;height:22px;border-radius:99px;background:#cbd5e1;position:relative;transition:background .15s}
+.sc-switch i::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .15s}
+.sc-switch.on i{background:#7c3aed}.sc-switch.on i::after{left:21px}
+.sc-field{display:grid;gap:4px;margin-top:8px;font-size:13px;font-weight:700;color:#334155}
+.sc-field input,.sc-field textarea{padding:9px 12px;border:1.5px solid #e2e8f0;border-radius:10px;font:inherit;font-weight:400}
+.sc-field textarea{min-height:110px;resize:vertical}
+
+/* Resumen y crear */
+.sc-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:12px}
+.sc-summary div{background:#f8fafc;border-radius:12px;padding:10px 12px}
+.sc-summary small{display:block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:#64748b}
+.sc-summary b{font-size:15px;color:#0f172a}
+.sc-summary .money{background:#fffbeb}.sc-summary .money b{color:#92400e}
+.sc-create{width:100%;justify-content:center;padding:14px 18px !important;font-size:16px !important}
+.sc-missing{font-size:12.5px;color:#b91c1c;margin-top:8px}
+
+/* Lista de campañas */
+.sc-tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.sc-camp{display:grid;grid-template-columns:52px 1fr;gap:12px;border:1px solid #e2e8f0;border-left:6px solid #dc2626;border-radius:14px;padding:12px 14px;margin-bottom:10px;background:#fff}
+.sc-camp.scale{border-left-color:#2563eb}
+.sc-camp.err{border-left-color:#94a3b8;background:#f8fafc}
+.sc-camp .thumb{width:52px;height:72px;border-radius:8px;object-fit:cover;background:#f1f5f9;display:grid;place-items:center;font-size:22px}
+.sc-camp h4{margin:0;font-size:15px;color:#0f172a;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.sc-meta{font-size:12px;color:#64748b;margin-top:3px}
+.cm-tag.test{background:#fee2e2;color:#991b1b}
+.cm-tag.scale{background:#dbeafe;color:#1e40af}
+.cm-tag.ai{background:#ede9fe;color:#5b21b6}
+.cm-tag.warn{background:#fef3c7;color:#92400e}
+.cm-tag.on{background:#dcfce7;color:#166534}
+.cm-tag.paused{background:#fef3c7;color:#92400e}
+.cm-tag.bad{background:#fee2e2;color:#991b1b}
+.cm-btn.scale{background:#2563eb;color:#fff}
+.cm-btn.scale:hover{background:#1d4ed8}
+.cm-btn.pause{background:#fffbeb;color:#92400e;border-color:#fcd34d}
+.cm-btn.ai{background:#7c3aed;color:#fff}
+.cm-btn.ai:hover{background:#6d28d9}
+.sc-camp .cm-metrics{margin:10px 0 0}
+.sc-camp .cm-metric b{font-size:16px}
+
+@media (max-width:760px){
+  .sc-big{grid-template-columns:1fr}
+  .sc-step{grid-template-columns:1fr;padding:14px}
+  .sc-num{width:30px;height:30px}
+}

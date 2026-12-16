@@ -212,158 +212,222 @@ export default function MetaCampanasView() {
   const sortedTests = [...tests].sort((a, b) => rank(a) - rank(b));
   const resultText = (r: AdResult | null) => !r ? "—" : r.spend === 0 && r.conversations === 0 ? "sin datos aún" : `${cur(r.spend)} · ${r.conversations} chats${r.costPerConversation !== null ? ` · ${cur(r.costPerConversation)}/chat` : ""}`;
 
+  const [listTab, setListTab] = useState("ALL");
+  const presetSelected = data?.presets.find((p) => p.id === presetId);
+  const resetPreset = () => { setPresetId(""); setPresetName(""); setPresetDefault(false); };
+  const todo: string[] = purpose === "SCALE"
+    ? [!name.trim() && "ponle nombre", !sourceId && !postIdInput.trim() && "elige un ganador o pega el Post ID"].filter(Boolean) as string[]
+    : [!name.trim() && "ponle nombre", !file && `sube el ${mediaKind === "VIDEO" ? "video" : "la imagen"}`, analyzing && "espera la revisión del creativo",
+      repeats.length > 0 && !allowRepeat && "elige otro creativo o marca “Usarlo igual”", !aiAuto && !primaryText.trim() && "escribe el texto o enciende la IA"].filter(Boolean) as string[];
+  const listed = (data?.campaigns ?? []).filter((c) => listTab === "ALL" || (listTab === "TEST" ? c.purpose !== "SCALE" : listTab === "SCALE" ? c.purpose === "SCALE" : c.status === listTab));
+  const genderText = gender === "ALL" ? "Todos" : gender === "FEMALE" ? "Mujeres" : "Hombres";
+
   return <main className="app-shell"><AppSidebar /><section className="sx-page">
-    <Hero kicker="🚀 META ADS" title="Subir campaña" text="Crea un anuncio de Facebook e Instagram que abre tu WhatsApp, desde aquí. Siempre se crea en pausa: no gasta nada hasta que tú lo actives.">
+    <Hero kicker="🚀 META ADS" title="Subir campaña" text="Sigue los pasos de colores. Todo se crea en pausa: no gasta nada hasta que tú pulses Activar.">
       <Kpi label="campañas creadas" value={data ? okCampaigns.length : "…"} />
       <Kpi label="creativos distintos" value={data ? uniqueCreatives : "…"} />
       <Kpi label="testeos ganadores" value={data ? winnerIds.length : "…"} />
       <Kpi label="activas ahora" value={active.length} />
       <Kpi label="gasto diario activo" value={currency ? cur(dailyActive) : "—"} tone={dailyActive > 0 ? "warn" : undefined} />
     </Hero>
-    <Help>
-      <p><b>1.</b> Elige una configuración guardada (o arma una nueva y guárdala). <b>2.</b> Sube tu video: el CRM revisa que no lo hayas usado antes. <b>3.</b> Si dejas vacío el título o el texto, la IA mira el video y el nombre de la campaña y los escribe. <b>4.</b> “Crear en pausa” lo sube a Meta sin gastar. <b>5.</b> “Activar” te pide escribir el presupuesto diario para confirmar el gasto.</p>
-      <p><b>Filtro de videos:</b> reconoce el mismo video aunque lo hayas vuelto a exportar o comprimir. Si se repite, no deja crear la campaña salvo que marques “Usarlo igual”. Así tus anuncios tienen variedad y Meta no los cansa.</p>
-      <p>La IA usa la ficha del producto de tu catálogo (si el nombre de la campaña lo menciona) y lo que ve en el video. No inventa precios, descuentos ni garantías.</p>
-    </Help>
-    <div className="sx-card" style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 12 }}>
-      <b>🗂 Cuenta publicitaria:</b>
-      <select value={accountParam} onChange={(e) => chooseAccount(e.target.value)} style={{ minWidth: 260 }}>
-        {(data?.accounts ?? []).map((a) => <option key={a.accountId} value={a.accountId}>{a.label}{a.niche ? ` · ${a.niche}` : ""} ({a.accountId.replace("act_", "")})</option>)}
-      </select>
-      {data?.selected && <small style={{ color: "#64748b" }}>{data.selected.pageName || data.selected.pageId ? `Página ${data.selected.pageName ?? data.selected.pageId}` : "⚠ sin página elegida"}</small>}
-      <a className="sx-ghost" href="/cuentas-meta">＋ Agregar o separar cuentas</a>
+
+    <div className="sc-accounts">
+      <b>🗂 Cuenta:</b>
+      {(data?.accounts ?? []).map((a) => <button key={a.accountId} className={`sc-acc ${a.accountId === accountParam ? "on" : ""}`} onClick={() => chooseAccount(a.accountId)}>
+        <b>{a.accountId === accountParam ? "✅ " : ""}{a.label}</b><small>{a.niche ? `🏷 ${a.niche} · ` : ""}{a.pageName || (a.pageId ? `página ${a.pageId}` : "⚠ sin página")}</small></button>)}
+      <a className="sc-acc add" href="/cuentas-meta">＋ Agregar cuenta</a>
     </div>
     {error && <p className="sx-error">{error}</p>}
-    {notice && <p className={/^(Listo|Subiendo|✨)/.test(notice) ? "sx-notice" : "sx-error"}>{notice}</p>}
+    {notice && <p className={/^(Listo|Subiendo|✨|Creando|Escalando)/.test(notice) ? "sx-notice" : "sx-error"}>{notice}</p>}
     {data && !data.configured && <p className="sx-error">Falta configurar en EasyPanel → Environment: <b>{data.missing.join(", ")}</b>.</p>}
     {data?.accountError && <p className="sx-error">Meta: {data.accountError}</p>}
     {data?.resultsError && <p className="sx-error">Resultados de Meta: {data.resultsError}</p>}
 
-    <div className="sx-grid">
-      <section className="sx-card" style={{ gridColumn: "1/-1" }}>
-        <h2>⚙ Configuración de subida <small>Guarda tus maneras de subir campañas y reúsalas</small></h2>
-        <div className="sx-form">
-          <label>Usar configuración<select value={presetId} onChange={(e) => { const p = data?.presets.find((x) => x.id === e.target.value); if (p) applyPreset(p); else { setPresetId(""); setPresetName(""); setPresetDefault(false); } }}>
-            <option value="">— Nueva / sin guardar —</option>
-            {data?.presets.map((p) => <option key={p.id} value={p.id}>{p.isDefault ? "⭐ " : ""}{p.name} · {cur(p.dailyBudget)}/día{p.days ? ` · ${p.days} días` : ""}</option>)}
-          </select></label>
-          <label>Nombre para guardarla<input value={presetName} maxLength={60} placeholder="Perú 20 soles · 7 días" onChange={(e) => setPresetName(e.target.value)} /></label>
-          <label className="wide">Indicaciones para la IA (opcional)<textarea value={aiNotes} maxLength={500} placeholder="Ej.: tono divertido, para papás que buscan regalo de Navidad, resalta el envío a todo el Perú" onChange={(e) => setAiNotes(e.target.value)} /></label>
-          <label><span><input type="checkbox" checked={aiAuto} onChange={(e) => setAiAuto(e.target.checked)} /> Que la IA escriba lo que deje vacío (título y texto)</span></label>
-          <label><span><input type="checkbox" checked={presetDefault} onChange={(e) => setPresetDefault(e.target.checked)} /> ⭐ Usarla por defecto al abrir</span></label>
+    <div className="sc-flow">
+      {/* 1. Tipo */}
+      <div className="sc-step c1" ref={formTop}><span className="sc-num">1</span><div>
+        <h3>¿Qué campaña vas a subir?</h3>
+        <div className="sc-big">
+          <button className={`sc-opt test ${purpose === "TEST" ? "on" : ""}`} onClick={() => setPurpose("TEST")}><b>🧪 Testeo · video nuevo</b><small>Pruebas un creativo nuevo con poco presupuesto para ver cuál trae chats más baratos.</small></button>
+          <button className={`sc-opt scale ${purpose === "SCALE" ? "on" : ""}`} onClick={() => setPurpose("SCALE")}><b>📈 Escala · ganador (Post ID)</b><small>Más presupuesto a la MISMA publicación ganadora, con sus likes y comentarios.</small></button>
         </div>
-        <small style={{ color: "#64748b" }}>La configuración guarda: presupuesto, días, edad, sexo, lugares, tipo de anuncio y cómo trabaja la IA.</small>
-        <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-          <button className="sx-ghost" disabled={busy} onClick={() => void savePreset()}>💾 Guardar configuración</button>
-          {presetId && <button className="sx-ghost" style={{ color: "#991b1b" }} disabled={busy} onClick={() => void deletePreset()}>Borrar</button>}
-        </div>
-      </section>
+        <span className="sc-label">Nombre de la campaña</span>
+        <input className="sc-input" style={{ width: "100%" }} value={name} maxLength={120} placeholder={purpose === "SCALE" ? "ESCALA · Perro robot" : "Perro robot · Navidad"} onChange={(e) => setName(e.target.value)} />
+      </div></div>
 
-      <section className="sx-card" style={{ gridColumn: "1/-1" }}>
-        <div ref={formTop} />
-        <h2>Nueva campaña {data?.account && <small>Cuenta {data.account.name} · moneda {data.account.currency}</small>}</h2>
-        <div className="sx-tabs" style={{ marginBottom: 12 }}>
-          <button className={purpose === "TEST" ? "on" : ""} onClick={() => setPurpose("TEST")}>🧪 Testeo · video nuevo</button>
-          <button className={purpose === "SCALE" ? "on" : ""} onClick={() => setPurpose("SCALE")}>📈 Escala · con Post ID</button>
+      {/* 2. Configuración guardada */}
+      <div className="sc-step c2"><span className="sc-num">2</span><div>
+        <h3>⚡ Configuración rápida <small style={{ fontWeight: 400, color: "#64748b" }}>(opcional)</small></h3>
+        <span className="sc-hint">Toca una configuración guardada y se llenan solos el presupuesto, los días, el público y la IA.</span>
+        <div className="sc-row">
+          {data?.presets.map((p) => <button key={p.id} className={`sc-pill preset ${presetId === p.id ? "on" : ""}`} onClick={() => applyPreset(p)}>
+            {p.isDefault ? "⭐ " : ""}{p.name} <small style={{ opacity: .75 }}>· {cur(p.dailyBudget)}/día</small></button>)}
+          <button className={`sc-pill new ${!presetId ? "on" : ""}`} onClick={resetPreset}>＋ Nueva</button>
         </div>
-        <small style={{ display: "block", color: "#64748b", marginBottom: 8 }}>{purpose === "TEST"
-          ? "Testeo: sube creativos nuevos con presupuesto chico para ver cuál trae chats más baratos."
-          : "Escala: crea otra campaña con la MISMA publicación del ganador (Post ID). Conserva sus likes, comentarios y compartidos, que dan confianza."}</small>
+        <div className="sc-row" style={{ marginTop: 10 }}>
+          <input className="sc-input" value={presetName} maxLength={60} placeholder="Nombre para guardar esta configuración (ej.: Perú 20 soles · 7 días)" onChange={(e) => setPresetName(e.target.value)} />
+          <label className="sc-pill" style={{ display: "inline-flex", gap: 6, alignItems: "center" }}><input type="checkbox" checked={presetDefault} onChange={(e) => setPresetDefault(e.target.checked)} />⭐ Por defecto</label>
+          <button className="cm-btn edit" disabled={busy} onClick={() => void savePreset()}>💾 {presetSelected ? "Actualizar" : "Guardar"}</button>
+          {presetSelected && <button className="cm-btn del" disabled={busy} onClick={() => void deletePreset()}>🗑 Borrar</button>}
+        </div>
+      </div></div>
+
+      {/* 3. Creativo */}
+      <div className="sc-step c3"><span className="sc-num">3</span><div>
         {purpose === "SCALE" ? <>
-        <div className="sx-form">
-          <label>Nombre de la campaña<input value={name} maxLength={120} placeholder="ESCALA · Perro robot" onChange={(e) => setName(e.target.value)} /></label>
-          <label>Testeo ganador a escalar<select value={sourceId} onChange={(e) => { const c = data?.campaigns.find((x) => x.id === e.target.value); setSourceId(e.target.value); if (c) setName(`ESCALA · ${c.name.replace(/^ESCALA · /, "")}`); }}>
-            <option value="">— Elegir (o pega un Post ID) —</option>
-            {sortedTests.map((c) => <option key={c.id} value={c.id}>{winnerIds[0] === c.id ? "🏆 " : winnerIds.includes(c.id) ? "⭐ " : ""}{c.name} · {resultText(c.result)}</option>)}
-          </select></label>
-          <label className="wide">…o pega el Post ID de cualquier publicación de tu página<input value={postIdInput} placeholder="1350459564823624_123456789 o el enlace de la publicación" disabled={!!sourceId} onChange={(e) => setPostIdInput(e.target.value)} /></label>
-        </div>
-        <small style={{ color: "#64748b" }}>El Post ID lo ves en el Administrador de anuncios → anuncio → “Vista previa” → “Publicación de Facebook con comentarios”. Los testeos con 🏆 tienen el chat más barato (mín. 3 chats).</small>
+          <h3>🏆 Elige el testeo ganador</h3>
+          <span className="sc-hint">Ordenados del chat más barato al más caro (🏆 = el mejor, mínimo 3 chats).</span>
+          {sortedTests.length ? <div className="sc-wins">{sortedTests.map((c) => <button key={c.id} className={`sc-win ${sourceId === c.id ? "on" : ""} ${winnerIds[0] === c.id ? "top" : ""}`}
+            onClick={() => { setSourceId(sourceId === c.id ? "" : c.id); setPostIdInput(""); if (sourceId !== c.id) setName(`ESCALA · ${c.name.replace(/^ESCALA · /, "")}`); }}>
+            {c.thumb ? <img src={c.thumb} alt="" /> : <span style={{ fontSize: 26 }}>🎬</span>}
+            <span><b>{winnerIds[0] === c.id ? "🏆 " : winnerIds.includes(c.id) ? "⭐ " : ""}{c.name}</b><small>{resultText(c.result)}</small></span></button>)}</div>
+            : <p className="sx-empty">Aún no hay testeos con anuncio en esta cuenta.</p>}
+          <span className="sc-label">…o pega el Post ID de cualquier publicación de tu página</span>
+          <input className="sc-input" style={{ width: "100%" }} value={postIdInput} placeholder="1350459564823624_123456789 o el enlace de la publicación" disabled={!!sourceId} onChange={(e) => setPostIdInput(e.target.value)} />
+          <span className="sc-hint" style={{ marginTop: 6 }}>Lo ves en el Administrador de anuncios → anuncio → Vista previa → “Publicación de Facebook con comentarios”.</span>
         </> : <>
-        <div className="sx-form">
-          <label>Nombre de la campaña<input value={name} maxLength={120} placeholder="Perro robot · Navidad" onChange={(e) => setName(e.target.value)} /></label>
-          <label>Tipo de anuncio<select value={mediaKind} onChange={(e) => { setMediaKind(e.target.value as "VIDEO" | "IMAGE"); clearFile(); }}><option value="VIDEO">Video (recomendado)</option><option value="IMAGE">Imagen</option></select></label>
-          <label className="wide">{mediaKind === "VIDEO" ? `Video (MP4, vertical 9:16, máx. ${data?.limits.maxVideoMb ?? 200} MB)` : `Imagen (JPG o PNG, máx. ${data?.limits.maxImageMb ?? 8} MB)`}
-            <input ref={fileInput} type="file" accept={mediaKind === "VIDEO" ? "video/mp4,video/quicktime,video/*" : "image/jpeg,image/png"} onChange={(e) => void pickFile(e.target.files?.[0] ?? null)} /></label>
-          {preview && <div className="wide" style={{ display: "flex", justifyContent: "center" }}>
-            {mediaKind === "VIDEO" ? <video src={preview} controls muted style={{ maxHeight: 320, borderRadius: 12 }} /> : <img src={preview} alt="Vista previa" style={{ maxHeight: 320, borderRadius: 12 }} />}</div>}
-        </div>
-        {analyzing && <p className="sx-notice">🔎 Revisando que este creativo no se haya usado antes…</p>}
-        {file && analysis && !analyzing && !repeats.length && <p className="sx-notice">✅ Creativo nuevo: no se usó en ninguna campaña anterior.</p>}
-        {repeats.length > 0 && <div className="sx-cost">
-          <b>🔁 {repeats[0].kind === "IDENTICAL" ? "Este archivo ya se usó" : "Este video es casi igual a uno ya usado"}</b> — para dar variedad creativa, mejor usa otro.
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", margin: "8px 0" }}>{repeats.map((r) => <span key={r.id} style={{ display: "flex", gap: 6, alignItems: "center" }}>
-            {r.thumb && <img src={r.thumb} alt="" style={{ width: 40, height: 56, objectFit: "cover", borderRadius: 6 }} />}
-            <small><b>{r.name}</b><br />{date(r.createdAt)} · {r.kind === "IDENTICAL" ? "idéntico" : "muy parecido"}</small></span>)}</div>
-          <label><input type="checkbox" checked={allowRepeat} onChange={(e) => setAllowRepeat(e.target.checked)} /> Usarlo igual (sé que se repite)</label>
-        </div>}
-
-        <h2 style={{ marginTop: 16 }}>Texto del anuncio <small>{aiAuto ? "Opcional: si lo dejas vacío, lo escribe la IA" : "La IA está apagada: escríbelo tú"}</small></h2>
-        <div className="sx-form">
-          <label>Título<input value={headline} maxLength={60} placeholder={aiAuto ? "Vacío = lo escribe la IA" : "Pídelo por WhatsApp"} onChange={(e) => setHeadline(e.target.value)} /></label>
-          <label className="wide">Texto del anuncio<textarea value={primaryText} maxLength={1500} placeholder={aiAuto ? "Vacío = la IA mira el video y el nombre de la campaña y lo escribe" : "🤖🐶 ¡El perro robot que baila y gira 360°! …"} onChange={(e) => setPrimaryText(e.target.value)} /></label>
-        </div>
-        <div style={{ display: "flex", gap: 8, marginTop: 6, flexWrap: "wrap" }}>
-          <button className="sx-ghost" disabled={busy || analyzing || !data?.aiReady || (!name.trim() && !analysis)} onClick={async () => { setBusy(true); await runAi(false); setBusy(false); }}>
-            ✨ {headline || primaryText ? "Reescribir con IA" : "Escribir con IA ahora"}</button>
-          {aiUsed && <small style={{ alignSelf: "center", color: "#64748b" }}>Escrito por la IA · puedes editarlo</small>}
-        </div>
-
+          <h3>🎬 Sube tu creativo</h3>
+          <div className="sc-row" style={{ marginBottom: 10 }}>
+            <button className={`sc-pill ${mediaKind === "VIDEO" ? "on" : ""}`} onClick={() => { if (mediaKind !== "VIDEO") { setMediaKind("VIDEO"); clearFile(); } }}>🎬 Video (recomendado)</button>
+            <button className={`sc-pill ${mediaKind === "IMAGE" ? "on" : ""}`} onClick={() => { if (mediaKind !== "IMAGE") { setMediaKind("IMAGE"); clearFile(); } }}>🖼 Imagen</button>
+          </div>
+          {!file ? <label className="sc-drop">
+            <span style={{ fontSize: 30 }}>{mediaKind === "VIDEO" ? "📤" : "🖼"}</span>
+            <b>Toca aquí para elegir {mediaKind === "VIDEO" ? "el video" : "la imagen"}</b>
+            <small>{mediaKind === "VIDEO" ? `MP4 vertical 9:16 · máx. ${data?.limits.maxVideoMb ?? 200} MB` : `JPG o PNG · máx. ${data?.limits.maxImageMb ?? 8} MB`} · el CRM revisa que no lo hayas usado antes</small>
+            <input ref={fileInput} type="file" accept={mediaKind === "VIDEO" ? "video/mp4,video/quicktime,video/*" : "image/jpeg,image/png"} onChange={(e) => void pickFile(e.target.files?.[0] ?? null)} />
+          </label> : <div className="sc-media">
+            {preview && (mediaKind === "VIDEO" ? <video src={preview} controls muted /> : <img src={preview} alt="Vista previa" />)}
+            <div style={{ flex: 1, minWidth: 220, display: "grid", gap: 8 }}>
+              <div><b>{file.name}</b><br /><small style={{ color: "#64748b" }}>{(file.size / 1048576).toFixed(1)} MB{analysis?.duration ? ` · ${Math.round(analysis.duration)} s` : ""}</small></div>
+              {analyzing && <div className="sc-check wait">🔎 Revisando que no se haya usado antes…</div>}
+              {analysis && !analyzing && !repeats.length && <div className="sc-check ok">✅ Creativo nuevo: no se usó en ninguna campaña.</div>}
+              {repeats.length > 0 && <div className="sc-check bad">
+                🔁 {repeats[0].kind === "IDENTICAL" ? "Este archivo ya se usó" : "Es casi igual a uno ya usado"}. Mejor usa otro para dar variedad.
+                <div style={{ display: "flex", gap: 10, flexWrap: "wrap", margin: "8px 0" }}>{repeats.map((r) => <span key={r.id} style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                  {r.thumb && <img src={r.thumb} alt="" style={{ width: 34, height: 48, objectFit: "cover", borderRadius: 6 }} />}
+                  <small><b>{r.name}</b><br />{date(r.createdAt)} · {r.kind === "IDENTICAL" ? "idéntico" : "muy parecido"}</small></span>)}</div>
+                <label style={{ fontWeight: 700 }}><input type="checkbox" checked={allowRepeat} onChange={(e) => setAllowRepeat(e.target.checked)} /> Usarlo igual (sé que se repite)</label>
+              </div>}
+              <button className="cm-btn del" onClick={clearFile}>🔄 Cambiar archivo</button>
+            </div>
+          </div>}
         </>}
+      </div></div>
 
-        <h2 style={{ marginTop: 16 }}>Presupuesto y público</h2>
-        <div className="sx-form">
-          <label>Presupuesto diario ({currency || "moneda de tu cuenta"})<input type="number" min={data?.limits.minDaily ?? 3} max={data?.limits.maxDaily ?? 500} step="1" value={dailyBudget} onChange={(e) => setDailyBudget(e.target.value)} /></label>
-          <label>Duración en días (vacío = sin fin)<input type="number" min={1} max={data?.limits.maxDays ?? 90} value={days} onChange={(e) => setDays(e.target.value)} /></label>
-          <label>Edad mínima<input type="number" min={18} max={65} value={ageMin} onChange={(e) => setAgeMin(e.target.value)} /></label>
-          <label>Edad máxima<input type="number" min={18} max={65} value={ageMax} onChange={(e) => setAgeMax(e.target.value)} /></label>
-          <label>Sexo<select value={gender} onChange={(e) => setGender(e.target.value)}><option value="ALL">Todos</option><option value="FEMALE">Mujeres</option><option value="MALE">Hombres</option></select></label>
-          <label>Agregar región o ciudad<span style={{ display: "flex", gap: 6 }}><input value={placeQuery} placeholder="Lima, Arequipa, Trujillo…" disabled={!ready}
+      {/* 4. Textos (solo testeo) */}
+      {purpose === "TEST" && <div className="sc-step c4"><span className="sc-num">4</span><div>
+        <h3>✍️ Título y texto del anuncio</h3>
+        <div className="sc-ai">
+          <button className={`sc-switch ${aiAuto ? "on" : ""}`} style={{ border: 0, background: "none", font: "inherit" }} onClick={() => setAiAuto(!aiAuto)}><i />{aiAuto ? "✨ La IA escribe lo que dejes vacío" : "La IA está apagada: escríbelo tú"}</button>
+          <button className="cm-btn ai" disabled={busy || analyzing || !data?.aiReady || (!name.trim() && !analysis)} onClick={async () => { setBusy(true); await runAi(false); setBusy(false); }}>
+            ✨ {headline || primaryText ? "Reescribir con IA" : "Escribir con IA ahora"}</button>
+          {aiUsed && <span className="cm-tag ai">Escrito por la IA · puedes editarlo</span>}
+        </div>
+        <details><summary style={{ cursor: "pointer", fontSize: 13, color: "#6d28d9", fontWeight: 700 }}>💡 Indicaciones para la IA (opcional)</summary>
+          <label className="sc-field"><textarea value={aiNotes} maxLength={500} placeholder="Ej.: tono divertido, para papás que buscan regalo de Navidad, resalta el envío a todo el Perú" onChange={(e) => setAiNotes(e.target.value)} /></label></details>
+        <label className="sc-field">Título<input value={headline} maxLength={60} placeholder={aiAuto ? "Vacío = lo escribe la IA" : "Pídelo por WhatsApp"} onChange={(e) => setHeadline(e.target.value)} /></label>
+        <label className="sc-field">Texto del anuncio<textarea value={primaryText} maxLength={1500} placeholder={aiAuto ? "Vacío = la IA mira el video y el nombre de la campaña y lo escribe" : "🤖🐶 ¡El perro robot que baila y gira 360°! …"} onChange={(e) => setPrimaryText(e.target.value)} /></label>
+      </div></div>}
+
+      {/* 5. Presupuesto y público */}
+      <div className="sc-step c5"><span className="sc-num">{purpose === "TEST" ? 5 : 4}</span><div>
+        <h3>💰 Presupuesto y público</h3>
+        <span className="sc-label">Presupuesto por día</span>
+        <div className="sc-row">
+          {[10, 20, 30, 50, 100].map((n) => <button key={n} className={`sc-pill money ${Number(dailyBudget) === n ? "on" : ""}`} onClick={() => setDailyBudget(String(n))}>{cur(n)}</button>)}
+          <input className="sc-mini" type="number" min={data?.limits.minDaily ?? 3} max={data?.limits.maxDaily ?? 500} value={dailyBudget} onChange={(e) => setDailyBudget(e.target.value)} title="Otro monto" />
+        </div>
+        <span className="sc-label">Duración</span>
+        <div className="sc-row">
+          {["3", "5", "7", "14", "30"].map((d) => <button key={d} className={`sc-pill ${days === d ? "on" : ""}`} onClick={() => setDays(d)}>{d} días</button>)}
+          <button className={`sc-pill ${!days ? "on" : ""}`} onClick={() => setDays("")}>♾ Sin fin</button>
+        </div>
+        <span className="sc-label">Edad</span>
+        <div className="sc-row">
+          {[[18, 65], [25, 55], [25, 45], [30, 60]].map(([a, b]) => <button key={`${a}-${b}`} className={`sc-pill ${Number(ageMin) === a && Number(ageMax) === b ? "on" : ""}`} onClick={() => { setAgeMin(String(a)); setAgeMax(String(b)); }}>{a}–{b}{b === 65 ? "+" : ""}</button>)}
+          <input className="sc-mini" type="number" min={18} max={65} value={ageMin} onChange={(e) => setAgeMin(e.target.value)} title="Edad mínima" />
+          <span>a</span>
+          <input className="sc-mini" type="number" min={18} max={65} value={ageMax} onChange={(e) => setAgeMax(e.target.value)} title="Edad máxima" />
+        </div>
+        <span className="sc-label">Sexo</span>
+        <div className="sc-row">{[["ALL", "👥 Todos"], ["FEMALE", "👩 Mujeres"], ["MALE", "👨 Hombres"]].map(([k, l]) => <button key={k} className={`sc-pill ${gender === k ? "on" : ""}`} onClick={() => setGender(k)}>{l}</button>)}</div>
+        <span className="sc-label">Lugares <small style={{ textTransform: "none", fontWeight: 400 }}>(toca 📍 para quitar)</small></span>
+        <div className="sc-row">
+          {locations.map((l) => <button key={l.key} className="sc-pill place" onClick={() => removePlace(l.key)} title="Quitar">📍 {l.name} ✕</button>)}
+        </div>
+        <div className="sc-row" style={{ marginTop: 8 }}>
+          <input className="sc-input" value={placeQuery} placeholder="Buscar región o ciudad: Lima, Arequipa, Trujillo…" disabled={!ready}
             onChange={(e) => setPlaceQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void searchPlaces(); } }} />
-            <button type="button" className="sx-ghost" disabled={!ready} onClick={() => void searchPlaces()}>Buscar</button></span></label>
+          <button className="cm-btn find" disabled={!ready} onClick={() => void searchPlaces()}>🔎 Buscar</button>
         </div>
-        {places.length > 0 && <div className="sx-chips" style={{ margin: "8px 0" }}>{places.map((p) => <button key={p.key} onClick={() => addPlace(p)}>＋ {p.name} <small>({p.type === "city" ? "ciudad" : "región"})</small></button>)}</div>}
-        <div className="sx-chips" style={{ margin: "8px 0" }}>{locations.map((l) => <button key={l.key} className="on" onClick={() => removePlace(l.key)} title="Quitar">📍 {l.name} ✕</button>)}</div>
+        {places.length > 0 && <div className="sc-row" style={{ marginTop: 8 }}>{places.map((p) => <button key={p.key} className="sc-pill add" onClick={() => addPlace(p)}>＋ {p.name} <small>({p.type === "city" ? "ciudad" : "región"})</small></button>)}</div>}
+      </div></div>
 
-        <div className="sx-cost">
-          💰 <b>{currency ? cur(Number(dailyBudget) || 0) : dailyBudget} por día</b> · gasto máximo aprox. <b>{currency ? cur(estimate.total) : estimate.total}</b> en {estimate.basis}.<br />
-          <small>Se crea en pausa: no gasta hasta que pulses “Activar”. Meta cobra a la tarjeta de tu cuenta publicitaria.</small>
+      {/* 6. Resumen y crear */}
+      <div className="sc-step c6"><span className="sc-num">{purpose === "TEST" ? 6 : 5}</span><div>
+        <h3>✅ Revisa y crea</h3>
+        <div className="sc-summary">
+          <div><small>Tipo</small><b>{purpose === "SCALE" ? "📈 Escala" : "🧪 Testeo"}</b></div>
+          <div className="money"><small>Por día</small><b>{currency ? cur(Number(dailyBudget) || 0) : dailyBudget}</b></div>
+          <div className="money"><small>Gasto máximo</small><b>{currency ? cur(estimate.total) : estimate.total}</b><br /><small style={{ textTransform: "none" }}>en {estimate.basis}</small></div>
+          <div><small>Público</small><b>{ageMin}–{ageMax} · {genderText}</b><br /><small style={{ textTransform: "none" }}>{locations.map((l) => l.name).join(", ")}</small></div>
         </div>
-        <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-          {purpose === "SCALE"
-            ? <button className="sx-btn" disabled={busy || !ready || !name.trim() || (!sourceId && !postIdInput.trim())} onClick={() => void createScale()}>{busy ? "Trabajando…" : "📈 Crear escala en pausa"}</button>
-            : <button className="sx-btn" disabled={busy || analyzing || !ready || !name.trim() || !file || (!aiAuto && !primaryText.trim()) || (repeats.length > 0 && !allowRepeat)} onClick={() => void create()}>
-            {busy ? "Trabajando…" : blank && aiAuto ? "✨ Escribir con IA y crear en pausa" : "Crear en pausa"}</button>}
-        </div>
-      </section>
-
-      <section className="sx-card" style={{ gridColumn: "1/-1" }}>
-        <h2>Campañas creadas desde el CRM</h2>
-        {data?.campaigns.length ? <table className="sx-table"><thead><tr><th></th><th>Campaña</th><th>Resultados</th><th>Presupuesto</th><th>Público</th><th>Estado</th><th></th></tr></thead><tbody>
-          {data.campaigns.map((c) => {
-            const [label, tone] = STATUS[c.status] ?? [c.status, ""];
-            return <tr key={c.id}>
-              <td>{c.thumb ? <img src={c.thumb} alt="" style={{ width: 40, height: 56, objectFit: "cover", borderRadius: 6 }} /> : (c.mediaKind === "VIDEO" ? "🎬" : "🖼")}</td>
-              <td><span className={`sx-badge ${c.purpose === "SCALE" ? "blue" : ""}`} style={{ marginRight: 6 }}>{c.purpose === "SCALE" ? "📈 escala" : "🧪 testeo"}</span>
-                {winnerIds[0] === c.id && <span className="sx-badge" style={{ marginRight: 6 }}>🏆 ganador</span>}<b>{c.name}</b>{c.aiGenerated && <span className="sx-badge" style={{ marginLeft: 6 }}>✨ IA</span>}{c.repeatedMedia && <span className="sx-badge warn" style={{ marginLeft: 6 }}>🔁 repetido</span>}
-                <br /><small style={{ color: "#64748b" }}>{date(c.createdAt)} · {c.mediaName}{c.createdBy ? ` · ${c.createdBy}` : ""}</small>
-                {c.headline && <><br /><small><b>{c.headline}</b></small></>}
-                {c.purpose === "SCALE" && <><br /><small style={{ color: "#64748b" }}>Post {c.postId}{c.sourceName ? ` · de “${c.sourceName}”` : ""}</small></>}
-                {c.error && <><br /><small style={{ color: "#991b1b" }}>{c.error}</small></>}</td>
-              <td><small>{resultText(c.result)}{c.result?.ctr != null && c.result.impressions > 0 ? <><br />CTR {c.result.ctr} %</> : null}</small></td>
-              <td>{cur(c.dailyBudget)}/día<br /><small>{c.days ? `${c.days} días` : "sin fin"}</small></td>
-              <td><small>{c.ageMin}–{c.ageMax} años · {c.gender === "ALL" ? "todos" : c.gender === "FEMALE" ? "mujeres" : "hombres"}<br />{c.locations.map((l) => l.name).join(", ")}</small></td>
-              <td><span className={`sx-badge ${tone}`}>{label}</span></td>
-              <td style={{ whiteSpace: "nowrap" }}>
-                {c.status === "PAUSED" && c.metaAdId && <button className="sx-btn" disabled={busy} onClick={() => void act(c, "activate")}>Activar</button>}
-                {c.status === "ACTIVE" && <button className="sx-ghost" disabled={busy} onClick={() => void act(c, "pause")}>Pausar</button>}
-                {c.purpose !== "SCALE" && c.metaAdId && <button className="sx-ghost" style={{ marginLeft: 6 }} disabled={busy} onClick={() => startScale(c)}>📈 Escalar</button>}
-                {c.metaCampaignId && data.adAccountId && <a className="sx-ghost" target="_blank" rel="noreferrer" style={{ marginLeft: 6 }}
-                  href={`https://adsmanager.facebook.com/adsmanager/manage/campaigns?act=${data.adAccountId}&selected_campaign_ids=${c.metaCampaignId}`}>Ver en Meta</a>}
-              </td>
-            </tr>;
-          })}</tbody></table> : <p className="sx-empty">Todavía no creaste campañas desde el CRM.</p>}
-      </section>
+        {notice && <p className={/^(Listo|Subiendo|✨|Creando|Escalando)/.test(notice) ? "sx-notice" : "sx-error"}>{notice}</p>}
+        {purpose === "SCALE"
+          ? <button className="cm-btn go sc-create" disabled={busy || !ready || todo.length > 0} onClick={() => void createScale()}>{busy ? "Trabajando…" : "📈 Crear escala en pausa"}</button>
+          : <button className="cm-btn go sc-create" disabled={busy || !ready || todo.length > 0} onClick={() => void create()}>
+            {busy ? "Trabajando…" : blank && aiAuto ? "✨ Escribir con IA y crear en pausa" : "🚀 Crear en pausa"}</button>}
+        {todo.length > 0 && <div className="sc-missing">Falta: {todo.join(" · ")}.</div>}
+        <span className="sc-hint" style={{ marginTop: 8, marginBottom: 0 }}>⏸ Se crea en pausa: no gasta hasta que pulses “▶ Activar” abajo y confirmes el monto.</span>
+      </div></div>
     </div>
+
+    <Help>
+      <p><b>Filtro de videos:</b> reconoce el mismo video aunque lo hayas vuelto a exportar o comprimir. Si se repite, no deja crear salvo que marques “Usarlo igual”.</p>
+      <p><b>IA:</b> usa la ficha del producto de tu catálogo (si el nombre de la campaña lo menciona) y lo que ve en el video. No inventa precios, descuentos ni garantías.</p>
+      <p><b>Activar</b> te pide escribir el presupuesto diario para confirmar el gasto.</p>
+    </Help>
+
+    <section className="sx-card">
+      <h2>📋 Campañas creadas desde el CRM</h2>
+      <div className="sc-tabs cm-filters">
+        {[["ALL", `Todas (${data?.campaigns.length ?? 0})`], ["TEST", "🧪 Testeos"], ["SCALE", "📈 Escalas"], ["ACTIVE", "▶ Activas"], ["PAUSED", "⏸ En pausa"]].map(([k, l]) =>
+          <button key={k} className={listTab === k ? "on" : ""} onClick={() => setListTab(k)}>{l}</button>)}
+      </div>
+      {listed.length ? listed.map((c) => {
+        const [label] = STATUS[c.status] ?? [c.status];
+        const r = c.result;
+        return <article key={c.id} className={`sc-camp ${c.purpose === "SCALE" ? "scale" : ""} ${c.status === "ERROR" ? "err" : ""}`}>
+          {c.thumb ? <img className="thumb" src={c.thumb} alt="" /> : <span className="thumb">{c.mediaKind === "VIDEO" ? "🎬" : c.purpose === "SCALE" ? "📈" : "🖼"}</span>}
+          <div>
+            <h4>{c.name}
+              <span className={`cm-tag ${c.status === "ACTIVE" ? "on" : c.status === "PAUSED" ? "paused" : c.status === "ERROR" ? "bad" : "manage"}`}>{c.status === "ACTIVE" ? "▶ " : c.status === "PAUSED" ? "⏸ " : ""}{label}</span>
+              <span className={`cm-tag ${c.purpose === "SCALE" ? "scale" : "test"}`}>{c.purpose === "SCALE" ? "📈 escala" : "🧪 testeo"}</span>
+              {winnerIds[0] === c.id && <span className="cm-tag main">🏆 ganador</span>}
+              {c.aiGenerated && <span className="cm-tag ai">✨ IA</span>}
+              {c.repeatedMedia && <span className="cm-tag warn">🔁 repetido</span>}
+            </h4>
+            <div className="sc-meta">{date(c.createdAt)} · {cur(c.dailyBudget)}/día · {c.days ? `${c.days} días` : "sin fin"} · {c.ageMin}–{c.ageMax} años · {c.gender === "ALL" ? "todos" : c.gender === "FEMALE" ? "mujeres" : "hombres"} · {c.locations.map((l) => l.name).join(", ")}</div>
+            {c.headline && <div className="sc-meta"><b style={{ color: "#334155" }}>{c.headline}</b></div>}
+            {c.purpose === "SCALE" && <div className="sc-meta">Post {c.postId}{c.sourceName ? ` · de “${c.sourceName}”` : ""}</div>}
+            {c.error && <div className="cm-error" style={{ margin: "8px 0 0" }}>{c.error}</div>}
+            {r && (r.spend > 0 || r.conversations > 0) ? <div className="cm-metrics">
+              <div className="cm-metric spend"><small>💸 Gasto</small><b>{cur(r.spend)}</b></div>
+              <div className="cm-metric chats"><small>💬 Chats</small><b>{r.conversations}</b></div>
+              <div className="cm-metric cost"><small>🎯 Costo/chat</small><b>{r.costPerConversation !== null ? cur(r.costPerConversation) : "—"}</b></div>
+              <div className="cm-metric ctr"><small>👆 CTR</small><b>{r.ctr != null && r.impressions > 0 ? `${r.ctr} %` : "—"}</b></div>
+            </div> : c.metaAdId && <div className="sc-meta">📊 Sin resultados aún.</div>}
+            <div className="cm-actions">
+              {c.status === "PAUSED" && c.metaAdId && <button className="cm-btn go" disabled={busy} onClick={() => void act(c, "activate")}>▶ Activar</button>}
+              {c.status === "ACTIVE" && <button className="cm-btn pause" disabled={busy} onClick={() => void act(c, "pause")}>⏸ Pausar</button>}
+              {c.purpose !== "SCALE" && c.metaAdId && <button className="cm-btn scale" disabled={busy} onClick={() => startScale(c)}>📈 Escalar</button>}
+              {c.metaCampaignId && data?.adAccountId && <a className="cm-btn meta" target="_blank" rel="noreferrer"
+                href={`https://adsmanager.facebook.com/adsmanager/manage/campaigns?act=${data.adAccountId}&selected_campaign_ids=${c.metaCampaignId}`}>📘 Ver en Meta</a>}
+            </div>
+          </div>
+        </article>;
+      }) : <p className="sx-empty">{data?.campaigns.length ? "No hay campañas en este filtro." : "Todavía no creaste campañas desde el CRM."}</p>}
+    </section>
   </section></main>;
 }
