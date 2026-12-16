@@ -10,7 +10,7 @@ function load(path) {
   new Function("module", "exports", outputText)(module, module.exports);
   return module.exports;
 }
-const { parseCampaign, targetingSpec, toMinorUnits, spendEstimate, metaErrorText } = load("../src/lib/meta-campaign-rules.ts");
+const { parseCampaign, targetingSpec, toMinorUnits, spendEstimate, metaErrorText, hamming, fingerprintDistance, compareMedia, parseFingerprint, parsePreset, adCopyPrompt } = load("../src/lib/meta-campaign-rules.ts");
 
 test("campaña válida: limpia datos y pone Perú si no hay lugares", () => {
   const r = parseCampaign({ name: " Perro robot ", dailyBudget: "20", days: "7", ageMin: "25", ageMax: "55", gender: "FEMALE", locations: "[]", primaryText: "Hola", headline: "", mediaKind: "VIDEO" });
@@ -42,4 +42,27 @@ test("público: lugares, edad y sexo", () => {
 test("errores de Meta en español", () => {
   assert.match(metaErrorText({ error: { code: 200, message: "x" } }, 403), /ads_management/);
   assert.match(metaErrorText({ error: { code: 190, message: "y" } }, 400), /token venció/);
+});
+
+test("filtro de videos: idéntico por archivo, parecido por imagen, distinto", () => {
+  const a = ["f0e1d2c3b4a59687", "0123456789abcdef", "ffff0000ffff0000", "1111222233334444"];
+  assert.equal(hamming("0000000000000000", "000000000000000f"), 4);
+  assert.deepEqual(compareMedia("abc", [], { sha: "abc", fingerprint: [] }), { kind: "IDENTICAL", distance: 0 });
+  const reexport = a.map((h) => h.slice(0, 15) + (h[15] === "0" ? "1" : "0"));
+  assert.equal(compareMedia("x", reexport, { sha: "y", fingerprint: a })?.kind, "SIMILAR");
+  const other = ["8f3a1b2c9d4e5f60", "aaaaaaaa55555555", "13579bdf02468ace", "fedcba9876543210"];
+  assert.equal(compareMedia("x", other, { sha: "y", fingerprint: a }), null);
+  assert.equal(fingerprintDistance(["0000000000000000"], a), 64);
+  assert.deepEqual(parseFingerprint("ABCDEF0123456789, mal, 0000000000000001"), ["abcdef0123456789", "0000000000000001"]);
+});
+
+test("configuración guardada válida y sin nombre", () => {
+  const ok = parsePreset({ presetName: "Perú 20", dailyBudget: "20", days: "7", ageMin: "25", ageMax: "55", gender: "ALL", locations: "[]", aiAuto: true, aiNotes: "tono divertido" });
+  assert.equal(ok.ok, true); assert.equal(ok.value.aiAuto, true); assert.equal(ok.value.locations[0].key, "PE");
+  assert.equal(parsePreset({ presetName: "", dailyBudget: "20" }).ok, false);
+});
+
+test("prompt de IA: no inventar y dar variedad", () => {
+  const p = adCopyPrompt({ campaignName: "Perro robot", mediaKind: "VIDEO", products: [{ title: "Perro robot", content: "S/ 119.90" }], notes: "", avoid: ["Texto viejo"] });
+  assert.match(p, /NO inventes precios/); assert.match(p, /Texto viejo/); assert.match(p, /S\/ 119.90/);
 });

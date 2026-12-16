@@ -69,3 +69,58 @@ export function metaErrorText(payload: any, status: number) {
   const user = e.error_user_msg || e.error_user_title || e.message || `HTTP ${status}`;
   return `${String(user).slice(0, 300)}${hint}`;
 }
+
+// ── Filtro de videos repetidos ─────────────────────────────────────────────
+// Huella = varias "dHash" de 64 bits (16 hex), una por fotograma (15 %, 40 %, 65 %, 90 % del video).
+// Detecta el mismo video aunque se haya vuelto a exportar o comprimir (cambia el archivo pero no la imagen).
+export const SIMILAR_MAX_DISTANCE = 10;
+
+export function hamming(a: string, b: string) {
+  if (!/^[0-9a-f]{16}$/.test(a) || !/^[0-9a-f]{16}$/.test(b)) return 64;
+  let x = BigInt(`0x${a}`) ^ BigInt(`0x${b}`), n = 0;
+  while (x) { n += Number(x & BigInt(1)); x >>= BigInt(1); }
+  return n;
+}
+export const parseFingerprint = (value: unknown) => String(value ?? "").toLowerCase().split(",").map((s) => s.trim()).filter((s) => /^[0-9a-f]{16}$/.test(s)).slice(0, 8);
+
+/** Distancia promedio entre dos huellas (0 = idénticas, 64 = nada que ver). Fotogramas casi negros/planos no cuentan. */
+export function fingerprintDistance(a: string[], b: string[]) {
+  const useful = a.filter((h) => h !== "0000000000000000" && h !== "ffffffffffffffff");
+  if (!useful.length || !b.length) return 64;
+  const each = useful.map((h) => Math.min(...b.map((o) => hamming(h, o))));
+  return each.reduce((s, d) => s + d, 0) / each.length;
+}
+
+export type MediaMatch = { kind: "IDENTICAL" | "SIMILAR"; distance: number };
+export function compareMedia(sha: string | null, fingerprint: string[], other: { sha: string | null; fingerprint: string[] }): MediaMatch | null {
+  if (sha && other.sha && sha === other.sha) return { kind: "IDENTICAL", distance: 0 };
+  const distance = fingerprintDistance(fingerprint, other.fingerprint);
+  return distance <= SIMILAR_MAX_DISTANCE ? { kind: "SIMILAR", distance: Math.round(distance * 10) / 10 } : null;
+}
+
+// ── Configuraciones guardadas ("maneras de subir") ─────────────────────────
+export type CampaignPreset = { name: string; dailyBudget: number; days: number | null; ageMin: number; ageMax: number; gender: Gender;
+  locations: Location[]; mediaKind: "VIDEO" | "IMAGE"; aiAuto: boolean; aiNotes: string; isDefault: boolean };
+export function parsePreset(raw: Record<string, unknown>): { ok: true; value: CampaignPreset } | { ok: false; errors: string[] } {
+  const name = String(raw.presetName ?? "").trim().slice(0, 60);
+  const base = parseCampaign({ ...raw, name: name || "x", primaryText: "x" });
+  if (!base.ok) return base;
+  if (!name) return { ok: false, errors: ["Ponle un nombre a la configuración."] };
+  const v = base.value;
+  return { ok: true, value: { name, dailyBudget: v.dailyBudget, days: v.days, ageMin: v.ageMin, ageMax: v.ageMax, gender: v.gender, locations: v.locations,
+    mediaKind: v.mediaKind, aiAuto: raw.aiAuto !== false && raw.aiAuto !== "false", aiNotes: String(raw.aiNotes ?? "").trim().slice(0, 500), isDefault: raw.isDefault === true || raw.isDefault === "true" } };
+}
+
+// ── Textos con IA ──────────────────────────────────────────────────────────
+export function adCopyPrompt(input: { campaignName: string; mediaKind: "VIDEO" | "IMAGE"; products: { title: string; content: string }[]; notes: string; avoid: string[] }) {
+  return [
+    "Eres redactor de anuncios de Facebook e Instagram para una tienda en Perú. El anuncio lleva un botón para escribir por WhatsApp.",
+    `Te paso ${input.mediaKind === "VIDEO" ? "fotogramas del video" : "la imagen"} del anuncio y el nombre de la campaña. Mira bien qué se ve (producto, colores, qué hace, para quién es).`,
+    `Nombre de la campaña: ${input.campaignName || "(sin nombre)"}`,
+    input.products.length ? `Datos REALES del producto (usa solo estos datos):\n${input.products.map((p) => `- ${p.title}: ${p.content.slice(0, 1200)}`).join("\n")}` : "No hay ficha del producto: describe solo lo que se ve.",
+    input.notes ? `Indicaciones del dueño: ${input.notes}` : "",
+    input.avoid.length ? `Para dar variedad, NO repitas ni imites estos textos ya usados:\n${input.avoid.map((t) => `- ${t.slice(0, 200)}`).join("\n")}` : "",
+    "Reglas: español de Perú, cercano y claro. NO inventes precios, descuentos, stock, garantías, materiales, resultados ni testimonios: solo lo que está en los datos o se ve. Si hay precio en los datos, puedes usarlo tal cual.",
+    "Devuelve SOLO JSON: {\"headline\": \"título de máx. 40 caracteres\", \"primaryText\": \"texto de 2 a 5 líneas cortas, máx. 450 caracteres, con 2-4 emojis y que termine invitando a escribir por WhatsApp\"}",
+  ].filter(Boolean).join("\n\n");
+}
