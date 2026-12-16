@@ -6,6 +6,8 @@ import { asksToResend } from "@/lib/product-intent";
 import { extractLimaOrder, loadProvincePayment } from "@/lib/lima-order";
 import { limaVoucher, mayContainOrderData, provinceVoucher } from "@/lib/lima-order-rules";
 import { nextShowcase } from "@/lib/showcase";
+import { promosAllowed } from "@/lib/followup-steps";
+import { splitLastQuestion } from "@/lib/ai-queue";
 
 // Chat de prueba (Probar IA): el dueño escribe como cliente y la IA responde con las mismas reglas,
 // productos y fotos que en WhatsApp. No envía nada por WhatsApp ni guarda mensajes, pedidos ni etiquetas.
@@ -79,13 +81,20 @@ export async function POST(request: Request) {
       const kind = isVideo ? "video" : "image";
       const already = Boolean(mediaUrl) && history.some((m) => m.role === "ai" && m.kind === kind && m.mediaUrl === mediaUrl);
       const send = !already || asksToResend(text);
-      const detail = isColors && !send ? "" : reply.messages.join(" ").trim();
+      let detail = isColors && !send ? "" : reply.messages.join(" ").trim();
+      // Igual que en WhatsApp: en otras tiendas (jabón) la pregunta de la IA va después de la foto.
+      const nicheRow = reply.productTitle ? await db()`SELECT niche FROM knowledge_entries WHERE status='APPROVED' AND title=${reply.productTitle} LIMIT 1` : [];
+      const otherStore = !promosAllowed(nicheRow[0]?.niche ? String(nicheRow[0].niche) : null);
+      let ownQuestion = "";
+      if (otherStore && detail) { const split = splitLastQuestion(detail); if (split) { detail = split.text; ownQuestion = split.question; } }
       if (detail) out.push({ role: "ai", text: detail });
       if (send && mediaUrl) out.push({ role: "ai", kind, mediaUrl, text: isColors ? `Colores disponibles · ${reply.productTitle}` : reply.productTitle ?? "" });
       const approved = await db()`SELECT COUNT(*)::int AS count FROM knowledge_entries WHERE status='APPROVED' AND category='PRODUCTO'`;
       const askedQuantity = history.some((m) => m.role === "ai" && /cu[aá]ntos|en qu[eé] distrito/i.test(m.text));
       const reminder = mediaUrl && !send ? `${isVideo ? "El video te lo compartí" : isColors ? "La imagen de colores te la compartí" : "La foto te la compartí"} más arriba en el chat 👆 ` : "";
-      const closing = reminder + (send && !mediaUrl
+      const closing = otherStore && !(send && !mediaUrl) && !isColors
+        ? reminder + (ownQuestion || (reply.purchaseIntent ? "¡Perfecto! 💛 ¿Qué promo te llevas y en qué distrito o ciudad estás? 📦" : "Cuéntame un poquito 😊 ¿qué es lo que más te gustaría mejorar de tu piel?"))
+        : reminder + (send && !mediaUrl
         ? `No pude adjuntar ${isVideo ? "el video" : "la imagen"} ahora 🙏 ¿Quieres que un asesor te ayude?`
         : reply.purchaseIntent
           ? isColors ? "¿Qué color te gustaría? 😊 Y cuéntame si eres de Lima o de provincia para coordinar la entrega 📦"
