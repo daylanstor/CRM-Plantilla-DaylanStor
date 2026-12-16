@@ -64,9 +64,13 @@ export async function GET(request: NextRequest) {
   if (creds.ok && account) { try { results = await adsResults(creds, campaigns.map((c) => String(c.metaAdId ?? "")).filter(Boolean)); } catch (e) { resultsError = e instanceof Error ? e.message : "No se pudieron leer los resultados."; } }
   const withResults = campaigns.map((c) => ({ ...c, id: String(c.id), purpose: String(c.purpose), result: c.metaAdId ? results[String(c.metaAdId)] ?? null : null }));
   const winners = bestTests(withResults.filter((c) => c.purpose === "TEST"));
+  // Campañas del marketero que fallaron antes de tener anuncios (para ver el motivo).
+  const failedGroups = await db()`SELECT id::text AS id, name, error, created_at AS "createdAt", meta_campaign_id AS "metaCampaignId" FROM meta_campaign_groups
+    WHERE COALESCE(ad_account_id, ${mainAccountId()}) = ${selectedId} AND status='ERROR' AND created_at > now() - interval '3 days'
+      AND NOT EXISTS (SELECT 1 FROM meta_campaigns m WHERE m.group_id = meta_campaign_groups.id) ORDER BY created_at DESC LIMIT 5`.catch(() => []);
   return NextResponse.json({ accounts, selected: selected ? { accountId: selected.accountId, label: selected.label, niche: selected.niche, pageId: selected.pageId, pageName: selected.pageName, mode: selected.mode } : null,
     configured: creds.ok, missing: creds.ok ? [] : creds.missing, account, accountError, adAccountId: creds.ok ? creds.account.replace("act_", "") : null,
-    limits: CAMPAIGN_LIMITS, campaigns: withResults, winners, resultsError, presets, aiReady: aiConfigured() });
+    limits: CAMPAIGN_LIMITS, campaigns: withResults, failedGroups, winners, resultsError, presets, aiReady: aiConfigured() });
 }
 
 async function jsonAction(request: NextRequest, user: { name: string }) {

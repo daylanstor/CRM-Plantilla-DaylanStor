@@ -127,3 +127,4 @@
 .sc-variety.ok .bar i{background:#16a34a}.sc-variety.mid .bar i{background:#d97706}.sc-variety.bad .bar i{background:#dc2626}
 .sc-variety p{margin:4px 0;font-size:13.5px;color:#334155}
 @media (prefers-reduced-motion: reduce){.sc-variety .bar i{transition:none}}
+.sc-bad{border-color:#dc2626 !important;background:#fef2f2 !important;box-shadow:0 0 0 3px #fee2e2}

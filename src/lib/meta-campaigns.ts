@@ -183,7 +183,7 @@ export async function adsResults(creds: Creds, adIds: string[]): Promise<Record<
 }
 
 // ── Campaña del marketero (1-1-4) ─────────────────────────────────────────
-export type MarketeroShell = { campaignId?: string; adsetId?: string; goal?: "MESSAGING_PURCHASE_CONVERSION" | "CONVERSATIONS" };
+export type MarketeroShell = { campaignId?: string; adsetId?: string; goal?: string };
 
 /** Campaña de Ventas (presupuesto de campaña) + 1 conjunto de mensajes a WhatsApp. Todo en pausa.
  *  Intenta "maximizar compras por mensajes"; si Meta no lo acepta en esta cuenta, usa "conversaciones" y lo avisa. */
@@ -199,16 +199,21 @@ export async function createMarketeroShell(creds: Creds, input: CampaignInput, o
     const end = input.days ? new Date(start.getTime() + input.days * 86_400_000) : null;
     const base = {
       name: "Nuevo conjunto de anuncios de Ventas", campaign_id: shell.campaignId, status: "PAUSED", billing_event: "IMPRESSIONS", destination_type: "WHATSAPP",
-      promoted_object: { page_id: creds.pageId }, targeting: { ...targetingSpec(input), ...marketeroPlacements() },
-      start_time: start.toISOString(), ...(end ? { end_time: end.toISOString() } : {}),
+      promoted_object: { page_id: creds.pageId }, start_time: start.toISOString(), ...(end ? { end_time: end.toISOString() } : {}),
     };
-    try {
-      shell.adsetId = String((await graph(creds, `${creds.account}/adsets`, "POST", { ...base, optimization_goal: "MESSAGING_PURCHASE_CONVERSION" })).id);
-      shell.goal = "MESSAGING_PURCHASE_CONVERSION";
-    } catch {
-      shell.adsetId = String((await graph(creds, `${creds.account}/adsets`, "POST", { ...base, optimization_goal: "CONVERSATIONS" })).id);
-      shell.goal = "CONVERSATIONS";
+    // De lo más parecido al marketero a lo más simple: si Meta rechaza el objetivo de compras o alguna ubicación, se prueba la siguiente.
+    const manual = { ...targetingSpec(input), ...marketeroPlacements() }, auto = targetingSpec(input);
+    const attempts: Array<[string, Record<string, unknown>]> = [
+      ["MESSAGING_PURCHASE_CONVERSION", { optimization_goal: "MESSAGING_PURCHASE_CONVERSION", targeting: manual }],
+      ["CONVERSATIONS", { optimization_goal: "CONVERSATIONS", targeting: manual }],
+      ["CONVERSATIONS·AUTO", { optimization_goal: "CONVERSATIONS", targeting: auto }],
+    ];
+    const errors: string[] = [];
+    for (const [goal, params] of attempts) {
+      try { shell.adsetId = String((await graph(creds, `${creds.account}/adsets`, "POST", { ...base, ...params })).id); shell.goal = goal; break; }
+      catch (e) { errors.push(`${goal}: ${e instanceof Error ? e.message : "error"}`); }
     }
+    if (!shell.adsetId) throw new Error(`Meta no aceptó el conjunto de anuncios. ${errors.join(" | ")}`);
     await onStep(shell);
     return { shell, error: null as string | null };
   } catch (error) {
