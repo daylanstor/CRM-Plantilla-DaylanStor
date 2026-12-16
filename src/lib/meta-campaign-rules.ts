@@ -168,12 +168,13 @@ export function splitIntoCampaigns<T>(items: T[], perCampaign = MARKETERO.adsPer
 /** Nombre de cada campaña: si hay una sola, el nombre tal cual; si hay varias, "Nombre 1", "Nombre 2"… */
 export const groupName = (name: string, index: number, total: number) => (total > 1 ? `${name} ${index + 1}` : name);
 
-/** Ubicaciones del marketero: Facebook e Instagram, 11 ubicaciones (feeds, stories, reels, búsqueda y explorar). Sin Audience Network, Messenger ni Threads. */
+/** Ubicaciones del marketero: Facebook e Instagram, 11 ubicaciones (feeds, stories, reels, búsqueda, marketplace y videos).
+ *  Sin Audience Network, Messenger ni Threads. “Explorar” de Instagram ya no existe en la API de Meta (dic. 2026). */
 export function marketeroPlacements() {
   return {
     publisher_platforms: ["facebook", "instagram"],
-    facebook_positions: ["feed", "story", "facebook_reels", "search"],
-    instagram_positions: ["stream", "story", "reels", "explore", "explore_home", "ig_search", "profile_feed"],
+    facebook_positions: ["feed", "story", "facebook_reels", "search", "marketplace", "video_feeds"],
+    instagram_positions: ["stream", "story", "reels", "ig_search", "profile_feed"],
   };
 }
 
