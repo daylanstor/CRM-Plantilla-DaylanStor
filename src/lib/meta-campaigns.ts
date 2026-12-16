@@ -1,7 +1,7 @@
 // "Subir campaña": crea en Meta una campaña de mensajes a WhatsApp (campaña → conjunto → creativo → anuncio).
 // TODO se crea en PAUSA: no gasta nada hasta que el administrador la activa en el CRM confirmando el presupuesto.
 // Necesita META_ADS_ACCESS_TOKEN con permiso ads_management, META_AD_ACCOUNT_ID y META_PAGE_ID (la página con el WhatsApp conectado).
-import { adResult, driveDownloadUrl, driveFolderVideos, marketeroPlacements, metaErrorText, targetingSpec, toMinorUnits, welcomeMessageSpec, type AdResult, type CampaignInput, type Location } from "@/lib/meta-campaign-rules";
+import { adResult, driveDownloadUrl, driveFolderVideos, MARKETERO_CREATIVE_FEATURES, marketeroPlacements, marketeroTargeting, metaErrorText, targetingSpec, toMinorUnits, welcomeMessageSpec, type AdResult, type CampaignInput, type Location } from "@/lib/meta-campaign-rules";
 
 export const normalizeAccountId = (raw: string) => { const t = raw.trim(); return t.startsWith("act_") ? t : `act_${t.replace(/\D/g, "")}`; };
 
@@ -109,7 +109,7 @@ export async function createPausedCampaign(creds: Creds, input: CampaignInput, f
     })).id);
     await onStep(ids);
 
-    const cta = { type: "WHATSAPP_MESSAGE", value: { app_destination: "WHATSAPP" } };
+    const cta = { type: "WHATSAPP_MESSAGE", value: { app_destination: "WHATSAPP", link: "https://api.whatsapp.com/send" } };
     const story = ids.videoId
       ? { page_id: creds.pageId, video_data: { video_id: ids.videoId, image_url: thumbnail, message: input.primaryText, ...(input.headline ? { title: input.headline } : {}), call_to_action: cta } }
       : { page_id: creds.pageId, link_data: { image_hash: ids.imageHash, link: "https://api.whatsapp.com/send", message: input.primaryText, ...(input.headline ? { name: input.headline } : {}), call_to_action: cta } };
@@ -203,8 +203,12 @@ export async function createMarketeroShell(creds: Creds, input: CampaignInput, o
     };
     // De lo más parecido al marketero a lo más simple: si Meta rechaza el objetivo de compras o alguna ubicación, se prueba la siguiente.
     const manual = { ...targetingSpec(input), ...marketeroPlacements() }, auto = { ...targetingSpec(input), publisher_platforms: ["facebook"] }; // reintento: solo Facebook, ubicaciones automáticas
+    // 1.º: copia exacta de la campaña que funciona (compras por mensajes, Advantage+, FB+IG, clic 7 días).
+    const exact = { optimization_goal: "MESSAGING_PURCHASE_CONVERSION", targeting: { ...marketeroTargeting(input), ...marketeroPlacements() },
+      attribution_spec: [{ event_type: "CLICK_THROUGH", window_days: 7 }] };
     const attempts: Array<[string, Record<string, unknown>]> = [
-      ["MESSAGING_PURCHASE_CONVERSION", { optimization_goal: "MESSAGING_PURCHASE_CONVERSION", targeting: manual }],
+      ["MESSAGING_PURCHASE_CONVERSION", exact],
+      ["MESSAGING_PURCHASE_CONVERSION·MANUAL", { optimization_goal: "MESSAGING_PURCHASE_CONVERSION", targeting: manual }],
       ["CONVERSATIONS", { optimization_goal: "CONVERSATIONS", targeting: manual }],
       ["CONVERSATIONS·AUTO", { optimization_goal: "CONVERSATIONS", targeting: auto }],
     ];
@@ -234,12 +238,16 @@ export async function addMarketeroAd(creds: Creds, adsetId: string, input: Campa
     ids.videoId = await uploadVideo(creds, file);
     await onStep(ids);
     const thumbnail = await videoThumbnail(creds, ids.videoId);
-    const cta = { type: "WHATSAPP_MESSAGE", value: { app_destination: "WHATSAPP" } };
+    const cta = { type: "WHATSAPP_MESSAGE", value: { app_destination: "WHATSAPP", link: "https://api.whatsapp.com/send" } };
+    const igUser = await pageInstagramId(creds);
     const videoData = { video_id: ids.videoId, image_url: thumbnail, message: input.primaryText, ...(input.headline ? { title: input.headline } : {}), call_to_action: cta };
     const welcome = welcomeMessageSpec(input.welcome, input.prefill);
     const optOut = { degrees_of_freedom_spec: { creative_features_spec: { standard_enhancements: { enroll_status: "OPT_OUT" } } }, contextual_multi_ads: { enroll_status: "OPT_OUT" } };
-    // Si Meta rechaza alguna opción en esta cuenta, se intenta sin ella (de la más opcional a la menos).
+    const exact = { degrees_of_freedom_spec: { creative_features_spec: MARKETERO_CREATIVE_FEATURES }, contextual_multi_ads: { enroll_status: "OPT_OUT" } };
+    // 1.º copia exacta de la campaña que funciona; si Meta rechaza alguna opción en esta cuenta, se intenta sin ella.
     const attempts: Array<Record<string, unknown>> = [
+      { object_story_spec: { page_id: creds.pageId, ...(igUser ? { instagram_user_id: igUser } : {}), video_data: { ...videoData, page_welcome_message: JSON.stringify(welcome) } }, ...exact },
+      { object_story_spec: { page_id: creds.pageId, video_data: { ...videoData, page_welcome_message: JSON.stringify(welcome) } }, ...exact },
       { object_story_spec: { page_id: creds.pageId, video_data: { ...videoData, page_welcome_message: welcome } }, ...optOut },
       { object_story_spec: { page_id: creds.pageId, video_data: { ...videoData, page_welcome_message: welcome } }, contextual_multi_ads: optOut.contextual_multi_ads },
       { object_story_spec: { page_id: creds.pageId, video_data: { ...videoData, page_welcome_message: welcome } } },
@@ -258,6 +266,14 @@ export async function addMarketeroAd(creds: Creds, adsetId: string, input: Campa
   } catch (error) {
     return { ids, error: error instanceof Error ? error.message : "No se pudo crear el anuncio." };
   }
+}
+
+/** La cuenta de Instagram de la página (para que el anuncio salga con el usuario de IG). Si no se puede leer, se usa la página. */
+async function pageInstagramId(creds: Creds): Promise<string | null> {
+  try {
+    const p = await graph(creds, String(creds.pageId), "GET", { fields: "instagram_business_account,connected_instagram_account" });
+    return String(p.instagram_business_account?.id ?? p.connected_instagram_account?.id ?? "") || null;
+  } catch { return null; }
 }
 
 /** Pone “Obtener conversiones de todos los públicos” (ciclo de vida BROAD) en un conjunto ya creado. */

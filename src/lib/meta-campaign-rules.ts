@@ -169,18 +169,44 @@ export function splitIntoCampaigns<T>(items: T[], perCampaign = MARKETERO.adsPer
 export const groupName = (name: string, index: number, total: number) => (total > 1 ? `${name} ${index + 1}` : name);
 
 /** Ubicaciones del marketero: SOLO Facebook (feed, stories, reels, búsqueda, marketplace y videos). Sin Instagram, Audience Network, Messenger ni Threads. */
+/** Ubicaciones copiadas de la campaña del marketero que funciona (javon toshelli, cuenta Daylanstor): Facebook + Instagram, solo celular, sin “Explorar”. */
 export function marketeroPlacements() {
   return {
-    publisher_platforms: ["facebook"],
-    facebook_positions: ["feed", "story", "facebook_reels", "search", "marketplace", "video_feeds"],
+    publisher_platforms: ["facebook", "instagram"],
+    facebook_positions: ["feed", "marketplace", "story", "search", "facebook_reels", "profile_feed", "notification"],
+    instagram_positions: ["stream", "story", "reels", "profile_feed"],
+    device_platforms: ["mobile"],
   };
 }
+
+/** Público como la campaña que funciona: público Advantage+ (Meta amplía edad y sexo), personas que viven o estuvieron hace poco en la zona. */
+export function marketeroTargeting(input: Pick<CampaignInput, "ageMin" | "ageMax" | "gender" | "locations">) {
+  const base = targetingSpec(input);
+  return {
+    ...base,
+    geo_locations: { ...(base.geo_locations as Record<string, unknown>), location_types: ["home", "recent"] },
+    targeting_automation: { advantage_audience: 1, individual_setting: { age: 1, gender: 1 } },
+  };
+}
+
+/** Mejoras del creativo como la campaña que funciona: sin Advantage+ ni recortes de video; solo mejoras estándar y comentarios. */
+export const MARKETERO_CREATIVE_FEATURES = {
+  ads_with_benefits: { enroll_status: "OPT_OUT" }, advantage_plus_creative: { enroll_status: "OPT_OUT" }, enhance_cta: { enroll_status: "OPT_OUT" },
+  inline_comment: { enroll_status: "OPT_IN" }, pac_relaxation: { enroll_status: "OPT_OUT" }, product_browsing: { enroll_status: "OPT_OUT" },
+  standard_enhancements: { enroll_status: "OPT_IN" }, text_optimizations: { enroll_status: "OPT_OUT" }, video_auto_crop: { enroll_status: "OPT_OUT" },
+  video_filtering: { enroll_status: "OPT_OUT" }, video_uncrop: { enroll_status: "OPT_OUT" },
+};
 
 /** Mensaje de bienvenida de WhatsApp + mensaje que el cliente ya tiene escrito al abrir el chat. */
 export function welcomeMessageSpec(welcome: string, prefill: string) {
   return {
     type: "VISUAL_EDITOR", version: 2, landing_screen_type: "welcome_message", media_type: "text",
     text_format: { customer_action_type: "autofill_message", message: { text: welcome, autofill_message: { content: prefill } } },
+    image_format: { customer_action_type: "quick_replies", message: { attachment: { type: "template", payload: { template_type: "generic", elements: [{ title: "", buttons: [], image_hash: "" }] } },
+      quick_replies: [{ title: "Quiero obtener más información.", content_type: "text", response_type: null }], text: welcome } },
+    video_format: { customer_action_type: "quick_replies", message: { attachment: { type: "video", payload: { attachment_id: "" } },
+      quick_replies: [{ title: "Quiero obtener más información.", content_type: "text", response_type: null }], text: welcome } },
+    user_edit: true, surface: "visual_editor_new", autofill_message_edited: true, performance_booster_enabled: false,
   };
 }
 export function parseMessages(raw: Record<string, unknown>, campaignName: string) {

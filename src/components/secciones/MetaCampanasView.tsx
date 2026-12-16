@@ -24,7 +24,7 @@ const date = (iso: string) => new Date(iso).toLocaleString("es-PE", { day: "2-di
 const PERU: Location = { key: "PE", name: "Todo Perú", type: "country" };
 type MkItem = { key: string; name: string; file?: File; driveId?: string; analysis?: MediaAnalysis | null; repeated?: boolean; angle?: string; hook?: string; look?: string; state: "ready" | "checking" | "uploading" | "ok" | "error"; error?: string; groupId?: string };
 const MK_SETTINGS = ["🎯 Objetivo: Ventas · presupuesto de campaña (Advantage+)", "💬 Conversión: mensajes a WhatsApp · ciclo de vida: todos los públicos",
-  "📘 Solo Facebook · feed, stories, reels, búsqueda, marketplace y videos (sin Instagram)", "🎬 Una sola imagen o video · sin mejoras Advantage+ · sin multianunciante",
+  "📱 Facebook + Instagram · feed, stories, reels, búsqueda, marketplace (solo celular, sin Explorar)", "🎬 Una sola imagen o video · sin mejoras Advantage+ · sin multianunciante",
   "👋 Bienvenida y mensaje predefinido de WhatsApp"];
 
 export default function MetaCampanasView() {

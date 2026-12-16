@@ -21,11 +21,15 @@ test("marketero: 1-1-4 y el resto a otra campaña", () => {
   assert.equal(r.groupName("javon toshelli", 1, 2), "javon toshelli 2");
 });
 
-test("marketero: solo Facebook, sin Instagram ni Explorar", () => {
+test("marketero: ubicaciones como la campaña que funciona (FB + IG, sin Explorar)", () => {
   const p = r.marketeroPlacements();
-  assert.deepEqual(p.publisher_platforms, ["facebook"]);
-  assert.equal(p.instagram_positions, undefined);
+  assert.deepEqual(p.publisher_platforms, ["facebook", "instagram"]);
+  assert.deepEqual(p.instagram_positions, ["stream", "story", "reels", "profile_feed"]);
+  assert.deepEqual(p.device_platforms, ["mobile"]);
   assert.ok(!JSON.stringify(p).includes("explore"));
+  const t = r.marketeroTargeting({ ageMin: 18, ageMax: 65, gender: "ALL", locations: [{ key: "PE", type: "country", name: "Perú" }] });
+  assert.equal(t.targeting_automation.advantage_audience, 1);
+  assert.deepEqual(t.geo_locations, { countries: ["PE"], location_types: ["home", "recent"] });
 });
 
 test("marketero: mensajes de WhatsApp", () => {
