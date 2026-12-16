@@ -10,7 +10,7 @@ function load(path) {
   new Function("module", "exports", outputText)(module, module.exports);
   return module.exports;
 }
-const { parseCampaign, targetingSpec, toMinorUnits, spendEstimate, metaErrorText, hamming, fingerprintDistance, compareMedia, parseFingerprint, parsePreset, adCopyPrompt } = load("../src/lib/meta-campaign-rules.ts");
+const { parseCampaign, targetingSpec, toMinorUnits, spendEstimate, metaErrorText, hamming, fingerprintDistance, compareMedia, parseFingerprint, parsePreset, adCopyPrompt, parsePostId, adResult, bestTests } = load("../src/lib/meta-campaign-rules.ts");
 
 test("campaña válida: limpia datos y pone Perú si no hay lugares", () => {
   const r = parseCampaign({ name: " Perro robot ", dailyBudget: "20", days: "7", ageMin: "25", ageMax: "55", gender: "FEMALE", locations: "[]", primaryText: "Hola", headline: "", mediaKind: "VIDEO" });
@@ -65,4 +65,23 @@ test("configuración guardada válida y sin nombre", () => {
 test("prompt de IA: no inventar y dar variedad", () => {
   const p = adCopyPrompt({ campaignName: "Perro robot", mediaKind: "VIDEO", products: [{ title: "Perro robot", content: "S/ 119.90" }], notes: "", avoid: ["Texto viejo"] });
   assert.match(p, /NO inventes precios/); assert.match(p, /Texto viejo/); assert.match(p, /S\/ 119.90/);
+});
+
+test("Post ID: completo, solo número, enlace y basura", () => {
+  assert.equal(parsePostId("1350459564823624_987654321", "1350459564823624"), "1350459564823624_987654321");
+  assert.equal(parsePostId(" 987654321 ", "1350459564823624"), "1350459564823624_987654321");
+  assert.equal(parsePostId("https://www.facebook.com/JocaVi/posts/987654321", "1350459564823624"), "1350459564823624_987654321");
+  assert.equal(parsePostId("hola", "1"), null);
+});
+
+test("resultados y ganadores del testeo", () => {
+  const r = adResult({ spend: "30", impressions: "3000", inline_link_clicks: "60", actions: [{ action_type: "onsite_conversion.messaging_conversation_started_7d", value: "10" }] });
+  assert.deepEqual([r.conversations, r.costPerConversation, r.ctr], [10, 3, 2]);
+  const rows = [
+    { id: "a", result: adResult({ spend: "30", actions: [{ action_type: "onsite_conversion.messaging_conversation_started_7d", value: "10" }] }) },
+    { id: "b", result: adResult({ spend: "10", actions: [{ action_type: "onsite_conversion.messaging_conversation_started_7d", value: "5" }] }) },
+    { id: "c", result: adResult({ spend: "1", actions: [{ action_type: "onsite_conversion.messaging_conversation_started_7d", value: "1" }] }) },
+    { id: "d", result: null },
+  ];
+  assert.deepEqual(bestTests(rows), ["b", "a"]);
 });

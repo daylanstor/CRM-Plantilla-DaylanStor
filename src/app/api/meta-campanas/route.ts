@@ -3,8 +3,8 @@ import { db } from "@/lib/database";
 import { getSession } from "@/lib/auth";
 import { aiConfigured } from "@/lib/ai-provider";
 import { geminiJson, text as cleanText } from "@/lib/gemini";
-import { adCopyPrompt, CAMPAIGN_LIMITS, compareMedia, parseCampaign, parseFingerprint, parsePreset, spendEstimate } from "@/lib/meta-campaign-rules";
-import { accountInfo, campaignCredentials, createPausedCampaign, searchLocations, setCampaignStatus } from "@/lib/meta-campaigns";
+import { adCopyPrompt, bestTests, CAMPAIGN_LIMITS, compareMedia, parseCampaign, parseFingerprint, parsePostId, parsePreset, spendEstimate, type AdResult } from "@/lib/meta-campaign-rules";
+import { accountInfo, adPostId, adsResults, campaignCredentials, createPausedCampaign, createScaleCampaign, searchLocations, setCampaignStatus } from "@/lib/meta-campaigns";
 
 // Subir campaña a Meta (anuncios que abren WhatsApp). Solo administradores.
 // Crear = queda en PAUSA (no gasta). Activar exige confirmar el presupuesto diario exacto.
@@ -30,7 +30,7 @@ async function findRepeats(sha: string | null, fingerprint: string[], excludeId:
 }
 
 const presetsQuery = () => db()`SELECT id::text AS id, name, daily_budget::float AS "dailyBudget", days, age_min AS "ageMin", age_max AS "ageMax", gender, locations,
-  media_kind AS "mediaKind", ai_auto AS "aiAuto", ai_notes AS "aiNotes", is_default AS "isDefault" FROM meta_campaign_presets ORDER BY is_default DESC, name`;
+  media_kind AS "mediaKind", ai_auto AS "aiAuto", ai_notes AS "aiNotes", is_default AS "isDefault", purpose FROM meta_campaign_presets ORDER BY is_default DESC, name`;
 
 export async function GET(request: NextRequest) {
   const { error } = await guard(request); if (error) return error;
@@ -44,15 +44,21 @@ export async function GET(request: NextRequest) {
   const [campaigns, presets] = await Promise.all([
     db()`SELECT id::text AS id, name, daily_budget::float AS "dailyBudget", currency, days, age_min AS "ageMin", age_max AS "ageMax", gender,
         locations, primary_text AS "primaryText", headline, media_kind AS "mediaKind", media_name AS "mediaName", media_thumb AS "thumb", status, error,
-        ai_generated AS "aiGenerated", repeated_media AS "repeatedMedia",
+        ai_generated AS "aiGenerated", repeated_media AS "repeatedMedia", purpose, post_id AS "postId",
+        (SELECT s.name FROM meta_campaigns s WHERE s.id = meta_campaigns.source_campaign_id) AS "sourceName",
         meta_campaign_id AS "metaCampaignId", meta_ad_id AS "metaAdId", created_by AS "createdBy", created_at AS "createdAt", activated_at AS "activatedAt"
       FROM meta_campaigns ORDER BY created_at DESC LIMIT 50`,
     presetsQuery(),
   ]);
   let account = null as null | { currency: string; timezone: string; name: string; status: number }, accountError: string | null = null;
   if (creds.ok) { try { account = await accountInfo(creds); } catch (e) { accountError = e instanceof Error ? e.message : "No se pudo leer la cuenta."; } }
+  // Resultados de cada anuncio para elegir ganadores del testeo.
+  let results: Record<string, AdResult> = {}, resultsError: string | null = null;
+  if (creds.ok && account) { try { results = await adsResults(creds, campaigns.map((c) => String(c.metaAdId ?? "")).filter(Boolean)); } catch (e) { resultsError = e instanceof Error ? e.message : "No se pudieron leer los resultados."; } }
+  const withResults = campaigns.map((c) => ({ ...c, id: String(c.id), purpose: String(c.purpose), result: c.metaAdId ? results[String(c.metaAdId)] ?? null : null }));
+  const winners = bestTests(withResults.filter((c) => c.purpose === "TEST"));
   return NextResponse.json({ configured: creds.ok, missing: creds.ok ? [] : creds.missing, account, accountError, adAccountId: creds.ok ? creds.account.replace("act_", "") : null,
-    limits: CAMPAIGN_LIMITS, campaigns, presets, aiReady: aiConfigured() });
+    limits: CAMPAIGN_LIMITS, campaigns: withResults, winners, resultsError, presets, aiReady: aiConfigured() });
 }
 
 async function jsonAction(request: NextRequest, user: { name: string }) {
@@ -94,9 +100,9 @@ async function jsonAction(request: NextRequest, user: { name: string }) {
     if (!parsed.ok) return NextResponse.json({ error: parsed.errors.join(" ") }, { status: 400 });
     const p = parsed.value;
     if (p.isDefault) await db()`UPDATE meta_campaign_presets SET is_default=false WHERE name <> ${p.name}`;
-    await db()`INSERT INTO meta_campaign_presets (name, daily_budget, days, age_min, age_max, gender, locations, media_kind, ai_auto, ai_notes, is_default, created_by)
-      VALUES (${p.name}, ${p.dailyBudget}, ${p.days}, ${p.ageMin}, ${p.ageMax}, ${p.gender}, ${JSON.stringify(p.locations)}::text::jsonb, ${p.mediaKind}, ${p.aiAuto}, ${p.aiNotes}, ${p.isDefault}, ${user.name})
-      ON CONFLICT (name) DO UPDATE SET daily_budget=EXCLUDED.daily_budget, days=EXCLUDED.days, age_min=EXCLUDED.age_min, age_max=EXCLUDED.age_max, gender=EXCLUDED.gender,
+    await db()`INSERT INTO meta_campaign_presets (name, daily_budget, days, age_min, age_max, gender, locations, media_kind, ai_auto, ai_notes, is_default, created_by, purpose)
+      VALUES (${p.name}, ${p.dailyBudget}, ${p.days}, ${p.ageMin}, ${p.ageMax}, ${p.gender}, ${JSON.stringify(p.locations)}::text::jsonb, ${p.mediaKind}, ${p.aiAuto}, ${p.aiNotes}, ${p.isDefault}, ${user.name}, ${p.purpose})
+      ON CONFLICT (name) DO UPDATE SET purpose=EXCLUDED.purpose, daily_budget=EXCLUDED.daily_budget, days=EXCLUDED.days, age_min=EXCLUDED.age_min, age_max=EXCLUDED.age_max, gender=EXCLUDED.gender,
         locations=EXCLUDED.locations, media_kind=EXCLUDED.media_kind, ai_auto=EXCLUDED.ai_auto, ai_notes=EXCLUDED.ai_notes, is_default=EXCLUDED.is_default, updated_at=now()`;
     return NextResponse.json({ ok: true, presets: await presetsQuery() });
   }
@@ -105,9 +111,38 @@ async function jsonAction(request: NextRequest, user: { name: string }) {
     return NextResponse.json({ ok: true, presets: await presetsQuery() });
   }
 
-  // Activar / pausar una campaña ya creada.
   const creds = campaignCredentials();
   if (!creds.ok) return NextResponse.json({ error: `Falta configurar en EasyPanel: ${creds.missing.join(", ")}.` }, { status: 400 });
+
+  // ESCALA: nueva campaña que reusa la publicación (Post ID) de un testeo ganador o una pegada a mano. Queda en pausa.
+  if (action === "scale") {
+    const source = body.sourceId ? (await db()`SELECT id::text AS id, name, post_id AS "postId", meta_ad_id AS "adId", media_kind AS "mediaKind", media_thumb AS thumb, primary_text AS "primaryText", headline
+      FROM meta_campaigns WHERE id = ${String(body.sourceId)}::uuid`.catch(() => []))[0] : null;
+    if (body.sourceId && !source) return NextResponse.json({ error: "No encontré la campaña de testeo." }, { status: 404 });
+    let postId = parsePostId(body.postId, creds.pageId) ?? source?.postId ?? null;
+    if (!postId && source?.adId) { try { postId = await adPostId(creds, source.adId); } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "Sin Post ID." }, { status: 409 }); } }
+    if (!postId) return NextResponse.json({ error: "Elige un testeo ganador o pega el Post ID (ej.: 1350459564823624_123456789)." }, { status: 400 });
+    if (source && !source.postId) await db()`UPDATE meta_campaigns SET post_id=${postId} WHERE id=${source.id}::uuid`;
+    const parsed = parseCampaign({ ...body, primaryText: source?.primaryText || "(publicación existente)", headline: source?.headline || "", mediaKind: source?.mediaKind || "VIDEO" });
+    if (!parsed.ok) return NextResponse.json({ error: parsed.errors.join(" ") }, { status: 400 });
+    const input = parsed.value;
+    let currency: string | null = null;
+    try { currency = (await accountInfo(creds)).currency || null; } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "No se pudo leer la cuenta." }, { status: 502 }); }
+    const [row] = await db()`INSERT INTO meta_campaigns (name, daily_budget, currency, days, age_min, age_max, gender, locations, primary_text, headline, media_kind, media_name, created_by,
+        media_thumb, purpose, post_id, source_campaign_id)
+      VALUES (${input.name}, ${input.dailyBudget}, ${currency}, ${input.days}, ${input.ageMin}, ${input.ageMax}, ${input.gender}, ${JSON.stringify(input.locations)}::text::jsonb,
+        ${input.primaryText}, ${input.headline || null}, ${input.mediaKind}, ${`Post ${postId}`}, ${user.name}, ${source?.thumb ?? null}, 'SCALE', ${postId}, ${source?.id ?? null}) RETURNING id::text AS id`;
+    const save = (ids: { campaignId?: string; adsetId?: string; creativeId?: string; adId?: string }) =>
+      db()`UPDATE meta_campaigns SET meta_campaign_id=${ids.campaignId ?? null}, meta_adset_id=${ids.adsetId ?? null}, meta_creative_id=${ids.creativeId ?? null}, meta_ad_id=${ids.adId ?? null}, updated_at=now() WHERE id=${row.id}::uuid`.then(() => undefined);
+    const result = await createScaleCampaign(creds, input, postId, save);
+    await save(result.ids);
+    await db()`UPDATE meta_campaigns SET status=${result.error ? "ERROR" : "PAUSED"}, error=${result.error}, updated_at=now() WHERE id=${row.id}::uuid`;
+    await audit("META_CAMPAIGN_SCALE", { id: row.id, name: input.name, dailyBudget: input.dailyBudget, postId, source: source?.id ?? null, error: result.error }, user.name);
+    if (result.error) return NextResponse.json({ error: `${result.error}${result.ids.campaignId ? " (Lo creado quedó en pausa: no gasta.)" : ""}` }, { status: 502 });
+    return NextResponse.json({ ok: true, id: row.id, postId });
+  }
+
+  // Activar / pausar una campaña ya creada.
   const rows = await db()`SELECT id::text AS id, name, daily_budget::float AS "dailyBudget", days, status, meta_campaign_id AS c, meta_adset_id AS s, meta_ad_id AS a FROM meta_campaigns WHERE id = ${String(body.id ?? "")}::uuid`.catch(() => []);
   const row = rows[0];
   if (!row) return NextResponse.json({ error: "Campaña no encontrada." }, { status: 404 });

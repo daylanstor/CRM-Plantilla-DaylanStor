@@ -100,7 +100,7 @@ export function compareMedia(sha: string | null, fingerprint: string[], other: {
 
 // ── Configuraciones guardadas ("maneras de subir") ─────────────────────────
 export type CampaignPreset = { name: string; dailyBudget: number; days: number | null; ageMin: number; ageMax: number; gender: Gender;
-  locations: Location[]; mediaKind: "VIDEO" | "IMAGE"; aiAuto: boolean; aiNotes: string; isDefault: boolean };
+  locations: Location[]; mediaKind: "VIDEO" | "IMAGE"; aiAuto: boolean; aiNotes: string; isDefault: boolean; purpose: "TEST" | "SCALE" };
 export function parsePreset(raw: Record<string, unknown>): { ok: true; value: CampaignPreset } | { ok: false; errors: string[] } {
   const name = String(raw.presetName ?? "").trim().slice(0, 60);
   const base = parseCampaign({ ...raw, name: name || "x", primaryText: "x" });
@@ -108,7 +108,7 @@ export function parsePreset(raw: Record<string, unknown>): { ok: true; value: Ca
   if (!name) return { ok: false, errors: ["Ponle un nombre a la configuración."] };
   const v = base.value;
   return { ok: true, value: { name, dailyBudget: v.dailyBudget, days: v.days, ageMin: v.ageMin, ageMax: v.ageMax, gender: v.gender, locations: v.locations,
-    mediaKind: v.mediaKind, aiAuto: raw.aiAuto !== false && raw.aiAuto !== "false", aiNotes: String(raw.aiNotes ?? "").trim().slice(0, 500), isDefault: raw.isDefault === true || raw.isDefault === "true" } };
+    mediaKind: v.mediaKind, aiAuto: raw.aiAuto !== false && raw.aiAuto !== "false", aiNotes: String(raw.aiNotes ?? "").trim().slice(0, 500), isDefault: raw.isDefault === true || raw.isDefault === "true", purpose: raw.purpose === "SCALE" ? "SCALE" : "TEST" } };
 }
 
 // ── Textos con IA ──────────────────────────────────────────────────────────
@@ -123,4 +123,33 @@ export function adCopyPrompt(input: { campaignName: string; mediaKind: "VIDEO" |
     "Reglas: español de Perú, cercano y claro. NO inventes precios, descuentos, stock, garantías, materiales, resultados ni testimonios: solo lo que está en los datos o se ve. Si hay precio en los datos, puedes usarlo tal cual.",
     "Devuelve SOLO JSON: {\"headline\": \"título de máx. 40 caracteres\", \"primaryText\": \"texto de 2 a 5 líneas cortas, máx. 450 caracteres, con 2-4 emojis y que termine invitando a escribir por WhatsApp\"}",
   ].filter(Boolean).join("\n\n");
+}
+
+// ── Testeo y escala ────────────────────────────────────────────────────────
+export type Purpose = "TEST" | "SCALE";
+export const parsePurpose = (value: unknown): Purpose => (value === "SCALE" ? "SCALE" : "TEST");
+
+/** Post ID de Meta: "IDPAGINA_IDPOST" o solo el número del post (se le antepone la página). */
+export function parsePostId(value: unknown, pageId: string) {
+  const raw = String(value ?? "").trim().replace(/\s+/g, "");
+  const fromUrl = raw.match(/(?:posts|videos|reel)\/(\d{6,})/)?.[1] ?? raw.match(/story_fbid=(\d{6,})/)?.[1];
+  const v = fromUrl ?? raw;
+  if (/^\d{6,}_\d{6,}$/.test(v)) return v;
+  if (/^\d{6,}$/.test(v)) return `${pageId}_${v}`;
+  return null;
+}
+
+export type AdResult = { spend: number; impressions: number; clicks: number; conversations: number; costPerConversation: number | null; ctr: number | null };
+const MESSAGING = ["onsite_conversion.messaging_conversation_started_7d"];
+export function adResult(row: any): AdResult {
+  const num = (v: unknown) => { const n = Number(v ?? 0); return Number.isFinite(n) ? n : 0; };
+  const spend = num(row?.spend), impressions = num(row?.impressions), clicks = num(row?.inline_link_clicks ?? row?.clicks);
+  const conversations = Array.isArray(row?.actions) ? row.actions.filter((a: any) => MESSAGING.includes(String(a?.action_type))).reduce((s: number, a: any) => s + num(a?.value), 0) : 0;
+  return { spend, impressions, clicks, conversations, costPerConversation: conversations ? Math.round((spend / conversations) * 100) / 100 : null, ctr: impressions ? Math.round((clicks / impressions) * 10000) / 100 : null };
+}
+
+/** ¿Cuál testeo rinde mejor? Menor costo por conversación, con un mínimo de conversaciones para no premiar la suerte. */
+export function bestTests<T extends { id: string; result: AdResult | null }>(rows: T[], minConversations = 3) {
+  return rows.filter((r) => r.result && r.result.conversations >= minConversations && r.result.costPerConversation !== null)
+    .sort((a, b) => a.result!.costPerConversation! - b.result!.costPerConversation!).map((r) => r.id);
 }

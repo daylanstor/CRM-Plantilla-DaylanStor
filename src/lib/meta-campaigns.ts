@@ -1,7 +1,7 @@
 // "Subir campaña": crea en Meta una campaña de mensajes a WhatsApp (campaña → conjunto → creativo → anuncio).
 // TODO se crea en PAUSA: no gasta nada hasta que el administrador la activa en el CRM confirmando el presupuesto.
 // Necesita META_ADS_ACCESS_TOKEN con permiso ads_management, META_AD_ACCOUNT_ID y META_PAGE_ID (la página con el WhatsApp conectado).
-import { metaErrorText, targetingSpec, toMinorUnits, type CampaignInput, type Location } from "@/lib/meta-campaign-rules";
+import { adResult, metaErrorText, targetingSpec, toMinorUnits, type AdResult, type CampaignInput, type Location } from "@/lib/meta-campaign-rules";
 
 export function campaignCredentials() {
   const token = process.env.META_ADS_ACCESS_TOKEN;
@@ -123,4 +123,57 @@ export async function createPausedCampaign(creds: Creds, input: CampaignInput, f
 /** Activa o pausa campaña, conjunto y anuncio juntos. */
 export async function setCampaignStatus(creds: Creds, ids: Required<Pick<CreatedIds, "campaignId" | "adsetId" | "adId">>, status: "ACTIVE" | "PAUSED") {
   for (const id of status === "ACTIVE" ? [ids.adId, ids.adsetId, ids.campaignId] : [ids.campaignId, ids.adsetId, ids.adId]) await graph(creds, id, "POST", { status });
+}
+
+/** Post ID (publicación) del anuncio: con él se escala sin perder likes, comentarios ni compartidos. */
+export async function adPostId(creds: Creds, adId: string) {
+  const ad = await graph(creds, adId, "GET", { fields: "creative{effective_object_story_id,object_story_id}" });
+  const id = ad?.creative?.effective_object_story_id || ad?.creative?.object_story_id;
+  if (!id) throw new Error("Meta todavía no generó la publicación de ese anuncio. Prueba en unos minutos (o pega el Post ID).");
+  return String(id);
+}
+
+/** Campaña de ESCALA: misma estructura, pero el anuncio usa la publicación existente (object_story_id). Todo en pausa. */
+export async function createScaleCampaign(creds: Creds, input: CampaignInput, postId: string, onStep: (ids: CreatedIds) => Promise<void>) {
+  const ids: CreatedIds = {};
+  try {
+    const post = await graph(creds, postId, "GET", { fields: "id" }).catch(() => null);
+    if (!post?.id) throw new Error("No encontré esa publicación (Post ID) en tu página. Revisa que sea de la página JocaVi.");
+    ids.campaignId = String((await graph(creds, `${creds.account}/campaigns`, "POST", {
+      name: input.name, objective: "OUTCOME_ENGAGEMENT", status: "PAUSED", special_ad_categories: [], buying_type: "AUCTION",
+      daily_budget: String(toMinorUnits(input.dailyBudget)), bid_strategy: "LOWEST_COST_WITHOUT_CAP",
+    })).id);
+    await onStep(ids);
+    const start = new Date(Date.now() + 10 * 60_000);
+    const end = input.days ? new Date(start.getTime() + input.days * 86_400_000) : null;
+    ids.adsetId = String((await graph(creds, `${creds.account}/adsets`, "POST", {
+      name: `${input.name} · público`, campaign_id: ids.campaignId, status: "PAUSED",
+      optimization_goal: "CONVERSATIONS", billing_event: "IMPRESSIONS", destination_type: "WHATSAPP",
+      promoted_object: { page_id: creds.pageId }, targeting: targetingSpec(input),
+      start_time: start.toISOString(), ...(end ? { end_time: end.toISOString() } : {}),
+    })).id);
+    await onStep(ids);
+    ids.creativeId = String((await graph(creds, `${creds.account}/adcreatives`, "POST", { name: `${input.name} · post ${postId}`, object_story_id: postId })).id);
+    await onStep(ids);
+    ids.adId = String((await graph(creds, `${creds.account}/ads`, "POST", { name: `${input.name} · anuncio`, adset_id: ids.adsetId, creative: { creative_id: ids.creativeId }, status: "PAUSED" })).id);
+    await onStep(ids);
+    return { ids, error: null as string | null };
+  } catch (error) {
+    return { ids, error: error instanceof Error ? error.message : "No se pudo crear en Meta." };
+  }
+}
+
+const resultCache = new Map<string, { until: number; value: Record<string, AdResult> }>();
+/** Resultados de cada anuncio desde que empezó (gasto, conversaciones, costo por conversación). Caché 5 min. */
+export async function adsResults(creds: Creds, adIds: string[]): Promise<Record<string, AdResult>> {
+  const ids = [...new Set(adIds.filter(Boolean))].slice(0, 50);
+  if (!ids.length) return {};
+  const key = ids.join(",");
+  const hit = resultCache.get(key);
+  if (hit && hit.until > Date.now()) return hit.value;
+  const payload = await graph(creds, "", "GET", { ids: key, fields: "insights.date_preset(maximum){spend,impressions,inline_link_clicks,actions}" });
+  const value: Record<string, AdResult> = {};
+  for (const id of ids) value[id] = adResult(payload?.[id]?.insights?.data?.[0] ?? {});
+  resultCache.set(key, { until: Date.now() + 5 * 60_000, value });
+  return value;
 }

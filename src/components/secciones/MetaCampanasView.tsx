@@ -2,20 +2,20 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import AppSidebar from "@/components/AppSidebar";
 import { Help, Hero, Kpi, useJson } from "@/components/secciones/kit";
-import { spendEstimate, type Location } from "@/lib/meta-campaign-rules";
+import { spendEstimate, type AdResult, type Location } from "@/lib/meta-campaign-rules";
 import { analyzeMedia, fileSha, type MediaAnalysis } from "@/lib/media-fingerprint";
 
 // Subir campaña a Meta: anuncio que abre WhatsApp. Se crea en pausa; activarla pide confirmar el presupuesto.
 // Filtro de videos repetidos, configuraciones guardadas y título/texto con IA cuando se dejan vacíos.
 type Campaign = { id: string; name: string; dailyBudget: number; currency: string | null; days: number | null; ageMin: number; ageMax: number; gender: string;
   locations: Location[]; primaryText: string; headline: string | null; mediaKind: string; mediaName: string | null; thumb: string | null; status: string; error: string | null;
-  aiGenerated: boolean; repeatedMedia: boolean; metaCampaignId: string | null; metaAdId: string | null; createdBy: string | null; createdAt: string; activatedAt: string | null };
+  aiGenerated: boolean; repeatedMedia: boolean; purpose: "TEST" | "SCALE"; postId: string | null; sourceName: string | null; result: AdResult | null; metaCampaignId: string | null; metaAdId: string | null; createdBy: string | null; createdAt: string; activatedAt: string | null };
 type Preset = { id: string; name: string; dailyBudget: number; days: number | null; ageMin: number; ageMax: number; gender: string; locations: Location[];
-  mediaKind: "VIDEO" | "IMAGE"; aiAuto: boolean; aiNotes: string; isDefault: boolean };
+  mediaKind: "VIDEO" | "IMAGE"; aiAuto: boolean; aiNotes: string; isDefault: boolean; purpose: "TEST" | "SCALE" };
 type Repeat = { id: string; name: string; createdAt: string; status: string; thumb: string | null; kind: "IDENTICAL" | "SIMILAR"; distance: number };
 type Data = { configured: boolean; missing: string[]; account: { currency: string; timezone: string; name: string; status: number } | null; accountError: string | null;
   adAccountId: string | null; limits: { minDaily: number; maxDaily: number; maxDays: number; maxVideoMb: number; maxImageMb: number }; campaigns: Campaign[];
-  presets: Preset[]; aiReady: boolean };
+  presets: Preset[]; aiReady: boolean; winners: string[]; resultsError: string | null };
 const STATUS: Record<string, [string, string]> = { CREATING: ["creando…", "blue"], PAUSED: ["en pausa · no gasta", "warn"], ACTIVE: ["activa · gastando", ""], ERROR: ["con error", "bad"] };
 const date = (iso: string) => new Date(iso).toLocaleString("es-PE", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "America/Lima" });
 const PERU: Location = { key: "PE", name: "Todo Perú", type: "country" };
@@ -24,6 +24,10 @@ export default function MetaCampanasView() {
   const { data, error, reload } = useJson<Data>("/api/meta-campanas");
   const [name, setName] = useState("");
   const [mediaKind, setMediaKind] = useState<"VIDEO" | "IMAGE">("VIDEO");
+  const [purpose, setPurpose] = useState<"TEST" | "SCALE">("TEST");
+  const [sourceId, setSourceId] = useState("");
+  const [postIdInput, setPostIdInput] = useState("");
+  const formTop = useRef<HTMLDivElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [primaryText, setPrimaryText] = useState("");
   const [headline, setHeadline] = useState("");
@@ -65,7 +69,7 @@ export default function MetaCampanasView() {
 
   // ── Configuraciones guardadas ──
   const applyPreset = (p: Preset) => {
-    setPresetId(p.id); setPresetName(p.name); setPresetDefault(p.isDefault);
+    setPresetId(p.id); setPresetName(p.name); setPresetDefault(p.isDefault); setPurpose(p.purpose ?? "TEST");
     setDailyBudget(String(p.dailyBudget)); setDays(p.days ? String(p.days) : ""); setAgeMin(String(p.ageMin)); setAgeMax(String(p.ageMax));
     setGender(p.gender); setLocations(p.locations.length ? p.locations : [PERU]); setAiAuto(p.aiAuto); setAiNotes(p.aiNotes);
     if (p.mediaKind !== mediaKind) { setMediaKind(p.mediaKind); clearFile(); }
@@ -78,7 +82,7 @@ export default function MetaCampanasView() {
     const n = presetName.trim() || window.prompt("Nombre de esta configuración (ej.: Perú 20 soles · 7 días):", "")?.trim();
     if (!n) return;
     setBusy(true);
-    const { ok, res } = await post({ action: "savePreset", presetName: n, dailyBudget, days, ageMin, ageMax, gender, locations, mediaKind, aiAuto, aiNotes, isDefault: presetDefault });
+    const { ok, res } = await post({ action: "savePreset", presetName: n, purpose, dailyBudget, days, ageMin, ageMax, gender, locations, mediaKind, aiAuto, aiNotes, isDefault: presetDefault });
     setBusy(false);
     setNotice(ok ? `Listo: configuración “${n}” guardada.` : res?.error || "No se pudo guardar.");
     if (ok) { setPresetName(n); void reload(); }
@@ -153,6 +157,25 @@ export default function MetaCampanasView() {
     setName(""); clearFile(); setPrimaryText(""); setHeadline(""); setAiUsed(false); void reload();
   };
 
+  // ── Escala con Post ID ──
+  const startScale = (c: Campaign) => {
+    setPurpose("SCALE"); setSourceId(c.id); setPostIdInput("");
+    setName(`ESCALA · ${c.name.replace(/^ESCALA · /, "")}`);
+    setNotice(`Escalando “${c.name}”: se reusa su publicación (likes y comentarios incluidos). Ajusta presupuesto y público.`);
+    formTop.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  const createScale = async () => {
+    const src = data?.campaigns.find((c) => c.id === sourceId);
+    if (!src && !postIdInput.trim()) { setNotice("Elige un testeo ganador o pega el Post ID."); return; }
+    if (!window.confirm(`Se va a crear la campaña de ESCALA “${name}” EN PAUSA (no gasta nada), usando ${src ? `la publicación de “${src.name}”` : `el Post ID ${postIdInput.trim()}`}.\n\n${cur(Number(dailyBudget) || 0)} por día cuando la actives. ¿Continuar?`)) return;
+    setBusy(true); setNotice("Creando la campaña de escala en Meta…");
+    const { ok, res } = await post({ action: "scale", sourceId: src?.id ?? null, postId: postIdInput, name, dailyBudget, days, ageMin, ageMax, gender, locations });
+    setBusy(false);
+    if (!ok) { setNotice(res?.error || "No se pudo crear la escala."); void reload(); return; }
+    setNotice(`Listo: campaña de escala creada en pausa con el Post ${res.postId}. Actívala cuando quieras.`);
+    setName(""); setSourceId(""); setPostIdInput(""); void reload();
+  };
+
   const act = async (c: Campaign, action: "activate" | "pause") => {
     const est = spendEstimate(c.dailyBudget, c.days);
     if (action === "activate") {
@@ -173,11 +196,17 @@ export default function MetaCampanasView() {
   const uniqueCreatives = okCampaigns.filter((c) => !c.repeatedMedia).length;
   const ready = !!data?.configured && !data.accountError;
   const blank = !primaryText.trim() || !headline.trim();
+  const tests = okCampaigns.filter((c) => c.purpose !== "SCALE" && c.metaAdId);
+  const winnerIds = data?.winners ?? [];
+  const rank = (c: Campaign) => { const i = winnerIds.indexOf(c.id); return i < 0 ? 999 : i; };
+  const sortedTests = [...tests].sort((a, b) => rank(a) - rank(b));
+  const resultText = (r: AdResult | null) => !r ? "—" : r.spend === 0 && r.conversations === 0 ? "sin datos aún" : `${cur(r.spend)} · ${r.conversations} chats${r.costPerConversation !== null ? ` · ${cur(r.costPerConversation)}/chat` : ""}`;
 
   return <main className="app-shell"><AppSidebar /><section className="sx-page">
     <Hero kicker="🚀 META ADS" title="Subir campaña" text="Crea un anuncio de Facebook e Instagram que abre tu WhatsApp, desde aquí. Siempre se crea en pausa: no gasta nada hasta que tú lo actives.">
       <Kpi label="campañas creadas" value={data ? okCampaigns.length : "…"} />
       <Kpi label="creativos distintos" value={data ? uniqueCreatives : "…"} />
+      <Kpi label="testeos ganadores" value={data ? winnerIds.length : "…"} />
       <Kpi label="activas ahora" value={active.length} />
       <Kpi label="gasto diario activo" value={currency ? cur(dailyActive) : "—"} tone={dailyActive > 0 ? "warn" : undefined} />
     </Hero>
@@ -190,6 +219,7 @@ export default function MetaCampanasView() {
     {notice && <p className={/^(Listo|Subiendo|✨)/.test(notice) ? "sx-notice" : "sx-error"}>{notice}</p>}
     {data && !data.configured && <p className="sx-error">Falta configurar en EasyPanel → Environment: <b>{data.missing.join(", ")}</b>.</p>}
     {data?.accountError && <p className="sx-error">Meta: {data.accountError}</p>}
+    {data?.resultsError && <p className="sx-error">Resultados de Meta: {data.resultsError}</p>}
 
     <div className="sx-grid">
       <section className="sx-card" style={{ gridColumn: "1/-1" }}>
@@ -212,7 +242,26 @@ export default function MetaCampanasView() {
       </section>
 
       <section className="sx-card" style={{ gridColumn: "1/-1" }}>
+        <div ref={formTop} />
         <h2>Nueva campaña {data?.account && <small>Cuenta {data.account.name} · moneda {data.account.currency}</small>}</h2>
+        <div className="sx-tabs" style={{ marginBottom: 12 }}>
+          <button className={purpose === "TEST" ? "on" : ""} onClick={() => setPurpose("TEST")}>🧪 Testeo · video nuevo</button>
+          <button className={purpose === "SCALE" ? "on" : ""} onClick={() => setPurpose("SCALE")}>📈 Escala · con Post ID</button>
+        </div>
+        <small style={{ display: "block", color: "#64748b", marginBottom: 8 }}>{purpose === "TEST"
+          ? "Testeo: sube creativos nuevos con presupuesto chico para ver cuál trae chats más baratos."
+          : "Escala: crea otra campaña con la MISMA publicación del ganador (Post ID). Conserva sus likes, comentarios y compartidos, que dan confianza."}</small>
+        {purpose === "SCALE" ? <>
+        <div className="sx-form">
+          <label>Nombre de la campaña<input value={name} maxLength={120} placeholder="ESCALA · Perro robot" onChange={(e) => setName(e.target.value)} /></label>
+          <label>Testeo ganador a escalar<select value={sourceId} onChange={(e) => { const c = data?.campaigns.find((x) => x.id === e.target.value); setSourceId(e.target.value); if (c) setName(`ESCALA · ${c.name.replace(/^ESCALA · /, "")}`); }}>
+            <option value="">— Elegir (o pega un Post ID) —</option>
+            {sortedTests.map((c) => <option key={c.id} value={c.id}>{winnerIds[0] === c.id ? "🏆 " : winnerIds.includes(c.id) ? "⭐ " : ""}{c.name} · {resultText(c.result)}</option>)}
+          </select></label>
+          <label className="wide">…o pega el Post ID de cualquier publicación de tu página<input value={postIdInput} placeholder="1350459564823624_123456789 o el enlace de la publicación" disabled={!!sourceId} onChange={(e) => setPostIdInput(e.target.value)} /></label>
+        </div>
+        <small style={{ color: "#64748b" }}>El Post ID lo ves en el Administrador de anuncios → anuncio → “Vista previa” → “Publicación de Facebook con comentarios”. Los testeos con 🏆 tienen el chat más barato (mín. 3 chats).</small>
+        </> : <>
         <div className="sx-form">
           <label>Nombre de la campaña<input value={name} maxLength={120} placeholder="Perro robot · Navidad" onChange={(e) => setName(e.target.value)} /></label>
           <label>Tipo de anuncio<select value={mediaKind} onChange={(e) => { setMediaKind(e.target.value as "VIDEO" | "IMAGE"); clearFile(); }}><option value="VIDEO">Video (recomendado)</option><option value="IMAGE">Imagen</option></select></label>
@@ -242,6 +291,8 @@ export default function MetaCampanasView() {
           {aiUsed && <small style={{ alignSelf: "center", color: "#64748b" }}>Escrito por la IA · puedes editarlo</small>}
         </div>
 
+        </>}
+
         <h2 style={{ marginTop: 16 }}>Presupuesto y público</h2>
         <div className="sx-form">
           <label>Presupuesto diario ({currency || "moneda de tu cuenta"})<input type="number" min={data?.limits.minDaily ?? 3} max={data?.limits.maxDaily ?? 500} step="1" value={dailyBudget} onChange={(e) => setDailyBudget(e.target.value)} /></label>
@@ -261,28 +312,34 @@ export default function MetaCampanasView() {
           <small>Se crea en pausa: no gasta hasta que pulses “Activar”. Meta cobra a la tarjeta de tu cuenta publicitaria.</small>
         </div>
         <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-          <button className="sx-btn" disabled={busy || analyzing || !ready || !name.trim() || !file || (!aiAuto && !primaryText.trim()) || (repeats.length > 0 && !allowRepeat)} onClick={() => void create()}>
-            {busy ? "Trabajando…" : blank && aiAuto ? "✨ Escribir con IA y crear en pausa" : "Crear en pausa"}</button>
+          {purpose === "SCALE"
+            ? <button className="sx-btn" disabled={busy || !ready || !name.trim() || (!sourceId && !postIdInput.trim())} onClick={() => void createScale()}>{busy ? "Trabajando…" : "📈 Crear escala en pausa"}</button>
+            : <button className="sx-btn" disabled={busy || analyzing || !ready || !name.trim() || !file || (!aiAuto && !primaryText.trim()) || (repeats.length > 0 && !allowRepeat)} onClick={() => void create()}>
+            {busy ? "Trabajando…" : blank && aiAuto ? "✨ Escribir con IA y crear en pausa" : "Crear en pausa"}</button>}
         </div>
       </section>
 
       <section className="sx-card" style={{ gridColumn: "1/-1" }}>
         <h2>Campañas creadas desde el CRM</h2>
-        {data?.campaigns.length ? <table className="sx-table"><thead><tr><th></th><th>Campaña</th><th>Presupuesto</th><th>Público</th><th>Estado</th><th></th></tr></thead><tbody>
+        {data?.campaigns.length ? <table className="sx-table"><thead><tr><th></th><th>Campaña</th><th>Resultados</th><th>Presupuesto</th><th>Público</th><th>Estado</th><th></th></tr></thead><tbody>
           {data.campaigns.map((c) => {
             const [label, tone] = STATUS[c.status] ?? [c.status, ""];
             return <tr key={c.id}>
               <td>{c.thumb ? <img src={c.thumb} alt="" style={{ width: 40, height: 56, objectFit: "cover", borderRadius: 6 }} /> : (c.mediaKind === "VIDEO" ? "🎬" : "🖼")}</td>
-              <td><b>{c.name}</b>{c.aiGenerated && <span className="sx-badge" style={{ marginLeft: 6 }}>✨ IA</span>}{c.repeatedMedia && <span className="sx-badge warn" style={{ marginLeft: 6 }}>🔁 repetido</span>}
+              <td><span className={`sx-badge ${c.purpose === "SCALE" ? "blue" : ""}`} style={{ marginRight: 6 }}>{c.purpose === "SCALE" ? "📈 escala" : "🧪 testeo"}</span>
+                {winnerIds[0] === c.id && <span className="sx-badge" style={{ marginRight: 6 }}>🏆 ganador</span>}<b>{c.name}</b>{c.aiGenerated && <span className="sx-badge" style={{ marginLeft: 6 }}>✨ IA</span>}{c.repeatedMedia && <span className="sx-badge warn" style={{ marginLeft: 6 }}>🔁 repetido</span>}
                 <br /><small style={{ color: "#64748b" }}>{date(c.createdAt)} · {c.mediaName}{c.createdBy ? ` · ${c.createdBy}` : ""}</small>
                 {c.headline && <><br /><small><b>{c.headline}</b></small></>}
+                {c.purpose === "SCALE" && <><br /><small style={{ color: "#64748b" }}>Post {c.postId}{c.sourceName ? ` · de “${c.sourceName}”` : ""}</small></>}
                 {c.error && <><br /><small style={{ color: "#991b1b" }}>{c.error}</small></>}</td>
+              <td><small>{resultText(c.result)}{c.result?.ctr != null && c.result.impressions > 0 ? <><br />CTR {c.result.ctr} %</> : null}</small></td>
               <td>{cur(c.dailyBudget)}/día<br /><small>{c.days ? `${c.days} días` : "sin fin"}</small></td>
               <td><small>{c.ageMin}–{c.ageMax} años · {c.gender === "ALL" ? "todos" : c.gender === "FEMALE" ? "mujeres" : "hombres"}<br />{c.locations.map((l) => l.name).join(", ")}</small></td>
               <td><span className={`sx-badge ${tone}`}>{label}</span></td>
               <td style={{ whiteSpace: "nowrap" }}>
                 {c.status === "PAUSED" && c.metaAdId && <button className="sx-btn" disabled={busy} onClick={() => void act(c, "activate")}>Activar</button>}
                 {c.status === "ACTIVE" && <button className="sx-ghost" disabled={busy} onClick={() => void act(c, "pause")}>Pausar</button>}
+                {c.purpose !== "SCALE" && c.metaAdId && <button className="sx-ghost" style={{ marginLeft: 6 }} disabled={busy} onClick={() => startScale(c)}>📈 Escalar</button>}
                 {c.metaCampaignId && data.adAccountId && <a className="sx-ghost" target="_blank" rel="noreferrer" style={{ marginLeft: 6 }}
                   href={`https://adsmanager.facebook.com/adsmanager/manage/campaigns?act=${data.adAccountId}&selected_campaign_ids=${c.metaCampaignId}`}>Ver en Meta</a>}
               </td>
