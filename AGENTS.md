@@ -153,3 +153,9 @@ Cada una va aparte, con la estructura de Rompevistos (`src/app/secciones/section
 - Nicho del chat: el del producto del que habla → el guardado → el de la cuenta publicitaria del anuncio (`src/lib/niche-ad.ts`: anuncio → cuenta → nicho). Con nicho, la IA solo ve reglas generales + las de su nicho y solo ofrece productos de su nicho (`src/lib/niches.ts`).
 - Seguimiento: las plantillas de promoción (24/36/48 h) solo para Juguetes o sin nicho (`promosAllowed` en `followup-steps.ts`).
 - Subidas grandes: `experimental.middlewareClientMaxBodySize: "220mb"` en next.config (el middleware cortaba a 10 MB). Reintentar la campaña del marketero reusa su campaña/conjunto (`groupId` en cada video).
+
+## Notificaciones push (celular)
+- `src/lib/push.ts`: `notify(kind, {title, body, url?}, conversationId)` dispara y olvida; `{cliente}` en el título se cambia por el nombre. Admin recibe todo; asesor solo sus chats asignados.
+- Claves VAPID: se generan solas en `push_keys` (migración 046). No van en EasyPanel ni se muestran.
+- Eventos: chat nuevo y mensaje en chat atendido por persona (webhook ycloud), pedido nuevo (lima-order), pedido de asesor y comprobante de pago (ai-queue).
+- `public/sw.js` es público en el middleware. El botón está en Mi día (compacto) y en Configuración (`PushToggle`). En iPhone solo funciona con el CRM agregado a inicio.

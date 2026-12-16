@@ -4,6 +4,7 @@ import { markWebhookFailed, markWebhookProcessed, persistBusinessAppMessage, per
 import { isAiTestPhone, isExplicitTestPhone } from "@/lib/ai";
 import { showYcloudTyping } from "@/lib/ycloud";
 import { checkFreeSend } from "@/lib/free-send";
+import { notify } from "@/lib/push";
 
 function validSignature(rawBody: string, header: string, secret: string) {
   const match = /t=(\d+),s=([a-f0-9]+)/i.exec(header);
@@ -40,6 +41,12 @@ export async function POST(request: NextRequest) {
         const saved = await persistInboundMessage({ id: message.id, from: message.from, name: message.customerProfile?.name, text, contentType: message.type ?? "unknown", mediaUrl: media?.link ?? null, referral: message.referral, sentAt: message.sendTime, payload }, isAiTestPhone(message.from),
           // La IA solo atiende chats que llegaron por un anuncio de Meta (el número de prueba explícito siempre, para probar).
           { requireAdSource: process.env.AI_ONLY_META_ADS !== "false" && !isExplicitTestPhone(message.from) });
+        // Aviso al celular: chat nuevo, o mensaje en un chat que atiende una persona (la IA no responde ahí).
+        if (saved.inserted) {
+          const preview = String(text).replace(/\s+/g, " ").trim();
+          if (saved.created) notify("CHAT", { title: "💬 Chat nuevo · {cliente}", body: preview }, saved.conversationId);
+          else if (["HUMAN", "PAUSED", "ESCALATED"].includes(saved.automationMode)) notify("MESSAGE", { title: "✉️ {cliente} te escribió", body: preview }, saved.conversationId);
+        }
         // Si la IA va a responder, el cliente ve "escribiendo…" desde ya (no se espera: es solo visual).
         // Si la respuesta no saldría por tener costo, no se muestra "escribiendo…" para no crear expectativa.
         if (saved.aiWillReply) void (async () => {

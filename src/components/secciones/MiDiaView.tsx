@@ -1,6 +1,7 @@
 "use client";
 import AppSidebar from "@/components/AppSidebar";
 import { Help, Hero, Kpi, ago, chatHref, money, useJson } from "@/components/secciones/kit";
+import PushToggle from "@/components/PushToggle";
 
 // Mi día: una sola pantalla con lo que toca hoy (despachar, cobrar, responder, llamar, seguimientos).
 type Person = { conversationId: string; name: string; phone: string; amount?: number | null; since?: string; note?: string | null; level?: string; deliveryDay?: string | null; deliveryDate?: string | null; district?: string | null };
@@ -20,7 +21,7 @@ export default function MiDiaView() {
   const greeting = Number(hour) < 12 ? "Buenos días" : Number(hour) < 19 ? "Buenas tardes" : "Buenas noches";
   const todo = data ? data.toShip.length + data.atAgency.length + data.hot.length + data.tasks.length + data.calls.length + data.closing.length : 0;
   const diff = data ? data.sales.todayRevenue - data.sales.yesterdayRevenue : 0;
-  return <main className="app-shell"><AppSidebar /><section className="sx-page">
+  return <main className="app-shell"><AppSidebar /><section className="sx-page"><PushToggle compact />
     <Hero kicker="☀ MI DÍA" title={`${greeting}${data?.name ? `, ${data.name.split(" ")[0]}` : ""}`} text="Lo que toca hoy, en orden: primero lo que deja plata, después lo que se puede enfriar.">
       <Kpi label="vendido hoy" value={data ? money(data.sales.todayRevenue) : "…"} />
       <Kpi label={`pedidos · ayer ${data?.sales.yesterdayOrders ?? 0}`} value={data?.sales.todayOrders ?? "…"} />

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { notify } from "@/lib/push";
 import { db } from "@/lib/database";
 import { generateContent } from "@/lib/ai-provider";
 import { DELIVERY_ZONES } from "@/lib/brand";
@@ -48,11 +49,13 @@ export async function tryRegisterLimaOrder(input: { conversationId: string; batc
   if (order) {
     const orderId = await saveLimaOrder(input.conversationId, order);
     if (!orderId) return null;
+    notify("ORDER", { title: "🛒 Pedido nuevo · {cliente}", body: `Lima · S/ ${Number(order.totalPen).toFixed(2)} · ${order.district ?? ""} · contra entrega`, url: "/pedidos" }, input.conversationId);
     return { voucher: limaVoucher(order, raw?.hasLocation !== true), orderId, inputTokens, outputTokens, model };
   }
   if (province && payment) {
     const orderId = await saveProvinceOrder(input.conversationId, province);
     if (!orderId) return null;
+    notify("ORDER", { title: "🛒 Pedido nuevo · {cliente}", body: `Provincia · S/ ${Number(province.totalPen).toFixed(2)} · ${province.city ?? ""} · adelanto por Yape`, url: "/pedidos" }, input.conversationId);
     return { voucher: provinceVoucher(province, payment), orderId, inputTokens, outputTokens, model };
   }
   return null;

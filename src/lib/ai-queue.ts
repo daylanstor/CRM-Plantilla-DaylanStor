@@ -12,6 +12,7 @@ import { isFreshCommercialIntent, isIndependentQuestion } from "@/lib/agent-cont
 import { attachLocationToLimaOrder, registerProvincePaymentProof, tryRegisterLimaOrder } from "@/lib/lima-order";
 import { notifyPaymentProof } from "@/lib/telegram";
 import { nextShowcase } from "@/lib/showcase";
+import { notify } from "@/lib/push";
 
 export const UNSUPPORTED_TEXT = "(El cliente escribió desde WhatsApp con un mensaje que no se puede leer. Salúdalo y preséntale lo que vendemos.)";
 
@@ -67,7 +68,7 @@ async function handoffToAdvisor(job: ClaimedJob, lastInbound: Date, reason: "COM
     AUDIO_UNCLEAR: "Audio no comprendido tras un nuevo intento: revisar y contactar al cliente.",
     PROCESSING_ERROR: "La IA no pudo procesar el mensaje tras varios intentos: revisar y responder al cliente.",
   };
-  return db().begin(async (tx) => {
+  const ok = await db().begin(async (tx) => {
     const updated = await tx`UPDATE conversations SET automation_mode='ESCALATED', inbox_state='PENDING_REPLY', updated_at=now()
       WHERE id=${job.conversationId} AND automation_mode='AI' RETURNING id`;
     if (!updated.length) return false;
@@ -80,6 +81,8 @@ async function handoffToAdvisor(job: ClaimedJob, lastInbound: Date, reason: "COM
       VALUES (${job.conversationId},'AI_HANDOFF',${JSON.stringify({ reason })}::jsonb,'Asistente IA')`;
     return true;
   });
+  if (ok) notify("ADVISOR", { title: "🙋 {cliente} necesita un asesor", body: notes[reason] }, job.conversationId);
+  return ok;
 }
 
 export async function processNextAiJob() {
@@ -192,7 +195,7 @@ export async function processNextAiJob() {
     // Captura de pago de un pedido de provincia: se marca para que el asesor la valide y se agradece (sin confirmar el pago).
     if (current.mode === "AI" && inbound.some((item) => String(item.contentType) === "image")) {
       let thanks: string | null = null;
-      try { thanks = await registerProvincePaymentProof(job.conversationId); if (thanks) void notifyPaymentProof(job.conversationId); }
+      try { thanks = await registerProvincePaymentProof(job.conversationId); if (thanks) { void notifyPaymentProof(job.conversationId); notify("PAYMENT", { title: "💸 Comprobante de pago · {cliente}", body: "Mandó su captura del Yape: revísala y confírmala.", url: "/pedidos" }, job.conversationId); } }
       catch (error) { console.error("[province-order] No se pudo registrar la captura:", error instanceof Error ? error.message.slice(0, 200) : "error desconocido"); }
       if (thanks) {
         if (await stillCurrent(job)) {

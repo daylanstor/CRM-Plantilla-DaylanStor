@@ -46,7 +46,7 @@ export async function persistInboundMessage(message: InboundMessage, allowAiRepl
       INSERT INTO conversations (contact_id, inbox_state, last_inbound_at)
       VALUES (${contactId}, 'UNREAD', now())
       ON CONFLICT (contact_id) DO UPDATE SET updated_at = conversations.updated_at
-      RETURNING id, automation_mode`;
+      RETURNING id, automation_mode, (xmax = 0) AS created`;
     const conversationId = conversations[0].id;
     const inserted = await tx`
       INSERT INTO messages (conversation_id, ycloud_message_id, direction, sender, content_type, body, media_url, provider_payload)
@@ -90,7 +90,8 @@ export async function persistInboundMessage(message: InboundMessage, allowAiRepl
         ON CONFLICT (conversation_id) DO UPDATE SET generation=ai_response_jobs.generation+1,
           status='PENDING', due_at=EXCLUDED.due_at, attempts=0, last_error=NULL, updated_at=now()`;
     }
-    return { conversationId: conversationId as string, inserted: inserted.length === 1, aiWillReply };
+    return { conversationId: conversationId as string, inserted: inserted.length === 1, aiWillReply,
+      created: conversations[0].created === true, automationMode: String(conversations[0].automation_mode) };
   });
 }
 
