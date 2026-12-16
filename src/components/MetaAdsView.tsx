@@ -68,6 +68,8 @@ export default function MetaAdsView() {
       for (const key of Object.keys(group.totals) as Array<keyof Totals>) group.totals[key] += Number(row[key] ?? 0);
       campaigns.set(ad.campaignId, group);
     }
+    // Campañas activas que aún no gastan en estas fechas (recién publicadas o en revisión): igual se muestran.
+    for (const c of data.meta.campaigns) if (c.status === "ACTIVE" && !campaigns.has(c.id)) campaigns.set(c.id, { id: c.id, name: c.name, totals: blank(), ads: [] });
     const metaIds = new Set(data.meta.ads.map((ad) => ad.adId));
     const unmatched = data.crm.filter((row) => !metaIds.has(row.adId));
     const crm = data.crm.reduce((sum, row) => ({ chats: sum.chats + row.chats, orders: sum.orders + row.orders, paid: sum.paid + row.paid, revenue: sum.revenue + row.revenue }), { chats: 0, orders: 0, paid: 0, revenue: 0 });
