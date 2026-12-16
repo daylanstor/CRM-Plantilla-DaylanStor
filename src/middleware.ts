@@ -1,7 +1,7 @@
 import { jwtVerify } from "jose";
 import { NextRequest, NextResponse } from "next/server";
 
-const PUBLIC_PATHS = ["/login", "/api/auth/login", "/api/auth/logout", "/api/webhook/ycloud", "/api/telegram/webhook", "/api/internal/ai-tick", "/api/health", "/products/", "/brand/", "/icon.png", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/manifest.webmanifest", "/tienda"];
+const PUBLIC_PATHS = ["/login", "/privacidad", "/api/auth/login", "/api/auth/logout", "/api/webhook/ycloud", "/api/telegram/webhook", "/api/internal/ai-tick", "/api/health", "/products/", "/brand/", "/icon.png", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/manifest.webmanifest", "/tienda"];
 function secret() { return new TextEncoder().encode(process.env.AUTH_SECRET ?? ""); }
 
 export async function middleware(request: NextRequest) {
