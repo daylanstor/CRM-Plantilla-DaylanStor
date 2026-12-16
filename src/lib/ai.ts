@@ -356,7 +356,11 @@ ${currentMessage}`;
     const handoff = locationQuestion
       ? "No tengo una dirección de atención presencial confirmada en mi información. He dejado tu consulta para un asesor en este chat. ¿En qué ciudad te encuentras?"
       : "No tengo ese dato confirmado en la información que manejo. He dejado tu consulta señalada para que un asesor te responda por este chat. ¿Puedes darme algún detalle más para ayudarle?";
-    return { messages: [introduce(handoff)], interestProduct: null, productTitle: null, imageRequested: false,
+    // Otras tiendas (jabón): si la IA sí dio una respuesta útil (p. ej. "consulta a tu médico") y solo pidió apoyo, se manda
+    // su respuesta y se avisa que un asesor también lo ve. Juguetes queda igual.
+    const ownAnswer = !promosAllowed(niche) && !locationQuestion && parsed.needsHuman === true && !needsHumanForUnknown(answer, false) && answer.length > 40
+      ? `${answer.replace(/\s*¿[^¿?]*\?\s*$/u, "").trim()} Un asesor también lo revisa y te escribe por aquí en unos minutos 💛` : null;
+    return { messages: [introduce(ownAnswer ?? handoff)], interestProduct: null, productTitle: null, imageRequested: false,
       purchaseIntent, handoffReason: "UNANSWERED", usedModel: true,
       inputTokens: audioInputTokens + Number(payload?.usageMetadata?.promptTokenCount ?? 0),
       outputTokens: audioOutputTokens + Number(payload?.usageMetadata?.candidatesTokenCount ?? 0), model };
