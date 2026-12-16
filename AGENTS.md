@@ -152,3 +152,4 @@ Cada una va aparte, con la estructura de Rompevistos (`src/app/secciones/section
 - `knowledge_entries.niche` (NULL = todos los nichos), `conversations.niche` y `meta_ad_accounts.niche` (migración 045). Nicho = texto (“Juguetes”, “Belleza”), se compara sin tildes ni mayúsculas.
 - Nicho del chat: el del producto del que habla → el guardado → el de la cuenta publicitaria del anuncio (`src/lib/niche-ad.ts`: anuncio → cuenta → nicho). Con nicho, la IA solo ve reglas generales + las de su nicho y solo ofrece productos de su nicho (`src/lib/niches.ts`).
 - Seguimiento: las plantillas de promoción (24/36/48 h) solo para Juguetes o sin nicho (`promosAllowed` en `followup-steps.ts`).
+- Subidas grandes: `experimental.middlewareClientMaxBodySize: "220mb"` en next.config (el middleware cortaba a 10 MB). Reintentar la campaña del marketero reusa su campaña/conjunto (`groupId` en cada video).

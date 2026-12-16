@@ -22,7 +22,7 @@ type Data = { accounts: AccountOpt[]; selected: AccountOpt | null; configured: b
 const STATUS: Record<string, [string, string]> = { CREATING: ["creando…", "blue"], PAUSED: ["en pausa · no gasta", "warn"], ACTIVE: ["activa · gastando", ""], ERROR: ["con error", "bad"] };
 const date = (iso: string) => new Date(iso).toLocaleString("es-PE", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "America/Lima" });
 const PERU: Location = { key: "PE", name: "Todo Perú", type: "country" };
-type MkItem = { key: string; name: string; file?: File; driveId?: string; analysis?: MediaAnalysis | null; repeated?: boolean; angle?: string; hook?: string; look?: string; state: "ready" | "checking" | "uploading" | "ok" | "error"; error?: string };
+type MkItem = { key: string; name: string; file?: File; driveId?: string; analysis?: MediaAnalysis | null; repeated?: boolean; angle?: string; hook?: string; look?: string; state: "ready" | "checking" | "uploading" | "ok" | "error"; error?: string; groupId?: string };
 const MK_SETTINGS = ["🎯 Objetivo: Ventas · presupuesto de campaña (Advantage+)", "💬 Conversión: mensajes a WhatsApp · maximizar compras por mensajes",
   "📘 Solo Facebook · feed, stories, reels, búsqueda, marketplace y videos (sin Instagram)", "🎬 Una sola imagen o video · sin mejoras Advantage+ · sin multianunciante",
   "👋 Bienvenida y mensaje predefinido de WhatsApp"];
@@ -251,7 +251,9 @@ export default function MetaCampanasView() {
     for (const [gi, group] of groups.entries()) {
       const gName = groupName(name, gi, groups.length);
       setNotice(`Creando “${gName}” (${gi + 1} de ${groups.length})…`);
-      const start = await post({ action: "mkStart", name: gName, primaryText: texts.primaryText, headline: texts.headline, dailyBudget, days, ageMin, ageMax, gender, locations, welcome, prefill });
+      // Reintento: si esta tanda ya tiene su campaña creada en Meta (falló solo la subida), se reusa en vez de crear otra.
+      const reuse = group.every((g) => g.groupId && g.groupId === group[0].groupId) ? group[0].groupId : null;
+      const start = reuse ? { ok: true, res: { groupId: reuse } } : await post({ action: "mkStart", name: gName, primaryText: texts.primaryText, headline: texts.headline, dailyBudget, days, ageMin, ageMax, gender, locations, welcome, prefill });
       if (!start.ok) {
         const msg = `${gName}: ${start.res?.error || "No se pudo crear la campaña."}`;
         errors.push(msg); failCount += group.length;
@@ -259,7 +261,7 @@ export default function MetaCampanasView() {
         continue;
       }
       for (const [ai, item] of group.entries()) {
-        setMkItems((prev) => prev.map((x) => x.key === item.key ? { ...x, state: "uploading", error: undefined } : x));
+        setMkItems((prev) => prev.map((x) => x.key === item.key ? { ...x, state: "uploading", error: undefined, groupId: start.res.groupId } : x));
         setNotice(`Subiendo video ${ai + 1} de ${group.length} de “${gName}”… puede tardar 1 a 3 minutos por video, no cierres esta página.`);
         const form = new FormData();
         form.set("action", "mkAd"); form.set("accountId", accountParam); form.set("groupId", start.res.groupId); form.set("adName", `video ${ai + 1}`);
@@ -557,7 +559,7 @@ export default function MetaCampanasView() {
         {notice && <p className={/^(Listo|Subiendo|✨|Creando|Escalando|Buscando)/.test(notice) ? "sx-notice" : "sx-error"}>{notice}</p>}
         {purpose === "MARKETERO" && <ul className="sc-mkset">{MK_SETTINGS.map((t) => <li key={t}>{t}</li>)}</ul>}
         {purpose === "MARKETERO"
-          ? <button className="cm-btn go sc-create" disabled={busy || !ready} onClick={() => { setTried(true); if (todo.length) { setNotice(`⚠ Falta: ${todo.join(" · ")}.`); return; } void createMarketero(); }}>{busy ? "Trabajando…" : `🎯 Crear ${mkGroups.length > 1 ? `${mkGroups.length} campañas` : "campaña"} en pausa`}</button>
+          ? <button className="cm-btn go sc-create" disabled={busy || !ready} onClick={() => { setTried(true); if (todo.length) { setNotice(`⚠ Falta: ${todo.join(" · ")}.`); return; } void createMarketero(); }}>{busy ? "Trabajando…" : mkItems.some((i) => i.state === "error" && i.groupId) ? "🔁 Reintentar los videos que fallaron" : `🎯 Crear ${mkGroups.length > 1 ? `${mkGroups.length} campañas` : "campaña"} en pausa`}</button>
           : purpose === "SCALE"
           ? <button className="cm-btn go sc-create" disabled={busy || !ready || todo.length > 0} onClick={() => void createScale()}>{busy ? "Trabajando…" : "📈 Crear escala en pausa"}</button>
           : <button className="cm-btn go sc-create" disabled={busy || !ready || todo.length > 0} onClick={() => void create()}>
@@ -580,9 +582,9 @@ export default function MetaCampanasView() {
           <button key={k} className={listTab === k ? "on" : ""} onClick={() => setListTab(k)}>{l}</button>)}
       </div>
       {(data?.failedGroups ?? []).map((g) => <article key={g.id} className="sc-camp err"><span className="thumb">⚠</span><div>
-        <h4>{g.name} <span className="cm-tag bad">no se creó</span><span className="cm-tag mk">🎯 marketero</span></h4>
+        <h4>{g.name} <span className="cm-tag bad">{g.error ? "no se creó" : "sin anuncios"}</span><span className="cm-tag mk">🎯 marketero</span></h4>
         <div className="sc-meta">{date(g.createdAt)}{g.metaCampaignId ? " · quedó una campaña vacía en pausa en Meta (no gasta; puedes borrarla allí)" : ""}</div>
-        <div className="cm-error" style={{ margin: "8px 0 0" }}>{g.error}</div></div></article>)}
+        <div className="cm-error" style={{ margin: "8px 0 0" }}>{g.error || "Se creó la campaña y el conjunto, pero no subió ningún video. Reintenta desde arriba o bórrala en Meta."}</div></div></article>)}
       {listed.length ? listed.map((c) => {
         const [label] = STATUS[c.status] ?? [c.status];
         const r = c.result;

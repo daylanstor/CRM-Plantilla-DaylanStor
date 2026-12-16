@@ -66,7 +66,7 @@ export async function GET(request: NextRequest) {
   const winners = bestTests(withResults.filter((c) => c.purpose === "TEST"));
   // Campañas del marketero que fallaron antes de tener anuncios (para ver el motivo).
   const failedGroups = await db()`SELECT id::text AS id, name, error, created_at AS "createdAt", meta_campaign_id AS "metaCampaignId" FROM meta_campaign_groups
-    WHERE COALESCE(ad_account_id, ${mainAccountId()}) = ${selectedId} AND status='ERROR' AND created_at > now() - interval '3 days'
+    WHERE COALESCE(ad_account_id, ${mainAccountId()}) = ${selectedId} AND status IN ('ERROR','PAUSED') AND created_at > now() - interval '3 days'
       AND NOT EXISTS (SELECT 1 FROM meta_campaigns m WHERE m.group_id = meta_campaign_groups.id) ORDER BY created_at DESC LIMIT 5`.catch(() => []);
   return NextResponse.json({ accounts, selected: selected ? { accountId: selected.accountId, label: selected.label, niche: selected.niche, pageId: selected.pageId, pageName: selected.pageName, mode: selected.mode } : null,
     configured: creds.ok, missing: creds.ok ? [] : creds.missing, account, accountError, adAccountId: creds.ok ? creds.account.replace("act_", "") : null,
