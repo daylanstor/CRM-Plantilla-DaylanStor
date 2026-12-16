@@ -23,7 +23,7 @@ const STATUS: Record<string, [string, string]> = { CREATING: ["creando…", "blu
 const date = (iso: string) => new Date(iso).toLocaleString("es-PE", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "America/Lima" });
 const PERU: Location = { key: "PE", name: "Todo Perú", type: "country" };
 type MkItem = { key: string; name: string; file?: File; driveId?: string; analysis?: MediaAnalysis | null; repeated?: boolean; angle?: string; hook?: string; look?: string; state: "ready" | "checking" | "uploading" | "ok" | "error"; error?: string; groupId?: string };
-const MK_SETTINGS = ["🎯 Objetivo: Ventas · presupuesto de campaña (Advantage+)", "💬 Conversión: mensajes a WhatsApp · maximizar compras por mensajes",
+const MK_SETTINGS = ["🎯 Objetivo: Ventas · presupuesto de campaña (Advantage+)", "💬 Conversión: mensajes a WhatsApp · ciclo de vida: todos los públicos",
   "📘 Solo Facebook · feed, stories, reels, búsqueda, marketplace y videos (sin Instagram)", "🎬 Una sola imagen o video · sin mejoras Advantage+ · sin multianunciante",
   "👋 Bienvenida y mensaje predefinido de WhatsApp"];
 

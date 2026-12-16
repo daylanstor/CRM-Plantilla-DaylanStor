@@ -5,7 +5,7 @@ import { aiConfigured } from "@/lib/ai-provider";
 import { geminiJson, text as cleanText } from "@/lib/gemini";
 import { adCopyPrompt, anglePrompt, parseAngles, bestTests, CAMPAIGN_LIMITS, compareMedia, MARKETERO, parseCampaign, parseDriveLink, parseFingerprint, parseMessages, parsePostId, parsePreset, spendEstimate, type AdResult, type CampaignInput } from "@/lib/meta-campaign-rules";
 import { listAccounts, mainAccountId, resolveAccount } from "@/lib/meta-accounts";
-import { graph, accountInfo, addMarketeroAd, adPostId, adsResults, createMarketeroShell, createPausedCampaign, createScaleCampaign, driveDownload, driveFolderList, searchLocations, setCampaignStatus, setGroupStatus } from "@/lib/meta-campaigns";
+import { graph, setBroadLifecycle, accountInfo, addMarketeroAd, adPostId, adsResults, createMarketeroShell, createPausedCampaign, createScaleCampaign, driveDownload, driveFolderList, searchLocations, setCampaignStatus, setGroupStatus } from "@/lib/meta-campaigns";
 
 // Subir campaña a Meta (anuncios que abren WhatsApp). Solo administradores.
 // Crear = queda en PAUSA (no gasta). Activar exige confirmar el presupuesto diario exacto.
@@ -184,8 +184,23 @@ async function jsonAction(request: NextRequest, user: { name: string }) {
     const gIds = groups.map((g) => String(g.id)), sIds = [...singles.map((s) => String(s.id)), ...groupRows.map((r) => String(r.id))];
     if (gIds.length) { await db()`DELETE FROM meta_campaigns WHERE group_id = ANY(${gIds}::uuid[])`; await db()`DELETE FROM meta_campaign_groups WHERE id = ANY(${gIds}::uuid[])`; }
     if (sIds.length) await db()`DELETE FROM meta_campaigns WHERE id = ANY(${sIds}::uuid[])`;
+    // Filas con error de un reintento dentro de una campaña que ya tiene anuncios: solo se quitan del CRM (en Meta no hay nada que borrar).
+    if (!only) await db()`DELETE FROM meta_campaigns m WHERE COALESCE(m.ad_account_id, ${mainAccountId()}) = ${accountId} AND m.status = 'ERROR' AND m.meta_ad_id IS NULL
+      AND m.group_id IS NOT NULL AND EXISTS (SELECT 1 FROM meta_campaigns o WHERE o.group_id = m.group_id AND o.meta_ad_id IS NOT NULL)`;
     await audit("META_CLEAN_FAILED", { accountId, groups: groups.map((g) => g.name), singles: sIds.length, metaDeleted, metaErrors }, user.name);
     return NextResponse.json({ ok: true, removed: gIds.length + sIds.length, metaDeleted, metaErrors });
+  }
+
+  // Corrige el ciclo de vida a “todos los públicos” en los conjuntos del marketero ya creados en esta cuenta.
+  if (action === "mkBroad") {
+    const groups = await db()`SELECT name, meta_adset_id AS s FROM meta_campaign_groups WHERE COALESCE(ad_account_id, ${mainAccountId()}) = ${accountId} AND meta_adset_id IS NOT NULL`;
+    const done: string[] = [], failed: string[] = [];
+    for (const g of groups) {
+      try { await setBroadLifecycle(creds, String(g.s)); done.push(String(g.name)); }
+      catch (e) { failed.push(`${g.name}: ${e instanceof Error ? e.message : "error"}`.slice(0, 200)); }
+    }
+    await audit("META_MARKETERO_BROAD", { accountId, done, failed }, user.name);
+    return NextResponse.json({ ok: true, done, failed });
   }
 
   // CAMPAÑA DEL MARKETERO (1-1-4): primero la campaña y el conjunto; luego el navegador sube cada video con "mkAd".

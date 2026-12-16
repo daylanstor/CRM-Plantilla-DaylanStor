@@ -209,9 +209,14 @@ export async function createMarketeroShell(creds: Creds, input: CampaignInput, o
       ["CONVERSATIONS·AUTO", { optimization_goal: "CONVERSATIONS", targeting: auto }],
     ];
     const errors: string[] = [];
-    for (const [goal, params] of attempts) {
-      try { shell.adsetId = String((await graph(creds, `${creds.account}/adsets`, "POST", { ...base, ...params })).id); shell.goal = goal; break; }
-      catch (e) { errors.push(`${goal}: ${e instanceof Error ? e.message : "error"}`); }
+    // Estrategia del ciclo de vida: “Obtener conversiones de todos los públicos” (ad_set_goal type 0 = BROAD), como el marketero.
+    // Si Meta no acepta el campo en este conjunto, se intenta sin él.
+    for (const lifecycle of [{ ad_set_goal: { type: 0 } }, {}]) {
+      for (const [goal, params] of attempts) {
+        try { shell.adsetId = String((await graph(creds, `${creds.account}/adsets`, "POST", { ...base, ...lifecycle, ...params })).id); shell.goal = goal; break; }
+        catch (e) { errors.push(`${goal}${"ad_set_goal" in lifecycle ? "" : " sin ciclo de vida"}: ${e instanceof Error ? e.message : "error"}`); }
+      }
+      if (shell.adsetId) break;
     }
     if (!shell.adsetId) throw new Error(`Meta no aceptó el conjunto de anuncios. ${errors.join(" | ")}`);
     await onStep(shell);
@@ -253,6 +258,11 @@ export async function addMarketeroAd(creds: Creds, adsetId: string, input: Campa
   } catch (error) {
     return { ids, error: error instanceof Error ? error.message : "No se pudo crear el anuncio." };
   }
+}
+
+/** Pone “Obtener conversiones de todos los públicos” (ciclo de vida BROAD) en un conjunto ya creado. */
+export async function setBroadLifecycle(creds: Creds, adsetId: string) {
+  await graph(creds, adsetId, "POST", { ad_set_goal: { type: 0 } });
 }
 
 /** Activa o pausa una campaña del marketero completa (todos sus anuncios, el conjunto y la campaña). */
