@@ -4,6 +4,7 @@ import AppSidebar from "@/components/AppSidebar";
 import { Help, Hero, Kpi, useJson } from "@/components/secciones/kit";
 import { spendEstimate, type AdResult, type Location } from "@/lib/meta-campaign-rules";
 import { analyzeMedia, fileSha, type MediaAnalysis } from "@/lib/media-fingerprint";
+import { formatMoney } from "@/lib/money";
 
 // Subir campaña a Meta: anuncio que abre WhatsApp. Se crea en pausa; activarla pide confirmar el presupuesto.
 // Filtro de videos repetidos, configuraciones guardadas y título/texto con IA cuando se dejan vacíos.
@@ -65,7 +66,7 @@ export default function MetaCampanasView() {
   const defaultApplied = useRef(false);
 
   const currency = data?.account?.currency || "";
-  const cur = (n: number) => `${currency === "PEN" ? "S/" : currency === "USD" ? "US$" : currency} ${n.toFixed(2)}`;
+  const cur = (n: number) => formatMoney(n, { currency: currency || null });
   const estimate = useMemo(() => spendEstimate(Number(dailyBudget) || 0, days ? Number(days) : null), [dailyBudget, days]);
   const preview = useMemo(() => (file ? URL.createObjectURL(file) : null), [file]);
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);

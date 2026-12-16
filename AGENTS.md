@@ -129,3 +129,10 @@ Cada una va aparte, con la estructura de Rompevistos (`src/app/secciones/section
 - Página `/cuentas-meta` (`CuentasMetaView`), API `/api/meta-cuentas` (GET lista + supervisión, `?detectar=1`; POST agregar; PUT editar; DELETE quitar solo del CRM). Lib `meta-accounts.ts`. Tabla `meta_ad_accounts` (migración 040): nicho, página, dueño MINE/STUDENT, modo MANAGE/READ. La principal (variables de EasyPanel) se agrega sola con `is_main`.
 - Todas las cuentas usan el mismo token (usuario del sistema). La cuenta de un alumno se ve cuando él la comparte con tu portafolio como socio y tú la asignas al usuario del sistema. Modo READ: el API rechaza crear/escalar/activar/pausar.
 - Subir campaña trabaja por cuenta: selector arriba (`?cuenta=act_…`, recordado en localStorage), `meta_campaigns.ad_account_id` (NULL = principal), filtro de repetidos por cuenta.
+
+## Auditoría de estructura (dic 2026)
+- **Menú:** un solo lugar, `src/lib/nav.ts` (grupos Ventas y envíos · Catálogo y tienda · Vendedor IA y mensajes · Anuncios Meta · Clientes y resultados). La barra lateral y la hoja del celular se dibujan desde ahí; `tests/money-login.test.mjs` revisa que cada enlace tenga su página.
+- **Dinero:** `formatMoney(valor, { currency, decimals })` en `src/lib/money.ts`. No crear formateadores nuevos en las vistas.
+- **Permisos:** `adminOnly(request)` en `src/lib/auth.ts` para acciones que cambian lo que vende el bot o gastan dinero. La base de conocimiento (crear, editar, subir imágenes) es solo de administradores.
+- **Login:** `src/lib/login-guard.ts` bloquea 15 min tras 5 intentos fallidos por IP y correo.
+- **Accesibilidad:** foco visible con teclado, botones que se hunden al presionar y `prefers-reduced-motion` global, al final de `globals.css`.

@@ -1,8 +1,9 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
+import { formatMoney } from "@/lib/money";
 
 // Piezas compartidas de las secciones nuevas (misma estructura que Rompevistos).
-export const money = (value: number) => `S/ ${Number(value || 0).toLocaleString("es-PE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+export const money = (value: number) => formatMoney(value);
 export const ago = (iso?: string | null) => {
   if (!iso) return "";
   const minutes = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60_000));

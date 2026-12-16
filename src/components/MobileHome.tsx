@@ -1,13 +1,14 @@
 "use client";
 import { useEffect, useState } from "react";
 import { BRAND } from "@/lib/brand";
+import { formatMoney } from "@/lib/money";
 
 // Inicio en el celular: saludo, resultados de 30 días en tarjetas deslizables y tareas del día.
 // Solo se muestra en pantallas chicas (ver mobile.css); en computadora sigue el panel completo.
 type Counts = { attention: number; pendingOrders: number; overdueTasks: number; whatsappHandoff: number; conversations: number; userName?: string; role?: string };
 type Kpis = { amount: number; conversionRate: number; withSale: number; orders: number; incoming: number };
 
-const money = (value: number) => `S/ ${Number(value || 0).toLocaleString("es-PE", { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
+const money = (value: number) => formatMoney(value, { decimals: 0 });
 const pct = (value: number) => `${(Number(value || 0) * 100).toFixed(1)}%`;
 
 export default function MobileHome() {

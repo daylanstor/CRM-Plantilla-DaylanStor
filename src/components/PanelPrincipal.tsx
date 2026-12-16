@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { formatMoney } from "@/lib/money";
 
 // Panel principal: KPIs, embudo, rendimiento por anuncio, clientes y ventas, ventas por período,
 // top productos y horarios de mayor actividad/venta. Lee /api/analytics/panel.
@@ -19,7 +20,7 @@ type WidgetId = typeof WIDGETS[number][0];
 const NAVY = "#2b3a67", INDIGO = "#5b55a8", PURPLE = "#16a34a";
 
 const num = (value: number) => Number(value || 0).toLocaleString("en-US");
-const soles = (value: number) => `S/ ${Number(value || 0).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
+const soles = (value: number) => formatMoney(value, { decimals: 0 });
 const soles2 = (value: number) => `S/ ${Number(value || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const pct = (value: number, digits = 1) => `${(Number(value || 0) * 100).toFixed(digits)}%`;
 const shortDate = (date: string) => new Date(`${date}T12:00:00Z`).toLocaleDateString("es-PE", { day: "numeric", month: "short", timeZone: "UTC" }).replace(".", "");

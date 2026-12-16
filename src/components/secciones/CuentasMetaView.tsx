@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import AppSidebar from "@/components/AppSidebar";
 import { Help, Hero, Kpi, useJson } from "@/components/secciones/kit";
 import type { AdResult } from "@/lib/meta-campaign-rules";
+import { formatMoney } from "@/lib/money";
 
 // Cuentas publicitarias: varias cuentas propias separadas por nicho y portafolios de alumnos para supervisar.
 // Colores: verde = mía · morado = alumno · dorado = principal · azul = administrar · gris = solo supervisar.
@@ -24,7 +25,7 @@ export default function CuentasMetaView() {
   const [notice, setNotice] = useState("");
   const formRef = useRef<HTMLDetailsElement>(null);
 
-  const money = (n: number, c?: string | null) => `${!c || c === "PEN" ? "S/" : c === "USD" ? "US$" : c} ${n.toFixed(2)}`;
+  const money = (n: number, c?: string | null) => formatMoney(n, { currency: c });
   const set = (patch: Partial<typeof EMPTY>) => setForm((f) => ({ ...f, ...patch }));
   const detect = async () => {
     setBusy(true); setNotice("");

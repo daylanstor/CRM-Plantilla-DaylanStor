@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { NextResponse } from "next/server";
+import { adminOnly } from "@/lib/auth";
 import { knowledgeImageType, knowledgeMediaConfig, MAX_KNOWLEDGE_IMAGE_BYTES } from "@/lib/knowledge-media";
 
 export const runtime = "nodejs";
@@ -10,6 +11,7 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  const denied = await adminOnly(request); if (denied) return denied;
   const config = knowledgeMediaConfig();
   if (!config) return NextResponse.json({ error: "La carga de imágenes aún no está configurada en EasyPanel." }, { status: 503 });
   const declaredLength = Number(request.headers.get("content-length") || 0);

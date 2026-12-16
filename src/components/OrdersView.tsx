@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import AppSidebar from "@/components/AppSidebar";
 import { STAGE_GROUPS, daysSince, orderStage, type Stage, type StageGroup } from "@/lib/order-stage";
+import { formatMoney } from "@/lib/money";
 
 // Pedidos: se crean desde el chat. Aquí se ven por etapa de envío y se mueven los de Lima contra entrega
 // (salió a reparto, no se entregó, entregado y cobrado). Los pasos de provincia (Shalom) siguen en el chat.
@@ -17,7 +18,7 @@ type Tab = StageGroup | "ALL";
 const tabs: Array<[Tab, string]> = [...STAGE_GROUPS, ["ALL", "Todos"]];
 const closerLabel: Record<string, string> = { AI: "IA", HUMAN: "Asesor", UNKNOWN: "—" };
 const pillClass: Record<string, string> = { TO_SHIP: "pending", WAITING_ADVANCE: "pending", TO_CONFIRM: "pending", IN_ROUTE: "route", IN_TRANSIT: "route", AT_AGENCY: "agency", DONE: "paid", CANCELLED: "cancelled" };
-export const money = (value: string | number) => `S/ ${Number(value).toLocaleString("es-PE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+export const money = (value: string | number) => formatMoney(value);
 const date = (value: string) => new Date(value).toLocaleString("es-PE", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "America/Lima" });
 const methodLabel = (o: Order) => o.paymentMethod === "CONTRA_ENTREGA" ? "Lima · contra entrega" : o.paymentMethod === "ADELANTO_YAPE" ? "Provincia · Shalom" : "";
 

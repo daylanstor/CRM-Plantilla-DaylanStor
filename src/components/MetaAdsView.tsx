@@ -1,6 +1,7 @@
 "use client";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import AppSidebar from "@/components/AppSidebar";
+import { formatMoney } from "@/lib/money";
 
 type AdRow = { campaignId: string; campaignName: string; adsetId: string; adsetName: string; adId: string; adName: string; spend: number; impressions: number; reach: number; clicks: number; linkClicks: number; conversations: number };
 type Crm = { adId: string; headline: string | null; chats: number; orders: number; paid: number; revenue: number };
@@ -42,7 +43,7 @@ export default function MetaAdsView() {
     ["Hoy", today, today], ["Ayer", shift(today, -1), shift(today, -1)], ["7 días", shift(today, -6), today],
     ["30 días", shift(today, -29), today], ["Este mes", `${today.slice(0, 8)}01`, today],
   ] as const : [];
-  const money = (value: number) => `${data?.meta.currency === "USD" ? "US$" : "S/"} ${value.toLocaleString("es-PE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const money = (value: number) => formatMoney(value, { currency: data?.meta.currency === "USD" ? "USD" : "PEN" });
   const per = (spend: number, count: number) => count ? money(spend / count) : "—";
 
   const view = useMemo(() => {

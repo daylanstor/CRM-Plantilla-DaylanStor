@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/database";
 import { parseKnowledgeInput } from "@/lib/knowledge-input";
+import { adminOnly } from "@/lib/auth";
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ entryId: string }> }) {
+  const denied = await adminOnly(request); if (denied) return denied;
   const { entryId } = await params;
   const body = await request.json().catch(() => null);
   const input = parseKnowledgeInput(body);

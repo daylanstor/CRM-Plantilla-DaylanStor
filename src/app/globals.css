@@ -69,3 +69,16 @@ body:has(.page-nav) .dashboard{padding-top:104px}@media(max-width:800px){.page-n
 .win-ad{background:#ecfdf3;color:#16a34a;border:1px solid #bbf7d0}
 .chat-state .win{margin-right:8px}
 .wa-handoff-row{display:flex;justify-content:space-between;gap:12px;border-top:1px solid #f1f5f9;padding:13px 0;align-items:center}.wa-handoff-info b,.wa-handoff-info span,.wa-handoff-info small{display:block}.wa-handoff-info span{font-size:12px;color:#64748b;margin-top:4px}.wa-handoff-info small{font-size:12px;color:#334155;margin-top:5px;font-style:italic}.wa-handoff-actions{display:flex;flex-direction:column;gap:6px;align-items:stretch;min-width:170px}.wa-handoff-open{background:#25d366;color:#fff;border-radius:8px;padding:9px 11px;font-weight:800;font-size:13px;text-decoration:none;text-align:center}.wa-handoff-chat{color:#16a34a;font-weight:700;font-size:12px;text-align:center}.wa-handoff-actions button{border:1px solid #bbf7d0;background:#f0fdf4;color:#15803d;border-radius:7px;padding:6px;font-weight:700;cursor:pointer;font-size:12px}.wa-handoff-empty{color:var(--muted);font-size:13px}@media(max-width:560px){.wa-handoff-row{flex-direction:column;align-items:stretch}.wa-handoff-actions{min-width:0}}
+
+/* ── Sensación y accesibilidad (auditoría con apple-design) ──
+   1. Respuesta al instante: los botones se hunden un poco al presionar, no al soltar.
+   2. Foco visible al usar teclado (Tab), sin anillo al tocar con el mouse.
+   3. Si el sistema pide "reducir movimiento", se apagan las animaciones (la nieve ya lo respeta). */
+button:not(:disabled),a.sx-btn,a.sx-ghost,a.cm-btn,.cm-btn,.sc-pill,.sc-opt,.sc-acc,.sc-win{transition:transform .1s ease-out,background-color .15s,border-color .15s}
+button:not(:disabled):active,a.sx-btn:active,a.sx-ghost:active,a.cm-btn:active,.sc-acc:active{transform:scale(.97)}
+:where(a,button,input,select,textarea,summary,[tabindex]):focus-visible{outline:2.5px solid #2563eb;outline-offset:2px;border-radius:8px}
+.rv-name:focus-visible{outline:2.5px solid #2563eb}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms !important;animation-iteration-count:1 !important;transition-duration:.01ms !important;scroll-behavior:auto !important}
+  button:active,a:active{transform:none !important}
+}

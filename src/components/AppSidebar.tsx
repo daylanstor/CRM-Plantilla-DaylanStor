@@ -5,44 +5,12 @@ import SaleChime from "@/components/SaleChime";
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { BRAND } from "@/lib/brand";
+import { NAV_AFTER_CHATS, NAV_GROUPS, NAV_SETTINGS, NAV_TOP, type NavItem } from "@/lib/nav";
 
-// Menú lateral agrupado: operación diaria arriba, equipo y negocio abajo.
+// Menú lateral agrupado. Los enlaces viven en src/lib/nav.ts (un solo lugar para computadora y celular).
 type Counts = { conversations: number; attention: number; sales: number; metaAds: number; pendingOrders: number; overdueTasks: number; whatsappHandoff: number; userName?: string };
-type Item = { href: string; icon: string; label: string; badge?: keyof Counts; alert?: boolean };
+type Item = NavItem;
 
-const main: Item[] = [
-  { href: "/dashboard", icon: "⌂", label: "Inicio" },
-  { href: "/mi-dia", icon: "☀", label: "Mi día" },
-];
-const afterChats: Item[] = [
-  { href: "/pedidos", icon: "▤", label: "Pedidos", badge: "pendingOrders", alert: true },
-  { href: "/por-cobrar", icon: "S/", label: "Por cobrar" },
-  { href: "/reparto", icon: "🛵", label: "Hoja de reparto" },
-  { href: "/envios-shalom", icon: "🚚", label: "Envíos Shalom" },
-  { href: "/catalogo", icon: "◫", label: "Productos" },
-  { href: "/inventario", icon: "▣", label: "Inventario" },
-  { href: "/mi-tienda", icon: "🛍", label: "Tienda online" },
-  { href: "/tasks", icon: "✓", label: "Seguimientos", badge: "overdueTasks", alert: true },
-  { href: "/mi-whatsapp", icon: "✆", label: "Atender en mi WhatsApp", badge: "whatsappHandoff", alert: true },
-];
-const team: Item[] = [
-  { href: "/knowledge", icon: "✧", label: "Vendedor IA" },
-  { href: "/probar-ia", icon: "💬", label: "Probar IA" },
-  { href: "/rompevistos", icon: "↻", label: "Rompevistos" },
-  { href: "/difusiones", icon: "📣", label: "Difusiones" },
-  { href: "/automatizaciones", icon: "⚡", label: "Automatizaciones" },
-];
-const business: Item[] = [
-  { href: "/meta-del-mes", icon: "◎", label: "Meta del mes" },
-  { href: "/reportes", icon: "▥", label: "Reportes" },
-  { href: "/meta-ads", icon: "▦", label: "Métricas Meta" },
-  { href: "/subir-campana", icon: "🚀", label: "Subir campaña" },
-  { href: "/cuentas-meta", icon: "🗂", label: "Cuentas publicitarias" },
-  { href: "/campaigns", icon: "✦", label: "Campañas Meta" },
-  { href: "/contacts", icon: "◉", label: "Contactos" },
-  { href: "/opportunities", icon: "◇", label: "Oportunidades" },
-  { href: "/insights", icon: "↗", label: "Métricas IA" },
-];
 const chatViews = [
   { view: "", label: "Todas", badge: "conversations" as const },
   { view: "atencion", label: "Necesita atención", badge: "attention" as const, alert: true },
@@ -97,30 +65,12 @@ export default function AppSidebar() {
     <a className="m-sheet-cta" href="/mi-dia"><span>☀ Mi día: lo que toca hoy</span><em>›</em></a>
     <a className="m-sheet-tasks" href="/tasks"><span>📋 Seguimientos</span>{count("overdueTasks") ? <b>{count("overdueTasks")}</b> : <em>›</em>}</a>
     <a className="m-sheet-cta" href="/?vista=atencion"><span>💬 Chats que te esperan</span>{count("attention") ? <b>{count("attention")}</b> : <em>›</em>}</a>
-    <p>MI EQUIPO</p>
-    <div className="m-sheet-team"><a href="/knowledge"><span>IA</span><small>Vendedor IA</small></a><a href="/probar-ia"><span>💬</span><small>Probar IA</small></a><a href="/rompevistos"><span>↻</span><small>Rompevistos</small></a><a href="/settings"><span>+</span><small>Sumar</small></a></div>
-    <p>MI NEGOCIO</p>
-    <div className="m-sheet-links">
-      {sheetLink("/mi-whatsapp", "✆", "Atender en mi WhatsApp", count("whatsappHandoff"))}
-      {sheetLink("/?vista=meta", "✦", "Chats de anuncios Meta", count("metaAds"))}
-      {sheetLink("/por-cobrar", "💰", "Por cobrar")}
-      {sheetLink("/reparto", "🛵", "Hoja de reparto")}
-      {sheetLink("/envios-shalom", "🚚", "Envíos Shalom")}
-      {sheetLink("/inventario", "📦", "Inventario")}
-      {sheetLink("/mi-tienda", "🛍", "Tienda online")}
-      {sheetLink("/difusiones", "📣", "Difusiones")}
-      {sheetLink("/automatizaciones", "⚡", "Automatizaciones")}
-      {sheetLink("/meta-del-mes", "🎯", "Meta del mes")}
-      {sheetLink("/reportes", "📈", "Reportes")}
-      {sheetLink("/meta-ads", "📊", "Métricas Meta")}
-      {sheetLink("/subir-campana", "🚀", "Subir campaña")}
-      {sheetLink("/cuentas-meta", "🗂", "Cuentas publicitarias")}
-      {sheetLink("/campaigns", "📣", "Campañas Meta")}
-      {sheetLink("/contacts", "👥", "Contactos")}
-      {sheetLink("/opportunities", "◇", "Oportunidades")}
-      {sheetLink("/insights", "📈", "Métricas IA")}
-      {sheetLink("/settings", "⚙", "Configuración")}
-    </div>
+    <div className="m-sheet-links">{sheetLink("/mi-whatsapp", "✆", "Atender en mi WhatsApp", count("whatsappHandoff"))}</div>
+    {NAV_GROUPS.map((group) => <div key={group.title}>
+      <p>{group.title}</p>
+      <div className="m-sheet-links">{group.items.map((item) => sheetLink(item.href, item.icon, item.label, item.badge ? count(item.badge) : 0))}</div>
+    </div>)}
+    <div className="m-sheet-links" style={{ marginTop: 12 }}>{sheetLink(NAV_SETTINGS.href, NAV_SETTINGS.icon, NAV_SETTINGS.label)}</div>
     <p>TEMA</p>
     <ThemePicker compact />
     <footer><span>{(counts?.userName || BRAND.name).slice(0, 2).toUpperCase()}</span>{counts?.userName || BRAND.name}<button onClick={() => fetch("/api/auth/logout", { method: "POST" }).finally(() => { window.location.href = "/login"; })}>Salir</button></footer>
@@ -132,15 +82,12 @@ export default function AppSidebar() {
     </div>
     <span className="sidebar-tagline">{BRAND.tagline.toUpperCase()}</span>
     <div className="ys-links">
-      {main.map(link)}
+      {NAV_TOP.map(link)}
       <a href="/" className={onChats ? "active" : ""}><i className="nav-icon">◌</i><span>Conversaciones</span>{badge("attention", true)}</a>
       {onChats && <div className="ys-sub">{chatViews.map(item => <a key={item.view} href={item.view ? `/?vista=${item.view}` : "/"} className={currentView === item.view ? "active" : ""}><span>{item.label}</span>{badge(item.badge, item.alert)}</a>)}</div>}
-      {afterChats.map(link)}
-      <p className="ys-group">MI EQUIPO</p>
-      {team.map(link)}
-      <p className="ys-group">MI NEGOCIO</p>
-      {business.map(link)}
-      {link({ href: "/settings", icon: "⚙", label: "Configuración" })}
+      {NAV_AFTER_CHATS.map(link)}
+      {NAV_GROUPS.map((group) => <div key={group.title} className="ys-section"><p className="ys-group">{group.title}</p>{group.items.map(link)}</div>)}
+      {link(NAV_SETTINGS)}
     </div>
     <div className="ys-store"><span className="ys-store-avatar">{BRAND.name.slice(0, 1).toUpperCase()}</span><span><strong>{BRAND.name}</strong><small><i className="online" />Sistema operativo</small></span></div>
     <ThemePicker />
