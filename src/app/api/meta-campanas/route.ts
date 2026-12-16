@@ -5,7 +5,7 @@ import { aiConfigured } from "@/lib/ai-provider";
 import { geminiJson, text as cleanText } from "@/lib/gemini";
 import { adCopyPrompt, anglePrompt, parseAngles, bestTests, CAMPAIGN_LIMITS, compareMedia, MARKETERO, parseCampaign, parseDriveLink, parseFingerprint, parseMessages, parsePostId, parsePreset, spendEstimate, type AdResult, type CampaignInput } from "@/lib/meta-campaign-rules";
 import { listAccounts, mainAccountId, resolveAccount } from "@/lib/meta-accounts";
-import { accountInfo, addMarketeroAd, adPostId, adsResults, createMarketeroShell, createPausedCampaign, createScaleCampaign, driveDownload, driveFolderList, searchLocations, setCampaignStatus, setGroupStatus } from "@/lib/meta-campaigns";
+import { graph, accountInfo, addMarketeroAd, adPostId, adsResults, createMarketeroShell, createPausedCampaign, createScaleCampaign, driveDownload, driveFolderList, searchLocations, setCampaignStatus, setGroupStatus } from "@/lib/meta-campaigns";
 
 // Subir campaña a Meta (anuncios que abren WhatsApp). Solo administradores.
 // Crear = queda en PAUSA (no gasta). Activar exige confirmar el presupuesto diario exacto.
@@ -160,6 +160,33 @@ async function jsonAction(request: NextRequest, user: { name: string }) {
   const creds = target.creds;
   if (!creds.ok) return NextResponse.json({ error: `Falta configurar en EasyPanel: ${creds.missing.join(", ")}.` }, { status: 400 });
   const accountId = target.account?.accountId ?? mainAccountId();
+
+  // Limpiar campañas que fallaron: se borran del CRM y, en Meta, sus campañas vacías (nunca tuvieron un anuncio, no gastaron).
+  // Nunca toca campañas con algún anuncio creado ni activas. only = una sola (id del grupo o de la fila); sin only = todas las fallidas de la cuenta.
+  if (action === "cleanFailed") {
+    const only = /^[0-9a-f-]{36}$/.test(String(body.only ?? "")) ? String(body.only) : null;
+    const groups = await db()`SELECT id::text AS id, name, meta_campaign_id AS c FROM meta_campaign_groups g
+      WHERE COALESCE(g.ad_account_id, ${mainAccountId()}) = ${accountId} AND g.status <> 'ACTIVE' AND (${only}::uuid IS NULL OR g.id = ${only}::uuid)
+        AND NOT EXISTS (SELECT 1 FROM meta_campaigns m WHERE m.group_id = g.id AND m.meta_ad_id IS NOT NULL)`;
+    const singles = await db()`SELECT id::text AS id, name, meta_campaign_id AS c FROM meta_campaigns m
+      WHERE COALESCE(m.ad_account_id, ${mainAccountId()}) = ${accountId} AND m.status = 'ERROR' AND m.group_id IS NULL AND m.meta_ad_id IS NULL
+        AND (${only}::uuid IS NULL OR m.id = ${only}::uuid)`;
+    const groupRows = only && !groups.length ? await db()`SELECT id::text AS id FROM meta_campaigns WHERE id = ${only}::uuid AND status = 'ERROR' AND group_id IS NOT NULL AND meta_ad_id IS NULL` : [];
+    const metaIds = [...new Set([...groups, ...singles].map((r) => r.c).filter(Boolean).map(String))];
+    let metaDeleted = 0; const metaErrors: string[] = [];
+    for (const id of metaIds) {
+      // Solo si ninguna otra fila del CRM con anuncio usa esa campaña.
+      const used = await db()`SELECT 1 FROM meta_campaigns WHERE meta_campaign_id = ${id} AND meta_ad_id IS NOT NULL LIMIT 1`;
+      if (used.length) continue;
+      try { await graph(creds, id, "POST", { status: "DELETED" }); metaDeleted++; }
+      catch (e) { const m = e instanceof Error ? e.message : ""; if (!/does not exist|no existe|deleted|eliminad/i.test(m)) metaErrors.push(m.slice(0, 120)); else metaDeleted++; }
+    }
+    const gIds = groups.map((g) => String(g.id)), sIds = [...singles.map((s) => String(s.id)), ...groupRows.map((r) => String(r.id))];
+    if (gIds.length) { await db()`DELETE FROM meta_campaigns WHERE group_id = ANY(${gIds}::uuid[])`; await db()`DELETE FROM meta_campaign_groups WHERE id = ANY(${gIds}::uuid[])`; }
+    if (sIds.length) await db()`DELETE FROM meta_campaigns WHERE id = ANY(${sIds}::uuid[])`;
+    await audit("META_CLEAN_FAILED", { accountId, groups: groups.map((g) => g.name), singles: sIds.length, metaDeleted, metaErrors }, user.name);
+    return NextResponse.json({ ok: true, removed: gIds.length + sIds.length, metaDeleted, metaErrors });
+  }
 
   // CAMPAÑA DEL MARKETERO (1-1-4): primero la campaña y el conjunto; luego el navegador sube cada video con "mkAd".
   if (action === "mkStart") {

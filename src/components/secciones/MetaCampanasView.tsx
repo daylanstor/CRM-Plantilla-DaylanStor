@@ -279,6 +279,17 @@ export default function MetaCampanasView() {
     void reload();
   };
 
+  // ── Limpiar campañas que fallaron (CRM + campañas vacías en Meta) ──
+  const cleanFailed = async (only?: string) => {
+    const n = only ? 1 : (data?.failedGroups?.length ?? 0) + (data?.campaigns.filter((c) => c.status === "ERROR" && !c.metaAdId).length ?? 0);
+    if (!window.confirm(`¿Eliminar ${only ? "esta campaña fallida" : `las ${n} campañas fallidas`}?\n\nSe borran del CRM y, en Meta, se eliminan sus campañas vacías (nunca tuvieron anuncios ni gastaron). No toca campañas con anuncios ni activas.`)) return;
+    setBusy(true);
+    const { ok, res } = await post({ action: "cleanFailed", ...(only ? { only } : {}) });
+    setBusy(false);
+    setNotice(ok ? `Listo: se eliminaron ${res.removed} del CRM y ${res.metaDeleted} campaña(s) vacías en Meta.${res.metaErrors?.length ? ` ⚠ Meta no dejó borrar algunas: ${res.metaErrors[0]}` : ""}` : res?.error || "No se pudo eliminar.");
+    void reload();
+  };
+
   // ── Escala con Post ID ──
   const startScale = (c: Campaign) => {
     setPurpose("SCALE"); setSourceId(c.id); setPostIdInput("");
@@ -581,10 +592,14 @@ export default function MetaCampanasView() {
         {[["ALL", `Todas (${data?.campaigns.length ?? 0})`], ["TEST", "🧪 Testeos"], ["MK", "🎯 Marketero"], ["SCALE", "📈 Escalas"], ["ACTIVE", "▶ Activas"], ["PAUSED", "⏸ En pausa"]].map(([k, l]) =>
           <button key={k} className={listTab === k ? "on" : ""} onClick={() => setListTab(k)}>{l}</button>)}
       </div>
+      {((data?.failedGroups?.length ?? 0) > 0 || data?.campaigns.some((c) => c.status === "ERROR" && !c.metaAdId)) &&
+        <div className="sc-row" style={{ margin: "6px 0 10px" }}><button className="cm-btn del" disabled={busy} onClick={() => void cleanFailed()}>🗑 Eliminar todas las fallidas</button>
+          <span className="sc-hint" style={{ margin: 0 }}>Borra del CRM y las campañas vacías en Meta. No toca las que tienen anuncios.</span></div>}
       {(data?.failedGroups ?? []).map((g) => <article key={g.id} className="sc-camp err"><span className="thumb">⚠</span><div>
         <h4>{g.name} <span className="cm-tag bad">{g.error ? "no se creó" : "sin anuncios"}</span><span className="cm-tag mk">🎯 marketero</span></h4>
-        <div className="sc-meta">{date(g.createdAt)}{g.metaCampaignId ? " · quedó una campaña vacía en pausa en Meta (no gasta; puedes borrarla allí)" : ""}</div>
-        <div className="cm-error" style={{ margin: "8px 0 0" }}>{g.error || "Se creó la campaña y el conjunto, pero no subió ningún video. Reintenta desde arriba o bórrala en Meta."}</div></div></article>)}
+        <div className="sc-meta">{date(g.createdAt)}{g.metaCampaignId ? " · quedó una campaña vacía en pausa en Meta (no gasta)" : ""}</div>
+        <div className="cm-error" style={{ margin: "8px 0 0" }}>{g.error || "Se creó la campaña y el conjunto, pero no subió ningún video. Reintenta desde arriba o elimínala."}</div>
+        <div className="cm-actions"><button className="cm-btn del" disabled={busy} onClick={() => void cleanFailed(g.id)}>🗑 Eliminar</button></div></div></article>)}
       {listed.length ? listed.map((c) => {
         const [label] = STATUS[c.status] ?? [c.status];
         const r = c.result;
@@ -611,6 +626,7 @@ export default function MetaCampanasView() {
               <div className="cm-metric ctr"><small>👆 CTR</small><b>{r.ctr != null && r.impressions > 0 ? `${r.ctr} %` : "—"}</b></div>
             </div> : c.metaAdId && <div className="sc-meta">📊 Sin resultados aún.</div>}
             <div className="cm-actions">
+              {c.status === "ERROR" && !c.metaAdId && <button className="cm-btn del" disabled={busy} onClick={() => void cleanFailed(c.groupId ?? c.id)}>🗑 Eliminar</button>}
               {c.status === "PAUSED" && c.metaAdId && <button className="cm-btn go" disabled={busy} onClick={() => void act(c, "activate")}>▶ Activar</button>}
               {c.status === "ACTIVE" && <button className="cm-btn pause" disabled={busy} onClick={() => void act(c, "pause")}>⏸ Pausar</button>}
               {c.purpose !== "SCALE" && c.metaAdId && <button className="cm-btn scale" disabled={busy} onClick={() => startScale(c)}>📈 Escalar</button>}
