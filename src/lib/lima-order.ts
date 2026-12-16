@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { db } from "@/lib/database";
 import { generateContent } from "@/lib/ai-provider";
 import { DELIVERY_ZONES } from "@/lib/brand";
-import { agencyLabel, matchAgency } from "@/lib/shalom/agencias";
+import { agencyById, agencyLabel, matchAgency } from "@/lib/shalom/agencias";
 import { limaVoucher, mayContainOrderData, provincePaymentFromRules, provinceProofReceived, provinceVoucher, validateLimaOrder, validateProvinceOrder,
   type ExtractedOrder, type ProvinceOrder, type ProvincePayment, type ValidOrder } from "@/lib/lima-order-rules";
 
@@ -143,7 +143,10 @@ async function saveProvinceOrder(conversationId: string, order: ProvinceOrder) {
     const items = order.items.map(({ name, quantity, unitPricePen, subtotalPen }) => ({ name, quantity, unitPricePen, subtotalPen }));
     // Agencia de la lista oficial de Shalom: si se reconoce sin dudas, el pedido y el voucher usan su nombre real;
     // si no, queda "por confirmar" en Envíos Shalom con sugerencias para el asesor.
-    const match = matchAgency(order.agency, order.city);
+    // Si el cliente eligió su agencia de la lista que le mostró la IA, esa manda.
+    const [chosen] = await tx`SELECT chosen_id AS id FROM shalom_agency_offers WHERE conversation_id=${conversationId} AND chosen_id IS NOT NULL`;
+    const chosenAgency = chosen ? agencyById(Number(chosen.id)) : null;
+    const match = chosenAgency ? { agency: chosenAgency, sure: true, suggestions: [] } : matchAgency(order.agency, order.city);
     if (match.sure && match.agency) order.agency = agencyLabel(match.agency);
     const [row] = await tx`INSERT INTO sales_orders (conversation_id, request_id, items, total_pen, status, closed_by,
         delivery_city, delivery_address, payment_method, customer_name, customer_document, advance_pen, shalom_agency_id, shalom_agency_sure)

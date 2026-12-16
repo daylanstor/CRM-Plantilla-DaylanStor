@@ -6,6 +6,7 @@ import { asksToResend } from "@/lib/product-intent";
 import { checkFreeSend } from "@/lib/free-send";
 import { escalationFollowup } from "@/lib/escalation-followup";
 import { isCancellation, mentionsMedia, pickClosing } from "@/lib/reply-guards";
+import { agencyOfferStep, offerForNewOrder } from "@/lib/agency-offer";
 import { forgetMediaId } from "@/lib/ycloud";
 import { isFreshCommercialIntent, isIndependentQuestion } from "@/lib/agent-context";
 import { attachLocationToLimaOrder, registerProvincePaymentProof, tryRegisterLimaOrder } from "@/lib/lima-order";
@@ -157,6 +158,24 @@ export async function processNextAiJob() {
       } else await finish(job, lastInbound);
       return true;
     }
+    // Provincia: apenas el cliente dice su ciudad (o deja el adelanto sin agencia exacta), se le muestran las agencias Shalom
+    // de ahí para que elija con un número. La elección queda en el pedido.
+    if (current.mode === "AI" && !inbound.some((item) => ["image", "audio", "location"].includes(String(item.contentType)))) {
+      let body: string | null = null;
+      try {
+        const recentAi = await db()`SELECT body FROM messages WHERE conversation_id=${job.conversationId} AND sender='AI' AND content_type='text' ORDER BY created_at DESC LIMIT 2`;
+        body = await agencyOfferStep(job.conversationId, batch, recentAi.map((m) => String(m.body ?? "")).join(" "));
+      } catch (error) { console.error("[agency-offer]", error instanceof Error ? error.message.slice(0, 200) : "error"); }
+      if (body) {
+        if (await stillCurrent(job)) {
+          const sent = await sendYcloudText({ to: phone, body });
+          sentAny = true;
+          await persistOutboundMessage({ conversationId: job.conversationId, ycloudMessageId: sent.id, body, sender: "AI", payload: sent.payload });
+        }
+        await finish(job, lastInbound);
+        return true;
+      }
+    }
     // Ubicación compartida después de un pedido de Lima: se guarda para el motorizado y se agradece.
     const locationMessage = [...inbound].reverse().find((item) => String(item.contentType) === "location");
     const locationUrl = String(locationMessage?.body ?? "").match(/https:\/\/maps\.google\.com\/\?q=[-\d.,]+/)?.[0];
@@ -196,6 +215,13 @@ export async function processNextAiJob() {
           const sent = await sendYcloudText({ to: phone, body: order.voucher });
           sentAny = true;
           await persistOutboundMessage({ conversationId: job.conversationId, ycloudMessageId: sent.id, body: order.voucher, sender: "AI", payload: sent.payload });
+          // Provincia sin agencia exacta: justo después del resumen se le muestran las agencias para que elija.
+          const offer = await offerForNewOrder(job.conversationId).catch(() => null);
+          if (offer && await stillCurrent(job)) {
+            await new Promise((resolve) => setTimeout(resolve, 1200));
+            const more = await sendYcloudText({ to: phone, body: offer });
+            await persistOutboundMessage({ conversationId: job.conversationId, ycloudMessageId: more.id, body: offer, sender: "AI", payload: more.payload });
+          }
         }
         await finish(job, lastInbound);
         return true;

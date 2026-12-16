@@ -127,3 +127,67 @@ export function checkMassRow(row: MassRow): MassCheck {
   else if (!destination) reasons.push("esa agencia no recibe por carga masiva");
   return reasons.length ? { ok: false, reasons } : { ok: true, document, phone, destination: destination! };
 }
+
+// ── Ofrecer agencias al cliente por WhatsApp ───────────────────────────────────
+export type AgencyChoice =
+  | { kind: "one"; agency: AgenciaShalom }
+  | { kind: "list"; place: string; agencies: AgenciaShalom[] }
+  | { kind: "districts"; place: string; districts: string[] };
+
+const isLimaMetro = (x: (typeof INDEX)[number]) => x.dep === "CALLAO" || (x.dep === "LIMA" && x.prov === "LIMA");
+const title = (s: string) => s.toLowerCase().replace(/(^|[\s(/-])([a-záéíóúñ])/g, (_, p: string, c: string) => p + c.toUpperCase());
+
+// Distritos de Lima Metropolitana y Callao: ahí se entrega contra entrega, no por Shalom
+// (y varios se llaman igual que distritos de provincia: Independencia, San Martín…).
+const LIMA_METRO = ["ANCON", "ATE", "VITARTE", "BARRANCO", "BRENA", "CARABAYLLO", "CHACLACAYO", "CHORRILLOS", "CIENEGUILLA", "COMAS", "EL AGUSTINO",
+  "INDEPENDENCIA", "JESUS MARIA", "LA MOLINA", "LA VICTORIA", "LINCE", "LOS OLIVOS", "LURIGANCHO", "CHOSICA", "LURIN", "MAGDALENA", "MIRAFLORES",
+  "PACHACAMAC", "PUCUSANA", "PUEBLO LIBRE", "PUENTE PIEDRA", "PUNTA HERMOSA", "PUNTA NEGRA", "RIMAC", "SAN BARTOLO", "SAN BORJA", "SAN ISIDRO",
+  "SAN JUAN DE LURIGANCHO", "SJL", "SAN JUAN DE MIRAFLORES", "SJM", "SAN LUIS", "SAN MARTIN DE PORRES", "SMP", "SAN MIGUEL", "SANTA ANITA",
+  "SANTA MARIA DEL MAR", "SANTIAGO DE SURCO", "SURCO", "SURQUILLO", "VILLA EL SALVADOR", "VES", "VILLA MARIA DEL TRIUNFO", "VMT", "CERCADO DE LIMA",
+  "CALLAO", "BELLAVISTA", "CARMEN DE LA LEGUA", "LA PERLA", "LA PUNTA", "VENTANILLA", "MI PERU"];
+export const isLimaMetroText = (text: string) => { const t = key(text); return LIMA_METRO.some((d) => contains(t, d)); };
+
+/** ¿Qué agencias Shalom hay donde dijo el cliente? Lima y Callao no van por Shalom: null. Máx. 8 agencias; si hay más, se pide el distrito. */
+export function agencyChoicesFor(text: string): AgencyChoice | null {
+  const t = key(text);
+  if (!t || isLimaMetroText(text)) return null;
+  const sure = matchAgency(text);
+  if (sure.sure && sure.agency) {
+    const x = INDEX.find((i) => i.a.id === sure.agency!.id);
+    return x && !isLimaMetro(x) ? { kind: "one", agency: sure.agency } : null;
+  }
+  const byDist = INDEX.filter((x) => x.dist.length >= 4 && contains(t, x.dist) && !isLimaMetro(x));
+  const byProv = INDEX.filter((x) => x.prov.length >= 4 && contains(t, x.prov) && !isLimaMetro(x));
+  const pool = byDist.length ? byDist : byProv;
+  if (!pool.length) return null;
+  if (pool.length === 1) return { kind: "one", agency: pool[0].a };
+  const place = title(byDist.length ? pool[0].a.dist : pool[0].a.prov);
+  if (pool.length <= 8) return { kind: "list", place, agencies: pool.map((x) => x.a) };
+  return { kind: "districts", place, districts: [...new Set(pool.map((x) => title(x.a.dist)))].slice(0, 12) };
+}
+
+const NUMS = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣"];
+export const agencyShort = (a: AgenciaShalom) => title(sedeOf(a).replace(/\s+CO\s+/, " ").trim());
+export const agencyAddress = (a: AgenciaShalom) => title(a.dir.split(/REF/i)[0].replace(/[,\s–-]+$/, "").trim()).slice(0, 90);
+
+/** Mensaje de WhatsApp con las opciones. */
+export function agencyOptionsText(choice: AgencyChoice) {
+  if (choice.kind === "one") return `📍 En ${title(choice.agency.dist)} tenemos la agencia Shalom *${agencyShort(choice.agency)}* — ${agencyAddress(choice.agency)}.\n¿Te lo enviamos ahí? 😊 Responde *sí* o dime otra agencia.`;
+  if (choice.kind === "districts") return `🚚 En ${choice.place} hay varias agencias Shalom. ¿En qué distrito te queda mejor recoger?\n${choice.districts.map((d) => `• ${d}`).join("\n")}`;
+  return [`🚚 Estas son las agencias Shalom en ${choice.place}:`, "",
+    ...choice.agencies.map((a, i) => `${NUMS[i]} *${agencyShort(a)}* — ${agencyAddress(a)}`), "",
+    "¿En cuál quieres recoger tu pedido? Responde con el número 😊"].join("\n");
+}
+
+/** Lo que respondió el cliente: "2", "la 2", "opción 2", "2️⃣", "sí" (si era una sola) o parte del nombre o la dirección. */
+export function pickAgency(reply: string, offered: AgenciaShalom[]): AgenciaShalom | null {
+  const t = key(reply.replace(/\uFE0F|\u20E3/g, ""));
+  if (!t || !offered.length) return null;
+  const n = t.match(/^(?:(?:LA|EL|OPCION|NUMERO|NRO|N)\s+)?([1-8])(?:\s+(?:POR FAVOR|PORFA|GRACIAS))?$/);
+  if (n) return offered[Number(n[1]) - 1] ?? null;
+  if (offered.length === 1 && /^(SI|SII|OK|DALE|YA|CLARO|SI POR FAVOR|SI AHI|AHI|ESA|PERFECTO|LISTO)\b/.test(t)) return offered[0];
+  const words = t.split(" ").filter((w) => w.length >= 4 && !COMMON.has(w));
+  if (!words.length) return null;
+  const hits = offered.filter((a) => words.some((w) => contains(key(`${sedeOf(a)} ${a.dir}`), w)));
+  return hits.length === 1 ? hits[0] : null;
+}
