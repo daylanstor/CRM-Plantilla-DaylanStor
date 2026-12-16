@@ -37,7 +37,7 @@ function Ico({ k, label }: { k: ToolKey; label?: string }) {
 }
 function Node({ n }: { n: string }) { return <span className="pl-node">{n}</span>; }
 function Head({ n, title, sub }: { n: string; title: string; sub: string }) {
-  return <header className="pl-head"><b>{n} · {title}</b><small>{sub}</small></header>;
+  return <header className="pl-head"><b>{n ? `${n} · ${title}` : title}</b><small>{sub}</small></header>;
 }
 function Dept({ title, tools, on, stat, href }: { title: string; tools: [ToolKey, string][]; on: boolean; stat: string; href: string }) {
   return <a className={`pl-dept${on ? " on" : ""}`} href={href} target={href.startsWith("http") ? "_blank" : undefined} rel="noreferrer">
