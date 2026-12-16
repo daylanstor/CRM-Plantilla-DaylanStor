@@ -191,6 +191,21 @@ async function jsonAction(request: NextRequest, user: { name: string }) {
     return NextResponse.json({ ok: true, removed: gIds.length + sIds.length, metaDeleted, metaErrors });
   }
 
+  // Solo lectura: cómo está armada la campaña activa (para copiar su configuración). No cambia nada en Meta.
+  if (action === "inspect") {
+    const act = accountId.startsWith("act_") ? accountId : `act_${accountId}`;
+    const filtering = [{ field: "effective_status", operator: "IN", value: ["ACTIVE", "PAUSED", "IN_PROCESS", "WITH_ISSUES"] }];
+    const camps = await graph(creds, `${act}/campaigns`, "GET", { fields: "id,name,objective,status,effective_status,buying_type,bid_strategy,daily_budget,lifetime_budget,special_ad_categories,smart_promotion_type,is_budget_schedule_enabled", filtering, limit: "25" });
+    const active = (camps.data ?? []).filter((c: any) => c.effective_status === "ACTIVE");
+    const out = [];
+    for (const c of (active.length ? active : camps.data ?? []).slice(0, 3)) {
+      const sets = await graph(creds, `${c.id}/adsets`, "GET", { fields: "id,name,status,effective_status,optimization_goal,billing_event,bid_strategy,destination_type,promoted_object,targeting,daily_budget,attribution_spec,ad_set_goal,is_dynamic_creative,dsa_beneficiary,existing_customer_budget_percentage", limit: "5" }).catch((e) => ({ error: String(e?.message ?? e) }));
+      const ads = await graph(creds, `${c.id}/ads`, "GET", { fields: "id,name,status,effective_status,creative{id,object_type,object_story_spec,asset_feed_spec,degrees_of_freedom_spec,contextual_multi_ads,call_to_action_type,effective_object_story_id}", limit: "6" }).catch((e) => ({ error: String(e?.message ?? e) }));
+      out.push({ campaign: c, adsets: sets.data ?? sets, ads: ads.data ?? ads });
+    }
+    return NextResponse.json({ ok: true, count: (camps.data ?? []).length, campaigns: out });
+  }
+
   // Corrige el ciclo de vida a “todos los públicos” en los conjuntos del marketero ya creados en esta cuenta.
   if (action === "mkBroad") {
     const groups = await db()`SELECT name, meta_adset_id AS s FROM meta_campaign_groups WHERE COALESCE(ad_account_id, ${mainAccountId()}) = ${accountId} AND meta_adset_id IS NOT NULL`;
