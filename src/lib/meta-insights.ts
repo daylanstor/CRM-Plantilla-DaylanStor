@@ -43,10 +43,12 @@ async function graphAll(path: string, params: Record<string, string>, token: str
   return rows;
 }
 
-export async function metaInsights(since: string, until: string): Promise<MetaInsights> {
+export async function metaInsights(since: string, until: string, accountId?: string | null): Promise<MetaInsights> {
   const empty: MetaInsights = { configured: false, currency: null, timezone: null, account: { spend: 0, impressions: 0, reach: 0, frequency: 0, clicks: 0, linkClicks: 0, conversations: 0 }, ads: [], days: [], campaigns: [] };
-  const creds = credentials();
-  if (!creds) return empty;
+  const base = credentials();
+  if (!base) return empty;
+  // Otra cuenta agregada en el CRM (mismo token del usuario del sistema).
+  const creds = accountId ? { ...base, account: accountId.startsWith("act_") ? accountId : `act_${accountId.replace(/\D/g, "")}` } : base;
   const key = `${creds.account}:${since}:${until}`;
   const hit = cache.get(key);
   if (hit && hit.until > Date.now()) return hit.value;

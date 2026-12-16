@@ -12,6 +12,7 @@ type Data = {
     ads: AdRow[]; days: Array<{ date: string; spend: number; impressions: number; conversations: number }>;
     campaigns: Array<{ id: string; name: string; status: string; objective: string | null; dailyBudget: number | null; lifetimeBudget: number | null }> };
   crm: Crm[]; crmDays: Array<{ date: string; chats: number; orders: number }>;
+  accounts?: Array<{ accountId: string; label: string; niche: string | null; isMain: boolean }>; cuenta?: string | null;
 };
 type Totals = { spend: number; impressions: number; clicks: number; linkClicks: number; conversations: number; chats: number; orders: number; paid: number; revenue: number };
 
@@ -28,16 +29,25 @@ export default function MetaAdsView() {
   const [range, setRange] = useState<{ from: string; to: string } | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const load = async (next?: { from: string; to: string }) => {
+  const [cuenta, setCuenta] = useState<string | null>(null);
+  const load = async (next?: { from: string; to: string }, acc: string | null = cuenta) => {
     setLoading(true); setError(null);
-    const query = next ? `?from=${next.from}&to=${next.to}` : "";
+    const q = new URLSearchParams();
+    if (next) { q.set("from", next.from); q.set("to", next.to); }
+    if (acc) q.set("cuenta", acc);
+    const query = q.toString() ? `?${q}` : "";
     const response = await fetch(`/api/meta-ads${query}`, { cache: "no-store" });
     const payload = await response.json().catch(() => null);
     setLoading(false);
     if (!response.ok) { setError(payload?.error ?? "No se pudo cargar."); return; }
     setData(payload); setRange({ from: payload.range.from, to: payload.range.to });
+    if (payload.cuenta) { setCuenta(payload.cuenta); try { localStorage.setItem("metricas-cuenta", payload.cuenta); } catch { /* sin almacenamiento */ } }
   };
-  useEffect(() => { void load(); }, []);
+  useEffect(() => {
+    let saved: string | null = null;
+    try { saved = new URLSearchParams(window.location.search).get("cuenta") ?? localStorage.getItem("metricas-cuenta"); } catch { /* sin almacenamiento */ }
+    void load(undefined, saved);
+  }, []);
   const today = data?.range.today ?? "";
   const presets = today ? [
     ["Hoy", today, today], ["Ayer", shift(today, -1), shift(today, -1)], ["7 días", shift(today, -6), today],
@@ -74,6 +84,9 @@ export default function MetaAdsView() {
   return <main className="app-shell"><AppSidebar /><section className="crm-page meta-page">
     <header className="module-head"><div><p>MI NEGOCIO</p><h1>Métricas Meta</h1>
       <span>Datos directos de tu cuenta publicitaria, cruzados con los chats y ventas reales del CRM.{data?.meta.timezone ? ` Zona horaria de la cuenta: ${data.meta.timezone}.` : ""}</span></div></header>
+    {(data?.accounts?.length ?? 0) > 1 && <div className="meta-range meta-accounts" role="group" aria-label="Cuenta publicitaria"><em style={{ fontStyle: "normal" }}>🗂 Cuenta:</em>
+      {data!.accounts!.map((a) => <button key={a.accountId} className={data?.cuenta === a.accountId ? "on" : ""} aria-pressed={data?.cuenta === a.accountId} disabled={loading}
+        onClick={() => { setCuenta(a.accountId); void load(range ?? undefined, a.accountId); }}>{a.isMain ? "Principal" : a.label}{a.niche ? ` · ${a.niche}` : ""}</button>)}</div>}
     <div className="meta-range">{presets.map(([label, from, to]) => <button key={label} className={range?.from === from && range?.to === to ? "on" : ""} onClick={() => void load({ from, to })}>{label}</button>)}
       {range && <span className="meta-dates"><input type="date" value={range.from} max={range.to} onChange={(e) => setRange({ ...range, from: e.target.value })} /> a <input type="date" value={range.to} min={range.from} max={today} onChange={(e) => setRange({ ...range, to: e.target.value })} /><button onClick={() => range && void load(range)}>Ver</button></span>}
       {loading && <em>Cargando…</em>}</div>
