@@ -3,9 +3,9 @@ import { db } from "@/lib/database";
 import { getSession } from "@/lib/auth";
 import { aiConfigured } from "@/lib/ai-provider";
 import { geminiJson, text as cleanText } from "@/lib/gemini";
-import { adCopyPrompt, bestTests, CAMPAIGN_LIMITS, compareMedia, parseCampaign, parseFingerprint, parsePostId, parsePreset, spendEstimate, type AdResult } from "@/lib/meta-campaign-rules";
+import { adCopyPrompt, bestTests, CAMPAIGN_LIMITS, compareMedia, MARKETERO, parseCampaign, parseDriveLink, parseFingerprint, parseMessages, parsePostId, parsePreset, spendEstimate, type AdResult, type CampaignInput } from "@/lib/meta-campaign-rules";
 import { listAccounts, mainAccountId, resolveAccount } from "@/lib/meta-accounts";
-import { accountInfo, adPostId, adsResults, createPausedCampaign, createScaleCampaign, searchLocations, setCampaignStatus } from "@/lib/meta-campaigns";
+import { accountInfo, addMarketeroAd, adPostId, adsResults, createMarketeroShell, createPausedCampaign, createScaleCampaign, driveDownload, driveFolderList, searchLocations, setCampaignStatus, setGroupStatus } from "@/lib/meta-campaigns";
 
 // Subir campaña a Meta (anuncios que abren WhatsApp). Solo administradores.
 // Crear = queda en PAUSA (no gasta). Activar exige confirmar el presupuesto diario exacto.
@@ -50,8 +50,10 @@ export async function GET(request: NextRequest) {
         locations, primary_text AS "primaryText", headline, media_kind AS "mediaKind", media_name AS "mediaName", media_thumb AS "thumb", status, error,
         ai_generated AS "aiGenerated", repeated_media AS "repeatedMedia", purpose, post_id AS "postId",
         (SELECT s.name FROM meta_campaigns s WHERE s.id = meta_campaigns.source_campaign_id) AS "sourceName",
-        meta_campaign_id AS "metaCampaignId", meta_ad_id AS "metaAdId", created_by AS "createdBy", created_at AS "createdAt", activated_at AS "activatedAt"
-      FROM meta_campaigns WHERE COALESCE(ad_account_id, ${mainAccountId()}) = ${selectedId} ORDER BY created_at DESC LIMIT 50`,
+        meta_campaign_id AS "metaCampaignId", meta_ad_id AS "metaAdId", created_by AS "createdBy", created_at AS "createdAt", activated_at AS "activatedAt",
+        group_id::text AS "groupId", structure, (SELECT g.name FROM meta_campaign_groups g WHERE g.id = meta_campaigns.group_id) AS "groupName",
+        (SELECT g.goal FROM meta_campaign_groups g WHERE g.id = meta_campaigns.group_id) AS "groupGoal"
+      FROM meta_campaigns WHERE COALESCE(ad_account_id, ${mainAccountId()}) = ${selectedId} ORDER BY created_at DESC LIMIT 80`,
     presetsQuery(),
   ]);
   const accounts = (await listAccounts()).filter((a) => a.active && a.mode === "MANAGE");
@@ -101,6 +103,21 @@ async function jsonAction(request: NextRequest, user: { name: string }) {
     } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "La IA no respondió." }, { status: 502 }); }
   }
 
+  // Videos desde Google Drive: un enlace de archivo o de carpeta compartida.
+  if (action === "driveList") {
+    const links = String(body.links ?? "").split(/\s+/).map((l) => l.trim()).filter(Boolean).slice(0, 20);
+    const items: { id: string; name: string }[] = [];
+    const errors: string[] = [];
+    for (const link of links) {
+      const parsed = parseDriveLink(link);
+      if (!parsed) { errors.push(`No es un enlace de Google Drive: ${link.slice(0, 60)}`); continue; }
+      if (parsed.kind === "file") { items.push({ id: parsed.id, name: `Video de Drive ${items.length + 1}.mp4` }); continue; }
+      try { const found = await driveFolderList(parsed.id); if (!found.length) errors.push("La carpeta no tiene videos o no está compartida con “Cualquier persona con el enlace”."); items.push(...found); }
+      catch (e) { errors.push(e instanceof Error ? e.message : "No se pudo leer la carpeta."); }
+    }
+    return NextResponse.json({ items: items.slice(0, MARKETERO.maxVideos), errors });
+  }
+
   // Configuraciones guardadas.
   if (action === "savePreset") {
     const parsed = parsePreset(body);
@@ -126,6 +143,26 @@ async function jsonAction(request: NextRequest, user: { name: string }) {
   const creds = target.creds;
   if (!creds.ok) return NextResponse.json({ error: `Falta configurar en EasyPanel: ${creds.missing.join(", ")}.` }, { status: 400 });
   const accountId = target.account?.accountId ?? mainAccountId();
+
+  // CAMPAÑA DEL MARKETERO (1-1-4): primero la campaña y el conjunto; luego el navegador sube cada video con "mkAd".
+  if (action === "mkStart") {
+    if (!creds.pageId) return NextResponse.json({ error: "Esta cuenta no tiene página elegida. Ponla en “Cuentas publicitarias”." }, { status: 400 });
+    const parsed = parseCampaign({ ...body, mediaKind: "VIDEO" });
+    if (!parsed.ok) return NextResponse.json({ error: parsed.errors.join(" ") }, { status: 400 });
+    const input = { ...parsed.value, ...parseMessages(body, parsed.value.name) };
+    let currency: string | null = null;
+    try { currency = (await accountInfo(creds)).currency || null; } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "No se pudo leer la cuenta." }, { status: 502 }); }
+    const [group] = await db()`INSERT INTO meta_campaign_groups (name, ad_account_id, input, currency, created_by)
+      VALUES (${input.name}, ${accountId}, ${JSON.stringify(input)}::text::jsonb, ${currency}, ${user.name}) RETURNING id::text AS id`;
+    const saveShell = (sh: { campaignId?: string; adsetId?: string; goal?: string }) =>
+      db()`UPDATE meta_campaign_groups SET meta_campaign_id=${sh.campaignId ?? null}, meta_adset_id=${sh.adsetId ?? null}, goal=${sh.goal ?? null}, updated_at=now() WHERE id=${group.id}::uuid`.then(() => undefined);
+    const result = await createMarketeroShell(creds, input, saveShell);
+    await saveShell(result.shell);
+    await db()`UPDATE meta_campaign_groups SET status=${result.error ? "ERROR" : "PAUSED"}, error=${result.error}, updated_at=now() WHERE id=${group.id}::uuid`;
+    await audit("META_MARKETERO_START", { id: group.id, name: input.name, dailyBudget: input.dailyBudget, goal: result.shell.goal ?? null, error: result.error }, user.name);
+    if (result.error) return NextResponse.json({ error: `${result.error}${result.shell.campaignId ? " (Lo creado quedó en pausa: no gasta.)" : ""}` }, { status: 502 });
+    return NextResponse.json({ ok: true, groupId: group.id, goal: result.shell.goal });
+  }
 
   // ESCALA: nueva campaña que reusa la publicación (Post ID) de un testeo ganador o una pegada a mano. Queda en pausa.
   if (action === "scale") {
@@ -157,9 +194,27 @@ async function jsonAction(request: NextRequest, user: { name: string }) {
   }
 
   // Activar / pausar una campaña ya creada.
-  const rows = await db()`SELECT id::text AS id, name, daily_budget::float AS "dailyBudget", days, status, meta_campaign_id AS c, meta_adset_id AS s, meta_ad_id AS a FROM meta_campaigns WHERE id = ${String(body.id ?? "")}::uuid`.catch(() => []);
+  const rows = await db()`SELECT id::text AS id, name, daily_budget::float AS "dailyBudget", days, status, meta_campaign_id AS c, meta_adset_id AS s, meta_ad_id AS a,
+    group_id::text AS "groupId" FROM meta_campaigns WHERE id = ${String(body.id ?? "")}::uuid`.catch(() => []);
   const row = rows[0];
   if (!row) return NextResponse.json({ error: "Campaña no encontrada." }, { status: 404 });
+  // Campaña del marketero: se activa o pausa entera (sus 4 anuncios, el conjunto y la campaña).
+  if (row.groupId && (action === "activate" || action === "pause")) {
+    const [g] = await db()`SELECT name, meta_campaign_id AS c, meta_adset_id AS s, (input->>'dailyBudget')::float AS "dailyBudget", (input->>'days')::int AS days, status FROM meta_campaign_groups WHERE id=${row.groupId}::uuid`;
+    const ads = await db()`SELECT meta_ad_id AS a FROM meta_campaigns WHERE group_id=${row.groupId}::uuid AND meta_ad_id IS NOT NULL AND status <> 'ERROR'`;
+    if (!g?.c || !g?.s || !ads.length) return NextResponse.json({ error: "Esta campaña no terminó de crearse en Meta." }, { status: 409 });
+    if (action === "activate" && (body.acceptSpend !== true || Number(body.confirmDaily) !== Number(g.dailyBudget)))
+      return NextResponse.json({ error: "Confirma el presupuesto diario para activar." }, { status: 409 });
+    const status = action === "activate" ? "ACTIVE" : "PAUSED";
+    try { await setGroupStatus(creds, g.c, g.s, ads.map((x) => String(x.a)), status); }
+    catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "Meta no hizo el cambio." }, { status: 502 }); }
+    await db()`UPDATE meta_campaign_groups SET status=${status}, updated_at=now() WHERE id=${row.groupId}::uuid`;
+    await db()`UPDATE meta_campaigns SET status=${status}, updated_at=now(), activated_at=CASE WHEN ${status}='ACTIVE' THEN now() ELSE activated_at END,
+      activated_by=CASE WHEN ${status}='ACTIVE' THEN ${user.name} ELSE activated_by END WHERE group_id=${row.groupId}::uuid AND status <> 'ERROR'`;
+    await audit(action === "activate" ? "META_MARKETERO_ACTIVATE" : "META_MARKETERO_PAUSE", { group: row.groupId, name: g.name, dailyBudget: g.dailyBudget, ads: ads.length,
+      ...(action === "activate" ? { estimate: spendEstimate(Number(g.dailyBudget), g.days ?? null) } : {}) }, user.name);
+    return NextResponse.json({ ok: true });
+  }
   if (!row.c || !row.s || !row.a) return NextResponse.json({ error: "Esta campaña no terminó de crearse en Meta." }, { status: 409 });
   if (action === "activate") {
     if (row.status === "ACTIVE") return NextResponse.json({ ok: true });
@@ -197,6 +252,7 @@ export async function POST(request: NextRequest) {
   const accountId = target.account?.accountId ?? mainAccountId();
   const raw: Record<string, unknown> = {};
   form.forEach((value, key) => { if (typeof value === "string") raw[key] = value; });
+  if (raw.action === "mkAd") return marketeroAd(form, raw, creds, accountId, user.name);
   const parsed = parseCampaign(raw);
   if (!parsed.ok) return NextResponse.json({ error: parsed.errors.join(" ") }, { status: 400 });
   const input = parsed.value;
@@ -232,5 +288,44 @@ export async function POST(request: NextRequest) {
   await db()`UPDATE meta_campaigns SET status=${result.error ? "ERROR" : "PAUSED"}, error=${result.error}, updated_at=now() WHERE id=${row.id}::uuid`;
   await audit("META_CAMPAIGN_CREATE", { id: row.id, name: input.name, dailyBudget: input.dailyBudget, currency, error: result.error, metaCampaignId: result.ids.campaignId ?? null, repeated: repeats.length > 0 }, user.name);
   if (result.error) return NextResponse.json({ error: `${result.error}${result.ids.campaignId ? " (Lo creado quedó en pausa: no gasta.)" : ""}`, id: row.id }, { status: 502 });
+  return NextResponse.json({ ok: true, id: row.id });
+}
+
+/** Un video de la campaña del marketero: se sube y se crea su anuncio dentro del conjunto (en pausa). Archivo subido o video de Drive. */
+async function marketeroAd(form: FormData, raw: Record<string, unknown>, creds: Extract<Awaited<ReturnType<typeof resolveAccount>>["creds"], { ok: true }>, accountId: string, actor: string) {
+  const [group] = await db()`SELECT id::text AS id, name, input, currency, meta_campaign_id AS c, meta_adset_id AS s, ad_account_id AS account
+    FROM meta_campaign_groups WHERE id=${String(raw.groupId ?? "")}::uuid`.catch(() => []);
+  if (!group || group.account !== accountId) return NextResponse.json({ error: "Campaña del marketero no encontrada." }, { status: 404 });
+  if (!group.c || !group.s) return NextResponse.json({ error: "La campaña no terminó de crearse en Meta." }, { status: 409 });
+  const input = group.input as CampaignInput & { welcome: string; prefill: string };
+  const adName = String(raw.adName ?? "video").trim().slice(0, 80) || "video";
+  let file = form.get("media");
+  try {
+    if (!(file instanceof File) || !file.size) {
+      const driveId = String(raw.driveId ?? "");
+      if (!/^[A-Za-z0-9_-]{10,}$/.test(driveId)) return NextResponse.json({ error: "Sube el video o pega su enlace de Drive." }, { status: 400 });
+      file = await driveDownload(driveId, String(raw.driveName ?? adName).slice(0, 120));
+    }
+  } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "No se pudo descargar de Drive." }, { status: 400 }); }
+  if (!file.type.startsWith("video/")) return NextResponse.json({ error: `“${file.name}” no es un video.` }, { status: 400 });
+  if (file.size > CAMPAIGN_LIMITS.maxVideoMb * 1024 * 1024) return NextResponse.json({ error: `“${file.name}” pesa más de ${CAMPAIGN_LIMITS.maxVideoMb} MB.` }, { status: 400 });
+  const sha = Buffer.from(await crypto.subtle.digest("SHA-256", await file.arrayBuffer())).toString("hex");
+  const fingerprint = parseFingerprint(raw.fingerprint);
+  const repeats = await findRepeats(sha, fingerprint, accountId);
+  if (repeats.length && raw.allowRepeat !== "true")
+    return NextResponse.json({ error: `“${file.name}” ya se usó en “${repeats[0].name}”. Quítalo o marca “Usar aunque se repitan”.`, repeats }, { status: 409 });
+  const thumb = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(String(raw.thumb ?? "")) && String(raw.thumb).length < 60_000 ? String(raw.thumb) : null;
+  const [row] = await db()`INSERT INTO meta_campaigns (name, daily_budget, currency, days, age_min, age_max, gender, locations, primary_text, headline, media_kind, media_name, created_by,
+      media_sha, media_fingerprint, media_thumb, ai_generated, repeated_media, ad_account_id, group_id, structure, meta_campaign_id, meta_adset_id)
+    VALUES (${`${group.name} · ${adName}`}, ${input.dailyBudget}, ${group.currency}, ${input.days}, ${input.ageMin}, ${input.ageMax}, ${input.gender}, ${JSON.stringify(input.locations)}::text::jsonb,
+      ${input.primaryText}, ${input.headline || null}, 'VIDEO', ${file.name.slice(0, 200)}, ${actor}, ${sha}, ${fingerprint.join(",") || null}, ${thumb}, ${raw.aiGenerated === "true"},
+      ${repeats.length > 0}, ${accountId}, ${group.id}::uuid, 'MARKETERO', ${group.c}, ${group.s}) RETURNING id::text AS id`;
+  const save = (ids: { creativeId?: string; adId?: string; videoId?: string }) =>
+    db()`UPDATE meta_campaigns SET meta_creative_id=${ids.creativeId ?? null}, meta_ad_id=${ids.adId ?? null}, meta_video_id=${ids.videoId ?? null}, updated_at=now() WHERE id=${row.id}::uuid`.then(() => undefined);
+  const result = await addMarketeroAd(creds, String(group.s), { ...input, adName }, file, save);
+  await save(result.ids);
+  await db()`UPDATE meta_campaigns SET status=${result.error ? "ERROR" : "PAUSED"}, error=${result.error}, updated_at=now() WHERE id=${row.id}::uuid`;
+  await audit("META_MARKETERO_AD", { id: row.id, group: group.id, ad: adName, error: result.error }, actor);
+  if (result.error) return NextResponse.json({ error: `${adName}: ${result.error}` }, { status: 502 });
   return NextResponse.json({ ok: true, id: row.id });
 }

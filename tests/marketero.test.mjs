@@ -1,0 +1,49 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import ts from "typescript";
+
+function load(path) {
+  const source = readFileSync(new URL(path, import.meta.url), "utf8");
+  const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
+  const module = { exports: {} };
+  new Function("module", "exports", outputText)(module, module.exports);
+  return module.exports;
+}
+const r = load("../src/lib/meta-campaign-rules.ts");
+
+test("marketero: 1-1-4 y el resto a otra campaña", () => {
+  assert.deepEqual(r.splitIntoCampaigns([1, 2, 3, 4]).map((g) => g.length), [4]);
+  assert.deepEqual(r.splitIntoCampaigns([1, 2, 3, 4, 5, 6]).map((g) => g.length), [4, 2]);
+  assert.deepEqual(r.splitIntoCampaigns([1, 2, 3, 4, 5, 6, 7, 8, 9]).map((g) => g.length), [4, 4, 1]);
+  assert.deepEqual(r.splitIntoCampaigns([]), []);
+  assert.equal(r.groupName("javon toshelli", 0, 1), "javon toshelli");
+  assert.equal(r.groupName("javon toshelli", 1, 2), "javon toshelli 2");
+});
+
+test("marketero: 11 ubicaciones en Facebook e Instagram", () => {
+  const p = r.marketeroPlacements();
+  assert.deepEqual(p.publisher_platforms, ["facebook", "instagram"]);
+  assert.equal(p.facebook_positions.length + p.instagram_positions.length, 11);
+});
+
+test("marketero: mensajes de WhatsApp", () => {
+  const m = r.parseMessages({ welcome: "", prefill: "quiero mas informacion acerca del jabón Teoshellí" }, "x");
+  assert.equal(m.welcome, "¡Hola! ¿Cómo podemos ayudarte?");
+  assert.equal(m.prefill, "quiero mas informacion acerca del jabón Teoshellí");
+  assert.equal(r.parseMessages({}, "Jabón Teoshellí").prefill, "Hola, quiero más información de Jabón Teoshellí");
+  assert.ok(r.parseMessages({ prefill: "x".repeat(200) }, "y").prefill.length <= 80);
+  const spec = r.welcomeMessageSpec("Hola", "Quiero info");
+  assert.equal(spec.text_format.message.autofill_message.content, "Quiero info");
+  assert.equal(spec.text_format.customer_action_type, "autofill_message");
+});
+
+test("marketero: enlaces de Drive", () => {
+  assert.deepEqual(r.parseDriveLink("https://drive.google.com/file/d/1AbCdEfGhIjKlMnOp/view?usp=sharing"), { kind: "file", id: "1AbCdEfGhIjKlMnOp" });
+  assert.deepEqual(r.parseDriveLink("https://drive.google.com/open?id=1AbCdEfGhIjKlMnOp"), { kind: "file", id: "1AbCdEfGhIjKlMnOp" });
+  assert.deepEqual(r.parseDriveLink("https://drive.google.com/drive/folders/1FoLdErIdXyZ123?usp=drive_link"), { kind: "folder", id: "1FoLdErIdXyZ123" });
+  assert.equal(r.parseDriveLink("https://evil.com/file/d/1AbCdEfGhIjKlMnOp"), null);
+  const html = '<a href="https://drive.google.com/file/d/1VideoOne1234/view?usp=drive_web"><div class="flip-entry-title">video 1.mp4</div></a>'
+    + '<a href="https://drive.google.com/file/d/1PhotoTwo1234/view"><div class="flip-entry-title">foto.jpg</div></a>';
+  assert.deepEqual(r.driveFolderVideos(html), [{ id: "1VideoOne1234", name: "video 1.mp4" }]);
+});

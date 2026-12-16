@@ -153,3 +153,57 @@ export function bestTests<T extends { id: string; result: AdResult | null }>(row
   return rows.filter((r) => r.result && r.result.conversations >= minConversations && r.result.costPerConversation !== null)
     .sort((a, b) => a.result!.costPerConversation! - b.result!.costPerConversation!).map((r) => r.id);
 }
+
+// ── Campaña del marketero (estructura 1-1-4) ────────────────────────────────
+// 1 campaña de Ventas con presupuesto de campaña (Advantage+) → 1 conjunto (mensajes a WhatsApp, compras por mensajes)
+// → hasta 4 anuncios (un video cada uno). Si hay más videos, se crean más campañas iguales con el resto.
+export const MARKETERO = { adsPerCampaign: 4, maxVideos: 20, maxWelcome: 300, maxPrefill: 80, defaultWelcome: "¡Hola! ¿Cómo podemos ayudarte?" };
+
+/** Reparte los videos en campañas de hasta 4: 6 videos → [4, 2]. */
+export function splitIntoCampaigns<T>(items: T[], perCampaign = MARKETERO.adsPerCampaign): T[][] {
+  const groups: T[][] = [];
+  for (let i = 0; i < items.length; i += perCampaign) groups.push(items.slice(i, i + perCampaign));
+  return groups;
+}
+/** Nombre de cada campaña: si hay una sola, el nombre tal cual; si hay varias, "Nombre 1", "Nombre 2"… */
+export const groupName = (name: string, index: number, total: number) => (total > 1 ? `${name} ${index + 1}` : name);
+
+/** Ubicaciones del marketero: Facebook e Instagram, 11 ubicaciones (feeds, stories, reels, búsqueda y explorar). Sin Audience Network, Messenger ni Threads. */
+export function marketeroPlacements() {
+  return {
+    publisher_platforms: ["facebook", "instagram"],
+    facebook_positions: ["feed", "story", "facebook_reels", "search"],
+    instagram_positions: ["stream", "story", "reels", "explore", "explore_home", "ig_search", "profile_feed"],
+  };
+}
+
+/** Mensaje de bienvenida de WhatsApp + mensaje que el cliente ya tiene escrito al abrir el chat. */
+export function welcomeMessageSpec(welcome: string, prefill: string) {
+  return {
+    type: "VISUAL_EDITOR", version: 2, landing_screen_type: "welcome_message", media_type: "text",
+    text_format: { customer_action_type: "autofill_message", message: { text: welcome, autofill_message: { content: prefill } } },
+  };
+}
+export function parseMessages(raw: Record<string, unknown>, campaignName: string) {
+  const welcome = String(raw.welcome ?? "").trim().slice(0, MARKETERO.maxWelcome) || MARKETERO.defaultWelcome;
+  const prefill = (String(raw.prefill ?? "").trim() || `Hola, quiero más información de ${campaignName}`).slice(0, MARKETERO.maxPrefill);
+  return { welcome, prefill };
+}
+
+/** Enlaces de Google Drive: archivo ("/file/d/ID", "open?id=ID", "uc?id=ID") o carpeta ("/folders/ID"). */
+export function parseDriveLink(url: string): { kind: "file" | "folder"; id: string } | null {
+  const t = url.trim();
+  if (!/^https:\/\/(drive|docs)\.google\.com\//.test(t)) return null;
+  const folder = t.match(/\/folders\/([A-Za-z0-9_-]{10,})/);
+  if (folder) return { kind: "folder", id: folder[1] };
+  const file = t.match(/\/file\/d\/([A-Za-z0-9_-]{10,})/) ?? t.match(/[?&]id=([A-Za-z0-9_-]{10,})/);
+  return file ? { kind: "file", id: file[1] } : null;
+}
+export const driveDownloadUrl = (id: string) => `https://drive.usercontent.google.com/download?id=${encodeURIComponent(id)}&export=download&confirm=t`;
+/** Videos de una carpeta pública de Drive (vista embebida). */
+export function driveFolderVideos(html: string): { id: string; name: string }[] {
+  const seen = new Map<string, string>();
+  const re = /href="https:\/\/drive\.google\.com\/file\/d\/([A-Za-z0-9_-]{10,})\/[^"]*"[\s\S]*?class="flip-entry-title">([^<]+)</g;
+  for (let m = re.exec(html); m; m = re.exec(html)) if (!seen.has(m[1])) seen.set(m[1], m[2].trim());
+  return [...seen].map(([id, name]) => ({ id, name })).filter((f) => /\.(mp4|mov|m4v|webm)$/i.test(f.name));
+}

@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import AppSidebar from "@/components/AppSidebar";
 import { Help, Hero, Kpi, useJson } from "@/components/secciones/kit";
-import { spendEstimate, type AdResult, type Location } from "@/lib/meta-campaign-rules";
+import { groupName, MARKETERO, spendEstimate, splitIntoCampaigns, type AdResult, type Location } from "@/lib/meta-campaign-rules";
 import { analyzeMedia, fileSha, type MediaAnalysis } from "@/lib/media-fingerprint";
 import { formatMoney } from "@/lib/money";
 import { sendForm, sendJson } from "@/lib/api-client";
@@ -11,7 +11,7 @@ import { sendForm, sendJson } from "@/lib/api-client";
 // Filtro de videos repetidos, configuraciones guardadas y título/texto con IA cuando se dejan vacíos.
 type Campaign = { id: string; name: string; dailyBudget: number; currency: string | null; days: number | null; ageMin: number; ageMax: number; gender: string;
   locations: Location[]; primaryText: string; headline: string | null; mediaKind: string; mediaName: string | null; thumb: string | null; status: string; error: string | null;
-  aiGenerated: boolean; repeatedMedia: boolean; purpose: "TEST" | "SCALE"; postId: string | null; sourceName: string | null; result: AdResult | null; metaCampaignId: string | null; metaAdId: string | null; createdBy: string | null; createdAt: string; activatedAt: string | null };
+  aiGenerated: boolean; repeatedMedia: boolean; purpose: "TEST" | "SCALE"; postId: string | null; sourceName: string | null; result: AdResult | null; metaCampaignId: string | null; metaAdId: string | null; groupId: string | null; structure: string | null; groupName: string | null; groupGoal: string | null; createdBy: string | null; createdAt: string; activatedAt: string | null };
 type Preset = { id: string; name: string; dailyBudget: number; days: number | null; ageMin: number; ageMax: number; gender: string; locations: Location[];
   mediaKind: "VIDEO" | "IMAGE"; aiAuto: boolean; aiNotes: string; isDefault: boolean; purpose: "TEST" | "SCALE" };
 type Repeat = { id: string; name: string; createdAt: string; status: string; thumb: string | null; kind: "IDENTICAL" | "SIMILAR"; distance: number };
@@ -22,6 +22,10 @@ type Data = { accounts: AccountOpt[]; selected: AccountOpt | null; configured: b
 const STATUS: Record<string, [string, string]> = { CREATING: ["creando…", "blue"], PAUSED: ["en pausa · no gasta", "warn"], ACTIVE: ["activa · gastando", ""], ERROR: ["con error", "bad"] };
 const date = (iso: string) => new Date(iso).toLocaleString("es-PE", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "America/Lima" });
 const PERU: Location = { key: "PE", name: "Todo Perú", type: "country" };
+type MkItem = { key: string; name: string; file?: File; driveId?: string; analysis?: MediaAnalysis | null; repeated?: boolean; state: "ready" | "checking" | "uploading" | "ok" | "error"; error?: string };
+const MK_SETTINGS = ["🎯 Objetivo: Ventas · presupuesto de campaña (Advantage+)", "💬 Conversión: mensajes a WhatsApp · maximizar compras por mensajes",
+  "📱 Facebook e Instagram · 11 ubicaciones (feeds, stories, reels, búsqueda, explorar)", "🎬 Una sola imagen o video · sin mejoras Advantage+ · sin multianunciante",
+  "👋 Bienvenida y mensaje predefinido de WhatsApp"];
 
 export default function MetaCampanasView() {
   // Cuenta publicitaria elegida (por nicho). Se recuerda en este navegador; ?cuenta= en la dirección manda.
@@ -35,7 +39,15 @@ export default function MetaCampanasView() {
   const accountParam = data?.selected?.accountId ?? "";
   const [name, setName] = useState("");
   const [mediaKind, setMediaKind] = useState<"VIDEO" | "IMAGE">("VIDEO");
-  const [purpose, setPurpose] = useState<"TEST" | "SCALE">("TEST");
+  const [purpose, setPurpose] = useState<"TEST" | "SCALE" | "MARKETERO">("TEST");
+  // Campaña del marketero (1-1-4): varios videos, 4 por campaña.
+  const [mkItems, setMkItems] = useState<MkItem[]>([]);
+  const [welcome, setWelcome] = useState(MARKETERO.defaultWelcome);
+  const [prefill, setPrefill] = useState("");
+  const [driveLinks, setDriveLinks] = useState("");
+  const [mkAllowRepeat, setMkAllowRepeat] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
+  const mkInput = useRef<HTMLInputElement>(null);
   const [sourceId, setSourceId] = useState("");
   const [postIdInput, setPostIdInput] = useState("");
   const formTop = useRef<HTMLDivElement>(null);
@@ -79,7 +91,7 @@ export default function MetaCampanasView() {
 
   // ── Configuraciones guardadas ──
   const applyPreset = (p: Preset) => {
-    setPresetId(p.id); setPresetName(p.name); setPresetDefault(p.isDefault); setPurpose(p.purpose ?? "TEST");
+    setPresetId(p.id); setPresetName(p.name); setPresetDefault(p.isDefault); setPurpose(p.purpose === "SCALE" ? "SCALE" : purpose === "MARKETERO" ? "MARKETERO" : "TEST");
     setDailyBudget(String(p.dailyBudget)); setDays(p.days ? String(p.days) : ""); setAgeMin(String(p.ageMin)); setAgeMax(String(p.ageMax));
     setGender(p.gender); setLocations(p.locations.length ? p.locations : [PERU]); setAiAuto(p.aiAuto); setAiNotes(p.aiNotes);
     if (p.mediaKind !== mediaKind) { setMediaKind(p.mediaKind); clearFile(); }
@@ -92,7 +104,7 @@ export default function MetaCampanasView() {
     const n = presetName.trim() || window.prompt("Nombre de esta configuración (ej.: Perú 20 soles · 7 días):", "")?.trim();
     if (!n) return;
     setBusy(true);
-    const { ok, res } = await post({ action: "savePreset", presetName: n, purpose, dailyBudget, days, ageMin, ageMax, gender, locations, mediaKind, aiAuto, aiNotes, isDefault: presetDefault });
+    const { ok, res } = await post({ action: "savePreset", presetName: n, purpose: purpose === "SCALE" ? "SCALE" : "TEST", dailyBudget, days, ageMin, ageMax, gender, locations, mediaKind, aiAuto, aiNotes, isDefault: presetDefault });
     setBusy(false);
     setNotice(ok ? `Listo: configuración “${n}” guardada.` : res?.error || "No se pudo guardar.");
     if (ok) { setPresetName(n); void reload(); }
@@ -123,7 +135,8 @@ export default function MetaCampanasView() {
   const runAi = async (onlyEmpty: boolean) => {
     if (!data?.aiReady) { setNotice("La IA no está configurada en el CRM."); return null; }
     setNotice("✨ La IA está mirando el video y escribiendo…");
-    const { ok, res } = await post({ action: "ai", name, mediaKind, notes: aiNotes, frames: analysis?.frames ?? [] });
+    const frames = purpose === "MARKETERO" ? mkItems.find((i) => i.analysis)?.analysis?.frames ?? [] : analysis?.frames ?? [];
+    const { ok, res } = await post({ action: "ai", name, mediaKind: purpose === "MARKETERO" ? "VIDEO" : mediaKind, notes: aiNotes, frames });
     if (!ok) { setNotice(res?.error || "La IA no respondió."); return null; }
     const next = { headline: onlyEmpty && headline.trim() ? headline : res.headline as string, primaryText: onlyEmpty && primaryText.trim() ? primaryText : res.primaryText as string };
     setHeadline(next.headline); setPrimaryText(next.primaryText); setAiUsed(true);
@@ -167,6 +180,80 @@ export default function MetaCampanasView() {
     setName(""); clearFile(); setPrimaryText(""); setHeadline(""); setAiUsed(false); void reload();
   };
 
+  // ── Campaña del marketero (1-1-4) ──
+  const addMkFiles = async (files: FileList | File[] | null) => {
+    const videos = Array.from(files ?? []).filter((f) => f.type.startsWith("video/"));
+    if (!videos.length) { setNotice("Arrastra videos (MP4). Las imágenes no entran en la campaña del marketero."); return; }
+    const room = MARKETERO.maxVideos - mkItems.length;
+    const fresh: MkItem[] = videos.slice(0, room).map((f, i) => ({ key: `${Date.now()}-${i}-${f.name}`, name: f.name, file: f, state: "checking" }));
+    if (videos.length > room) setNotice(`Máximo ${MARKETERO.maxVideos} videos a la vez.`);
+    setMkItems((prev) => [...prev, ...fresh]);
+    for (const item of fresh) {
+      try {
+        const [a, s] = await Promise.all([analyzeMedia(item.file!), fileSha(item.file!)]);
+        const { res } = await post({ action: "check", sha: s, fingerprint: a.fingerprint.join(",") });
+        setMkItems((prev) => prev.map((x) => x.key === item.key ? { ...x, analysis: a, repeated: (res?.repeats ?? []).length > 0, state: "ready" } : x));
+      } catch { setMkItems((prev) => prev.map((x) => x.key === item.key ? { ...x, state: "ready" } : x)); }
+    }
+  };
+  const addDrive = async () => {
+    if (!driveLinks.trim()) return;
+    setBusy(true); setNotice("Buscando los videos en tu Drive…");
+    const { ok, res } = await post({ action: "driveList", links: driveLinks });
+    setBusy(false);
+    if (!ok) { setNotice(res?.error || "No se pudo leer Drive."); return; }
+    const items: MkItem[] = (res.items as { id: string; name: string }[]).slice(0, MARKETERO.maxVideos - mkItems.length)
+      .map((d) => ({ key: `drive-${d.id}`, name: d.name, driveId: d.id, state: "ready" }));
+    setMkItems((prev) => [...prev, ...items.filter((i) => !prev.some((p) => p.key === i.key))]);
+    setDriveLinks("");
+    setNotice(items.length ? `Listo: ${items.length} video(s) de Drive agregados.${res.errors?.length ? ` ${res.errors.join(" ")}` : ""}` : (res.errors ?? []).join(" ") || "No encontré videos en ese enlace.");
+  };
+  const moveMk = (key: string, dir: -1 | 1) => setMkItems((prev) => {
+    const i = prev.findIndex((x) => x.key === key), j = i + dir;
+    if (i < 0 || j < 0 || j >= prev.length) return prev;
+    const next = [...prev]; [next[i], next[j]] = [next[j], next[i]]; return next;
+  });
+  const mkGroups = splitIntoCampaigns(mkItems);
+  const createMarketero = async () => {
+    const pending = mkItems.filter((i) => i.state !== "ok");
+    if (!pending.length) { setNotice("Agrega los videos."); return; }
+    if (pending.some((i) => i.repeated) && !mkAllowRepeat) { setNotice("Hay videos que ya usaste (🔁). Quítalos o marca “Usar aunque se repitan”."); return; }
+    let texts = { headline, primaryText };
+    if (!primaryText.trim() || (!headline.trim() && aiAuto)) {
+      if (!aiAuto) { setNotice("Escribe el texto del anuncio o activa la IA."); return; }
+      setBusy(true); const generated = await runAi(true); setBusy(false);
+      if (!generated) return;
+      texts = generated;
+    }
+    const groups = splitIntoCampaigns(pending);
+    const plan = groups.map((g, i) => `• ${groupName(name, i, groups.length)}: ${g.length} video(s)`).join("\n");
+    if (!window.confirm(`Se va a crear en Meta EN PAUSA (no gasta nada):\n\n${plan}\n\nCada campaña: ${cur(Number(dailyBudget) || 0)} por día · Ventas · mensajes a WhatsApp.\nMensaje predefinido: “${prefill || `Hola, quiero más información de ${name}`}”\n\n¿Continuar?`)) return;
+    setBusy(true);
+    let okCount = 0, failCount = 0;
+    for (const [gi, group] of groups.entries()) {
+      const gName = groupName(name, gi, groups.length);
+      setNotice(`Creando “${gName}” (${gi + 1} de ${groups.length})…`);
+      const start = await post({ action: "mkStart", name: gName, primaryText: texts.primaryText, headline: texts.headline, dailyBudget, days, ageMin, ageMax, gender, locations, welcome, prefill });
+      if (!start.ok) { setNotice(start.res?.error || "No se pudo crear la campaña."); failCount += group.length; continue; }
+      for (const [ai, item] of group.entries()) {
+        setMkItems((prev) => prev.map((x) => x.key === item.key ? { ...x, state: "uploading", error: undefined } : x));
+        setNotice(`Subiendo video ${ai + 1} de ${group.length} de “${gName}”… puede tardar 1 a 3 minutos por video, no cierres esta página.`);
+        const form = new FormData();
+        form.set("action", "mkAd"); form.set("accountId", accountParam); form.set("groupId", start.res.groupId); form.set("adName", `video ${ai + 1}`);
+        form.set("allowRepeat", String(mkAllowRepeat)); form.set("aiGenerated", String(aiUsed));
+        form.set("fingerprint", item.analysis?.fingerprint.join(",") ?? ""); form.set("thumb", item.analysis?.thumb ?? "");
+        if (item.file) form.set("media", item.file); else { form.set("driveId", item.driveId ?? ""); form.set("driveName", item.name); }
+        const r = await sendForm("/api/meta-campanas", form, { fallback: "No se pudo subir. Revisa tu conexión." });
+        if (r.ok) okCount++; else failCount++;
+        setMkItems((prev) => prev.map((x) => x.key === item.key ? { ...x, state: r.ok ? "ok" : "error", error: r.ok ? undefined : r.error ?? "Error" } : x));
+      }
+    }
+    setBusy(false);
+    setNotice(failCount ? `Se crearon ${okCount} anuncio(s) en pausa; ${failCount} con error (míralos abajo en la lista de videos).` : `Listo: ${okCount} anuncio(s) en ${groups.length} campaña(s), todo en pausa. Actívalas cuando quieras.`);
+    if (!failCount) { setName(""); setMkItems([]); setPrimaryText(""); setHeadline(""); setAiUsed(false); }
+    void reload();
+  };
+
   // ── Escala con Post ID ──
   const startScale = (c: Campaign) => {
     setPurpose("SCALE"); setSourceId(c.id); setPostIdInput("");
@@ -188,6 +275,20 @@ export default function MetaCampanasView() {
 
   const act = async (c: Campaign, action: "activate" | "pause") => {
     const est = spendEstimate(c.dailyBudget, c.days);
+    if (c.groupId) {
+      const n = data?.campaigns.filter((x) => x.groupId === c.groupId && x.status !== "ERROR").length ?? 0;
+      if (action === "activate") {
+        const typed = window.prompt(`Activar la campaña del marketero “${c.groupName}” (${n} anuncios) empieza a GASTAR:\n\n• ${cur(c.dailyBudget)} por día (para toda la campaña)\n• Hasta ${cur(est.total)} en ${est.basis}\n\nPara confirmar escribe el presupuesto diario (${c.dailyBudget}):`, "");
+        if (typed === null) return;
+        if (Number(typed.replace(",", ".")) !== c.dailyBudget) { setNotice("El monto no coincide. No se activó."); return; }
+      } else if (!window.confirm(`¿Pausar toda la campaña “${c.groupName}” (${n} anuncios)? Deja de gastar.`)) return;
+      setBusy(true); setNotice("");
+      const { ok, res } = await post({ id: c.id, action, acceptSpend: action === "activate", confirmDaily: c.dailyBudget });
+      setBusy(false);
+      setNotice(ok ? (action === "activate" ? "Listo: campaña del marketero activa con todos sus anuncios. Meta la revisa (hasta 24 h)." : "Listo: campaña en pausa.") : res?.error || "No se pudo.");
+      void reload();
+      return;
+    }
     if (action === "activate") {
       const typed = window.prompt(`Activar “${c.name}” empieza a GASTAR en tu cuenta de Meta:\n\n• ${cur(c.dailyBudget)} por día\n• Hasta ${cur(est.total)} en ${est.basis}\n\nPara confirmar escribe el presupuesto diario (${c.dailyBudget}):`);
       if (typed === null) return;
@@ -202,7 +303,8 @@ export default function MetaCampanasView() {
 
   const okCampaigns = data?.campaigns.filter((c) => c.status !== "ERROR") ?? [];
   const active = okCampaigns.filter((c) => c.status === "ACTIVE");
-  const dailyActive = active.reduce((s, c) => s + c.dailyBudget, 0);
+  // Las campañas del marketero tienen un solo presupuesto para sus 4 anuncios: se cuenta una vez.
+  const dailyActive = active.filter((c, i, a) => !c.groupId || a.findIndex((x) => x.groupId === c.groupId) === i).reduce((s, c) => s + c.dailyBudget, 0);
   const uniqueCreatives = okCampaigns.filter((c) => !c.repeatedMedia).length;
   const ready = !!data?.configured && !data.accountError;
   const blank = !primaryText.trim() || !headline.trim();
@@ -215,11 +317,14 @@ export default function MetaCampanasView() {
   const [listTab, setListTab] = useState("ALL");
   const presetSelected = data?.presets.find((p) => p.id === presetId);
   const resetPreset = () => { setPresetId(""); setPresetName(""); setPresetDefault(false); };
-  const todo: string[] = purpose === "SCALE"
+  const todo: string[] = purpose === "MARKETERO"
+    ? [!name.trim() && "ponle nombre", !mkItems.filter((i) => i.state !== "ok").length && "agrega los videos", mkItems.some((i) => i.state === "checking") && "espera la revisión de los videos",
+      mkItems.some((i) => i.repeated && i.state !== "ok") && !mkAllowRepeat && "quita los videos repetidos o marca “Usar aunque se repitan”", !aiAuto && !primaryText.trim() && "escribe el texto o enciende la IA"].filter(Boolean) as string[]
+    : purpose === "SCALE"
     ? [!name.trim() && "ponle nombre", !sourceId && !postIdInput.trim() && "elige un ganador o pega el Post ID"].filter(Boolean) as string[]
     : [!name.trim() && "ponle nombre", !file && `sube el ${mediaKind === "VIDEO" ? "video" : "la imagen"}`, analyzing && "espera la revisión del creativo",
       repeats.length > 0 && !allowRepeat && "elige otro creativo o marca “Usarlo igual”", !aiAuto && !primaryText.trim() && "escribe el texto o enciende la IA"].filter(Boolean) as string[];
-  const listed = (data?.campaigns ?? []).filter((c) => listTab === "ALL" || (listTab === "TEST" ? c.purpose !== "SCALE" : listTab === "SCALE" ? c.purpose === "SCALE" : c.status === listTab));
+  const listed = (data?.campaigns ?? []).filter((c) => listTab === "ALL" || (listTab === "TEST" ? c.purpose !== "SCALE" && !c.groupId : listTab === "SCALE" ? c.purpose === "SCALE" : listTab === "MK" ? !!c.groupId : c.status === listTab));
   const genderText = gender === "ALL" ? "Todos" : gender === "FEMALE" ? "Mujeres" : "Hombres";
 
   return <main className="app-shell"><AppSidebar /><section className="sx-page">
@@ -238,7 +343,7 @@ export default function MetaCampanasView() {
       <a className="sc-acc add" href="/cuentas-meta">＋ Agregar cuenta</a>
     </div>
     {error && <p className="sx-error">{error}</p>}
-    {notice && <p className={/^(Listo|Subiendo|✨|Creando|Escalando)/.test(notice) ? "sx-notice" : "sx-error"}>{notice}</p>}
+    {notice && <p className={/^(Listo|Subiendo|✨|Creando|Escalando|Buscando|Se crearon)/.test(notice) ? "sx-notice" : "sx-error"}>{notice}</p>}
     {data && !data.configured && <p className="sx-error">Falta configurar en EasyPanel → Environment: <b>{data.missing.join(", ")}</b>.</p>}
     {data?.accountError && <p className="sx-error">Meta: {data.accountError}</p>}
     {data?.resultsError && <p className="sx-error">Resultados de Meta: {data.resultsError}</p>}
@@ -250,9 +355,10 @@ export default function MetaCampanasView() {
         <div className="sc-big">
           <button className={`sc-opt test ${purpose === "TEST" ? "on" : ""}`} onClick={() => setPurpose("TEST")}><b>🧪 Testeo · video nuevo</b><small>Pruebas un creativo nuevo con poco presupuesto para ver cuál trae chats más baratos.</small></button>
           <button className={`sc-opt scale ${purpose === "SCALE" ? "on" : ""}`} onClick={() => setPurpose("SCALE")}><b>📈 Escala · ganador (Post ID)</b><small>Más presupuesto a la MISMA publicación ganadora, con sus likes y comentarios.</small></button>
+          <button className={`sc-opt mk ${purpose === "MARKETERO" ? "on" : ""}`} onClick={() => setPurpose("MARKETERO")}><b>🎯 Campaña del marketero · 1-1-4</b><small>1 campaña de Ventas → 1 conjunto → 4 videos. Si subes más, el resto va a otra campaña igual. Arrastra los videos o pega tu Drive.</small></button>
         </div>
         <span className="sc-label">Nombre de la campaña</span>
-        <input className="sc-input" style={{ width: "100%" }} value={name} maxLength={120} placeholder={purpose === "SCALE" ? "ESCALA · Perro robot" : "Perro robot · Navidad"} onChange={(e) => setName(e.target.value)} />
+        <input className="sc-input" style={{ width: "100%" }} value={name} maxLength={120} placeholder={purpose === "SCALE" ? "ESCALA · Perro robot" : purpose === "MARKETERO" ? "javon toshelli" : "Perro robot · Navidad"} onChange={(e) => setName(e.target.value)} />
       </div></div>
 
       {/* 2. Configuración guardada */}
@@ -274,7 +380,39 @@ export default function MetaCampanasView() {
 
       {/* 3. Creativo */}
       <div className="sc-step c3"><span className="sc-num">3</span><div>
-        {purpose === "SCALE" ? <>
+        {purpose === "MARKETERO" ? <>
+          <h3>🎬 Tus videos <small style={{ fontWeight: 400, color: "#64748b" }}>({mkItems.length} · 4 por campaña)</small></h3>
+          <label className={`sc-drop ${dragOver ? "over" : ""}`} onDragOver={(e) => { e.preventDefault(); setDragOver(true); }} onDragLeave={() => setDragOver(false)}
+            onDrop={(e) => { e.preventDefault(); setDragOver(false); void addMkFiles(e.dataTransfer.files); }}>
+            <span style={{ fontSize: 30 }}>📥</span>
+            <b>Arrastra aquí tus videos o toca para elegirlos</b>
+            <small>Varios a la vez · MP4 vertical 9:16 · máx. {data?.limits.maxVideoMb ?? 200} MB cada uno · el CRM revisa que no los hayas usado antes</small>
+            <input ref={mkInput} type="file" multiple accept="video/mp4,video/quicktime,video/*" onChange={(e) => { void addMkFiles(e.target.files); if (mkInput.current) mkInput.current.value = ""; }} />
+          </label>
+          <span className="sc-label">…o pega enlaces de Google Drive (un video o una carpeta compartida)</span>
+          <div className="sc-row">
+            <textarea className="sc-input" style={{ flex: 1, minHeight: 44 }} value={driveLinks} placeholder="https://drive.google.com/drive/folders/…  (compártela como “Cualquier persona con el enlace”)" onChange={(e) => setDriveLinks(e.target.value)} />
+            <button className="cm-btn find" disabled={busy || !driveLinks.trim()} onClick={() => void addDrive()}>📂 Agregar de Drive</button>
+          </div>
+          {mkGroups.map((g, gi) => <div key={gi} className="sc-mkgroup">
+            <b>📁 {groupName(name || "Campaña", gi, mkGroups.length)} <small>· 1 conjunto · {g.length} anuncio(s)</small></b>
+            {g.map((item, ii) => <div key={item.key} className={`sc-mkitem ${item.state}`}>
+              {item.analysis?.thumb ? <img src={item.analysis.thumb} alt="" /> : <span className="ph">{item.driveId ? "📂" : "🎬"}</span>}
+              <span className="nm"><b>video {ii + 1}</b><small>{item.name}{item.file ? ` · ${(item.file.size / 1048576).toFixed(1)} MB` : " · Drive"}</small>
+                {item.state === "checking" && <small>🔎 revisando…</small>}
+                {item.repeated && item.state !== "ok" && <small className="bad">🔁 ya se usó antes</small>}
+                {item.state === "uploading" && <small>⏳ subiendo a Meta…</small>}
+                {item.state === "ok" && <small className="ok">✅ creado en pausa</small>}
+                {item.state === "error" && <small className="bad">⚠ {item.error}</small>}</span>
+              <span className="ops">
+                <button title="Subir" disabled={busy} onClick={() => moveMk(item.key, -1)}>▲</button>
+                <button title="Bajar" disabled={busy} onClick={() => moveMk(item.key, 1)}>▼</button>
+                <button title="Quitar" disabled={busy} onClick={() => setMkItems((prev) => prev.filter((x) => x.key !== item.key))}>✕</button>
+              </span>
+            </div>)}
+          </div>)}
+          {mkItems.some((i) => i.repeated) && <label style={{ fontWeight: 700, display: "block", marginTop: 8 }}><input type="checkbox" checked={mkAllowRepeat} onChange={(e) => setMkAllowRepeat(e.target.checked)} /> Usar aunque se repitan</label>}
+        </> : purpose === "SCALE" ? <>
           <h3>🏆 Elige el testeo ganador</h3>
           <span className="sc-hint">Ordenados del chat más barato al más caro (🏆 = el mejor, mínimo 3 chats).</span>
           {sortedTests.length ? <div className="sc-wins">{sortedTests.map((c) => <button key={c.id} className={`sc-win ${sourceId === c.id ? "on" : ""} ${winnerIds[0] === c.id ? "top" : ""}`}
@@ -316,7 +454,7 @@ export default function MetaCampanasView() {
       </div></div>
 
       {/* 4. Textos (solo testeo) */}
-      {purpose === "TEST" && <div className="sc-step c4"><span className="sc-num">4</span><div>
+      {purpose !== "SCALE" && <div className="sc-step c4"><span className="sc-num">4</span><div>
         <h3>✍️ Título y texto del anuncio</h3>
         <div className="sc-ai">
           <button className={`sc-switch ${aiAuto ? "on" : ""}`} style={{ border: 0, background: "none", font: "inherit" }} onClick={() => setAiAuto(!aiAuto)}><i />{aiAuto ? "✨ La IA escribe lo que dejes vacío" : "La IA está apagada: escríbelo tú"}</button>
@@ -328,10 +466,17 @@ export default function MetaCampanasView() {
           <label className="sc-field"><textarea value={aiNotes} maxLength={500} placeholder="Ej.: tono divertido, para papás que buscan regalo de Navidad, resalta el envío a todo el Perú" onChange={(e) => setAiNotes(e.target.value)} /></label></details>
         <label className="sc-field">Título<input value={headline} maxLength={60} placeholder={aiAuto ? "Vacío = lo escribe la IA" : "Pídelo por WhatsApp"} onChange={(e) => setHeadline(e.target.value)} /></label>
         <label className="sc-field">Texto del anuncio<textarea value={primaryText} maxLength={1500} placeholder={aiAuto ? "Vacío = la IA mira el video y el nombre de la campaña y lo escribe" : "🤖🐶 ¡El perro robot que baila y gira 360°! …"} onChange={(e) => setPrimaryText(e.target.value)} /></label>
-      </div></div>}
+              {purpose === "MARKETERO" && <>
+          <span className="sc-label">💬 WhatsApp: mensaje de bienvenida</span>
+          <input className="sc-input" style={{ width: "100%" }} value={welcome} maxLength={MARKETERO.maxWelcome} onChange={(e) => setWelcome(e.target.value)} />
+          <span className="sc-label">💬 Mensaje predefinido (lo que el cliente ya tiene escrito al abrir el chat) · {prefill.length}/{MARKETERO.maxPrefill}</span>
+          <input className="sc-input" style={{ width: "100%" }} value={prefill} maxLength={MARKETERO.maxPrefill} placeholder={`Hola, quiero más información de ${name || "tu producto"}`} onChange={(e) => setPrefill(e.target.value)} />
+          <span className="sc-hint">Pon el nombre del producto: así la IA del CRM sabe de qué producto le escriben.</span>
+        </>}
+</div></div>}
 
       {/* 5. Presupuesto y público */}
-      <div className="sc-step c5"><span className="sc-num">{purpose === "TEST" ? 5 : 4}</span><div>
+      <div className="sc-step c5"><span className="sc-num">{purpose !== "SCALE" ? 5 : 4}</span><div>
         <h3>💰 Presupuesto y público</h3>
         <span className="sc-label">Presupuesto por día</span>
         <div className="sc-row">
@@ -365,16 +510,20 @@ export default function MetaCampanasView() {
       </div></div>
 
       {/* 6. Resumen y crear */}
-      <div className="sc-step c6"><span className="sc-num">{purpose === "TEST" ? 6 : 5}</span><div>
+      <div className="sc-step c6"><span className="sc-num">{purpose !== "SCALE" ? 6 : 5}</span><div>
         <h3>✅ Revisa y crea</h3>
         <div className="sc-summary">
-          <div><small>Tipo</small><b>{purpose === "SCALE" ? "📈 Escala" : "🧪 Testeo"}</b></div>
+          <div><small>Tipo</small><b>{purpose === "SCALE" ? "📈 Escala" : purpose === "MARKETERO" ? "🎯 Marketero 1-1-4" : "🧪 Testeo"}</b>
+            {purpose === "MARKETERO" && <><br /><small style={{ textTransform: "none" }}>{mkGroups.length ? `${mkGroups.length} campaña(s): ${mkGroups.map((g) => g.length).join(" + ")} videos` : "sin videos"}</small></>}</div>
           <div className="money"><small>Por día</small><b>{currency ? cur(Number(dailyBudget) || 0) : dailyBudget}</b></div>
           <div className="money"><small>Gasto máximo</small><b>{currency ? cur(estimate.total) : estimate.total}</b><br /><small style={{ textTransform: "none" }}>en {estimate.basis}</small></div>
           <div><small>Público</small><b>{ageMin}–{ageMax} · {genderText}</b><br /><small style={{ textTransform: "none" }}>{locations.map((l) => l.name).join(", ")}</small></div>
         </div>
-        {notice && <p className={/^(Listo|Subiendo|✨|Creando|Escalando)/.test(notice) ? "sx-notice" : "sx-error"}>{notice}</p>}
-        {purpose === "SCALE"
+        {notice && <p className={/^(Listo|Subiendo|✨|Creando|Escalando|Buscando|Se crearon)/.test(notice) ? "sx-notice" : "sx-error"}>{notice}</p>}
+        {purpose === "MARKETERO" && <ul className="sc-mkset">{MK_SETTINGS.map((t) => <li key={t}>{t}</li>)}</ul>}
+        {purpose === "MARKETERO"
+          ? <button className="cm-btn go sc-create" disabled={busy || !ready || todo.length > 0} onClick={() => void createMarketero()}>{busy ? "Trabajando…" : `🎯 Crear ${mkGroups.length > 1 ? `${mkGroups.length} campañas` : "campaña"} en pausa`}</button>
+          : purpose === "SCALE"
           ? <button className="cm-btn go sc-create" disabled={busy || !ready || todo.length > 0} onClick={() => void createScale()}>{busy ? "Trabajando…" : "📈 Crear escala en pausa"}</button>
           : <button className="cm-btn go sc-create" disabled={busy || !ready || todo.length > 0} onClick={() => void create()}>
             {busy ? "Trabajando…" : blank && aiAuto ? "✨ Escribir con IA y crear en pausa" : "🚀 Crear en pausa"}</button>}
@@ -392,7 +541,7 @@ export default function MetaCampanasView() {
     <section className="sx-card">
       <h2>📋 Campañas creadas desde el CRM</h2>
       <div className="sc-tabs cm-filters">
-        {[["ALL", `Todas (${data?.campaigns.length ?? 0})`], ["TEST", "🧪 Testeos"], ["SCALE", "📈 Escalas"], ["ACTIVE", "▶ Activas"], ["PAUSED", "⏸ En pausa"]].map(([k, l]) =>
+        {[["ALL", `Todas (${data?.campaigns.length ?? 0})`], ["TEST", "🧪 Testeos"], ["MK", "🎯 Marketero"], ["SCALE", "📈 Escalas"], ["ACTIVE", "▶ Activas"], ["PAUSED", "⏸ En pausa"]].map(([k, l]) =>
           <button key={k} className={listTab === k ? "on" : ""} onClick={() => setListTab(k)}>{l}</button>)}
       </div>
       {listed.length ? listed.map((c) => {
@@ -404,6 +553,7 @@ export default function MetaCampanasView() {
             <h4>{c.name}
               <span className={`cm-tag ${c.status === "ACTIVE" ? "on" : c.status === "PAUSED" ? "paused" : c.status === "ERROR" ? "bad" : "manage"}`}>{c.status === "ACTIVE" ? "▶ " : c.status === "PAUSED" ? "⏸ " : ""}{label}</span>
               <span className={`cm-tag ${c.purpose === "SCALE" ? "scale" : "test"}`}>{c.purpose === "SCALE" ? "📈 escala" : "🧪 testeo"}</span>
+              {c.groupId && <span className="cm-tag mk">🎯 {c.groupName}</span>}
               {winnerIds[0] === c.id && <span className="cm-tag main">🏆 ganador</span>}
               {c.aiGenerated && <span className="cm-tag ai">✨ IA</span>}
               {c.repeatedMedia && <span className="cm-tag warn">🔁 repetido</span>}
@@ -411,6 +561,7 @@ export default function MetaCampanasView() {
             <div className="sc-meta">{date(c.createdAt)} · {cur(c.dailyBudget)}/día · {c.days ? `${c.days} días` : "sin fin"} · {c.ageMin}–{c.ageMax} años · {c.gender === "ALL" ? "todos" : c.gender === "FEMALE" ? "mujeres" : "hombres"} · {c.locations.map((l) => l.name).join(", ")}</div>
             {c.headline && <div className="sc-meta"><b style={{ color: "#334155" }}>{c.headline}</b></div>}
             {c.purpose === "SCALE" && <div className="sc-meta">Post {c.postId}{c.sourceName ? ` · de “${c.sourceName}”` : ""}</div>}
+            {c.groupGoal === "CONVERSATIONS" && <div className="sc-meta">ℹ️ Meta no permitió “compras por mensajes” en esta cuenta: optimiza por conversaciones.</div>}
             {c.error && <div className="cm-error" style={{ margin: "8px 0 0" }}>{c.error}</div>}
             {r && (r.spend > 0 || r.conversations > 0) ? <div className="cm-metrics">
               <div className="cm-metric spend"><small>💸 Gasto</small><b>{cur(r.spend)}</b></div>

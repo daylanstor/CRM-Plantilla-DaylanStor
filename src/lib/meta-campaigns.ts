@@ -1,7 +1,7 @@
 // "Subir campaña": crea en Meta una campaña de mensajes a WhatsApp (campaña → conjunto → creativo → anuncio).
 // TODO se crea en PAUSA: no gasta nada hasta que el administrador la activa en el CRM confirmando el presupuesto.
 // Necesita META_ADS_ACCESS_TOKEN con permiso ads_management, META_AD_ACCOUNT_ID y META_PAGE_ID (la página con el WhatsApp conectado).
-import { adResult, metaErrorText, targetingSpec, toMinorUnits, type AdResult, type CampaignInput, type Location } from "@/lib/meta-campaign-rules";
+import { adResult, driveDownloadUrl, driveFolderVideos, marketeroPlacements, metaErrorText, targetingSpec, toMinorUnits, welcomeMessageSpec, type AdResult, type CampaignInput, type Location } from "@/lib/meta-campaign-rules";
 
 export const normalizeAccountId = (raw: string) => { const t = raw.trim(); return t.startsWith("act_") ? t : `act_${t.replace(/\D/g, "")}`; };
 
@@ -180,4 +180,95 @@ export async function adsResults(creds: Creds, adIds: string[]): Promise<Record<
   for (const id of ids) value[id] = adResult(payload?.[id]?.insights?.data?.[0] ?? {});
   resultCache.set(key, { until: Date.now() + 5 * 60_000, value });
   return value;
+}
+
+// ── Campaña del marketero (1-1-4) ─────────────────────────────────────────
+export type MarketeroShell = { campaignId?: string; adsetId?: string; goal?: "MESSAGING_PURCHASE_CONVERSION" | "CONVERSATIONS" };
+
+/** Campaña de Ventas (presupuesto de campaña) + 1 conjunto de mensajes a WhatsApp. Todo en pausa.
+ *  Intenta "maximizar compras por mensajes"; si Meta no lo acepta en esta cuenta, usa "conversaciones" y lo avisa. */
+export async function createMarketeroShell(creds: Creds, input: CampaignInput, onStep: (shell: MarketeroShell) => Promise<void>) {
+  const shell: MarketeroShell = {};
+  try {
+    shell.campaignId = String((await graph(creds, `${creds.account}/campaigns`, "POST", {
+      name: input.name, objective: "OUTCOME_SALES", status: "PAUSED", special_ad_categories: [], buying_type: "AUCTION",
+      daily_budget: String(toMinorUnits(input.dailyBudget)), bid_strategy: "LOWEST_COST_WITHOUT_CAP",
+    })).id);
+    await onStep(shell);
+    const start = new Date(Date.now() + 10 * 60_000);
+    const end = input.days ? new Date(start.getTime() + input.days * 86_400_000) : null;
+    const base = {
+      name: "Nuevo conjunto de anuncios de Ventas", campaign_id: shell.campaignId, status: "PAUSED", billing_event: "IMPRESSIONS", destination_type: "WHATSAPP",
+      promoted_object: { page_id: creds.pageId }, targeting: { ...targetingSpec(input), ...marketeroPlacements() },
+      start_time: start.toISOString(), ...(end ? { end_time: end.toISOString() } : {}),
+    };
+    try {
+      shell.adsetId = String((await graph(creds, `${creds.account}/adsets`, "POST", { ...base, optimization_goal: "MESSAGING_PURCHASE_CONVERSION" })).id);
+      shell.goal = "MESSAGING_PURCHASE_CONVERSION";
+    } catch {
+      shell.adsetId = String((await graph(creds, `${creds.account}/adsets`, "POST", { ...base, optimization_goal: "CONVERSATIONS" })).id);
+      shell.goal = "CONVERSATIONS";
+    }
+    await onStep(shell);
+    return { shell, error: null as string | null };
+  } catch (error) {
+    return { shell, error: error instanceof Error ? error.message : "No se pudo crear en Meta." };
+  }
+}
+
+/** Un anuncio (video) dentro del conjunto del marketero: bienvenida + mensaje predefinido, sin mejoras Advantage+ ni multianunciante. En pausa. */
+export async function addMarketeroAd(creds: Creds, adsetId: string, input: CampaignInput & { welcome: string; prefill: string; adName: string }, file: File,
+  onStep: (ids: CreatedIds) => Promise<void>) {
+  const ids: CreatedIds = {};
+  try {
+    ids.videoId = await uploadVideo(creds, file);
+    await onStep(ids);
+    const thumbnail = await videoThumbnail(creds, ids.videoId);
+    const cta = { type: "WHATSAPP_MESSAGE", value: { app_destination: "WHATSAPP" } };
+    const videoData = { video_id: ids.videoId, image_url: thumbnail, message: input.primaryText, ...(input.headline ? { title: input.headline } : {}), call_to_action: cta };
+    const welcome = welcomeMessageSpec(input.welcome, input.prefill);
+    const optOut = { degrees_of_freedom_spec: { creative_features_spec: { standard_enhancements: { enroll_status: "OPT_OUT" } } }, contextual_multi_ads: { enroll_status: "OPT_OUT" } };
+    // Si Meta rechaza alguna opción en esta cuenta, se intenta sin ella (de la más opcional a la menos).
+    const attempts: Array<Record<string, unknown>> = [
+      { object_story_spec: { page_id: creds.pageId, video_data: { ...videoData, page_welcome_message: welcome } }, ...optOut },
+      { object_story_spec: { page_id: creds.pageId, video_data: { ...videoData, page_welcome_message: welcome } }, contextual_multi_ads: optOut.contextual_multi_ads },
+      { object_story_spec: { page_id: creds.pageId, video_data: { ...videoData, page_welcome_message: welcome } } },
+      { object_story_spec: { page_id: creds.pageId, video_data: videoData } },
+    ];
+    let lastError: unknown = null;
+    for (const params of attempts) {
+      try { ids.creativeId = String((await graph(creds, `${creds.account}/adcreatives`, "POST", { name: `${input.adName} · creativo`, ...params })).id); break; }
+      catch (error) { lastError = error; }
+    }
+    if (!ids.creativeId) throw lastError instanceof Error ? lastError : new Error("Meta no aceptó el creativo.");
+    await onStep(ids);
+    ids.adId = String((await graph(creds, `${creds.account}/ads`, "POST", { name: input.adName, adset_id: adsetId, creative: { creative_id: ids.creativeId }, status: "PAUSED" })).id);
+    await onStep(ids);
+    return { ids, error: null as string | null };
+  } catch (error) {
+    return { ids, error: error instanceof Error ? error.message : "No se pudo crear el anuncio." };
+  }
+}
+
+/** Activa o pausa una campaña del marketero completa (todos sus anuncios, el conjunto y la campaña). */
+export async function setGroupStatus(creds: Creds, campaignId: string, adsetId: string, adIds: string[], status: "ACTIVE" | "PAUSED") {
+  const order = status === "ACTIVE" ? [...adIds, adsetId, campaignId] : [campaignId, adsetId, ...adIds];
+  for (const id of order) await graph(creds, id, "POST", { status });
+}
+
+// ── Google Drive (videos compartidos con "cualquiera con el enlace") ──
+const DRIVE_MAX = 200 * 1024 * 1024;
+export async function driveFolderList(folderId: string) {
+  const res = await fetch(`https://drive.google.com/embeddedfolderview?id=${encodeURIComponent(folderId)}#list`, { signal: AbortSignal.timeout(20000) });
+  if (!res.ok) throw new Error("No pude abrir la carpeta de Drive. Compártela como “Cualquier persona con el enlace”.");
+  return driveFolderVideos(await res.text()).slice(0, 20);
+}
+export async function driveDownload(fileId: string, name: string): Promise<File> {
+  const res = await fetch(driveDownloadUrl(fileId), { redirect: "follow", signal: AbortSignal.timeout(240000) });
+  const type = (res.headers.get("content-type") ?? "").split(";")[0].trim();
+  if (!res.ok || !type.startsWith("video/")) throw new Error(`No pude descargar “${name}” de Drive. Compártelo como “Cualquier persona con el enlace”.`);
+  if (Number(res.headers.get("content-length") ?? 0) > DRIVE_MAX) throw new Error(`“${name}” pesa más de 200 MB.`);
+  const bytes = await res.arrayBuffer();
+  if (bytes.byteLength > DRIVE_MAX) throw new Error(`“${name}” pesa más de 200 MB.`);
+  return new File([bytes], name.endsWith(".mp4") || name.includes(".") ? name : `${name}.mp4`, { type });
 }
