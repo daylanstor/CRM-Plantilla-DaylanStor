@@ -61,7 +61,7 @@ export async function GET(request: Request) {
     split: { name: string; account: string; spend: number; conversations: number }[]; error?: string } = { configured: false, spend: 0, currency: null, weeklyBudget: 0, activeCampaigns: 0, conversations: 0, split: [] };
   try {
     const accounts = (await listAccounts()).slice(0, 5);
-    const results = await Promise.all((accounts.length ? accounts.map((a) => a.id) : [null]).map((id) => metaInsights(sinceDate, today, id)));
+    const results = await Promise.all((accounts.length ? accounts.map((a) => a.accountId) : [null]).map((id) => metaInsights(sinceDate, today, id)));
     const labels = accounts.length ? accounts.map((a) => a.label) : ["Principal"];
     const split = new Map<string, { name: string; account: string; spend: number; conversations: number }>();
     results.forEach((r, i) => {
