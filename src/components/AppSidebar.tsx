@@ -37,6 +37,7 @@ const business: Item[] = [
   { href: "/reportes", icon: "▥", label: "Reportes" },
   { href: "/meta-ads", icon: "▦", label: "Métricas Meta" },
   { href: "/subir-campana", icon: "🚀", label: "Subir campaña" },
+  { href: "/cuentas-meta", icon: "🗂", label: "Cuentas publicitarias" },
   { href: "/campaigns", icon: "✦", label: "Campañas Meta" },
   { href: "/contacts", icon: "◉", label: "Contactos" },
   { href: "/opportunities", icon: "◇", label: "Oportunidades" },
@@ -113,6 +114,7 @@ export default function AppSidebar() {
       {sheetLink("/reportes", "📈", "Reportes")}
       {sheetLink("/meta-ads", "📊", "Métricas Meta")}
       {sheetLink("/subir-campana", "🚀", "Subir campaña")}
+      {sheetLink("/cuentas-meta", "🗂", "Cuentas publicitarias")}
       {sheetLink("/campaigns", "📣", "Campañas Meta")}
       {sheetLink("/contacts", "👥", "Contactos")}
       {sheetLink("/opportunities", "◇", "Oportunidades")}

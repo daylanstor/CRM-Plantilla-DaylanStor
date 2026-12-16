@@ -4,7 +4,8 @@ import { getSession } from "@/lib/auth";
 import { aiConfigured } from "@/lib/ai-provider";
 import { geminiJson, text as cleanText } from "@/lib/gemini";
 import { adCopyPrompt, bestTests, CAMPAIGN_LIMITS, compareMedia, parseCampaign, parseFingerprint, parsePostId, parsePreset, spendEstimate, type AdResult } from "@/lib/meta-campaign-rules";
-import { accountInfo, adPostId, adsResults, campaignCredentials, createPausedCampaign, createScaleCampaign, searchLocations, setCampaignStatus } from "@/lib/meta-campaigns";
+import { listAccounts, mainAccountId, resolveAccount } from "@/lib/meta-accounts";
+import { accountInfo, adPostId, adsResults, createPausedCampaign, createScaleCampaign, searchLocations, setCampaignStatus } from "@/lib/meta-campaigns";
 
 // Subir campaña a Meta (anuncios que abren WhatsApp). Solo administradores.
 // Crear = queda en PAUSA (no gasta). Activar exige confirmar el presupuesto diario exacto.
@@ -21,9 +22,9 @@ const audit = (action: string, details: unknown, actor: string) =>
   db()`INSERT INTO crm_audit_log(action,details,actor_name) VALUES (${action},${JSON.stringify(details)}::text::jsonb,${actor})`;
 
 /** Campañas anteriores cuyo video o imagen es igual o muy parecido. */
-async function findRepeats(sha: string | null, fingerprint: string[], excludeId: string | null = null) {
+async function findRepeats(sha: string | null, fingerprint: string[], accountId: string, excludeId: string | null = null) {
   const rows = await db()`SELECT id::text AS id, name, created_at AS "createdAt", status, media_sha AS sha, media_fingerprint AS fp, media_thumb AS thumb
-    FROM meta_campaigns WHERE (media_sha IS NOT NULL OR media_fingerprint IS NOT NULL) AND status <> 'ERROR' ORDER BY created_at DESC LIMIT 500`;
+    FROM meta_campaigns WHERE (media_sha IS NOT NULL OR media_fingerprint IS NOT NULL) AND status <> 'ERROR' AND COALESCE(ad_account_id, ${mainAccountId()}) = ${accountId} ORDER BY created_at DESC LIMIT 500`;
   return rows.filter((r) => r.id !== excludeId).map((r) => ({ r, match: compareMedia(sha, fingerprint, { sha: r.sha, fingerprint: parseFingerprint(r.fp) }) }))
     .filter((x) => x.match).slice(0, 5)
     .map(({ r, match }) => ({ id: r.id, name: r.name, createdAt: r.createdAt, status: r.status, thumb: r.thumb, kind: match!.kind, distance: match!.distance }));
@@ -34,7 +35,10 @@ const presetsQuery = () => db()`SELECT id::text AS id, name, daily_budget::float
 
 export async function GET(request: NextRequest) {
   const { error } = await guard(request); if (error) return error;
-  const creds = campaignCredentials();
+  const resolved = await resolveAccount(request.nextUrl.searchParams.get("cuenta"));
+  if (resolved.error || !resolved.creds) return NextResponse.json({ error: resolved.error ?? "Cuenta no válida." }, { status: 400 });
+  const creds = resolved.creds, selected = resolved.account;
+  const selectedId = selected?.accountId ?? mainAccountId();
   const q = request.nextUrl.searchParams.get("lugar");
   if (q) {
     if (!creds.ok) return NextResponse.json({ locations: [] });
@@ -47,9 +51,10 @@ export async function GET(request: NextRequest) {
         ai_generated AS "aiGenerated", repeated_media AS "repeatedMedia", purpose, post_id AS "postId",
         (SELECT s.name FROM meta_campaigns s WHERE s.id = meta_campaigns.source_campaign_id) AS "sourceName",
         meta_campaign_id AS "metaCampaignId", meta_ad_id AS "metaAdId", created_by AS "createdBy", created_at AS "createdAt", activated_at AS "activatedAt"
-      FROM meta_campaigns ORDER BY created_at DESC LIMIT 50`,
+      FROM meta_campaigns WHERE COALESCE(ad_account_id, ${mainAccountId()}) = ${selectedId} ORDER BY created_at DESC LIMIT 50`,
     presetsQuery(),
   ]);
+  const accounts = (await listAccounts()).filter((a) => a.active && a.mode === "MANAGE");
   let account = null as null | { currency: string; timezone: string; name: string; status: number }, accountError: string | null = null;
   if (creds.ok) { try { account = await accountInfo(creds); } catch (e) { accountError = e instanceof Error ? e.message : "No se pudo leer la cuenta."; } }
   // Resultados de cada anuncio para elegir ganadores del testeo.
@@ -57,7 +62,8 @@ export async function GET(request: NextRequest) {
   if (creds.ok && account) { try { results = await adsResults(creds, campaigns.map((c) => String(c.metaAdId ?? "")).filter(Boolean)); } catch (e) { resultsError = e instanceof Error ? e.message : "No se pudieron leer los resultados."; } }
   const withResults = campaigns.map((c) => ({ ...c, id: String(c.id), purpose: String(c.purpose), result: c.metaAdId ? results[String(c.metaAdId)] ?? null : null }));
   const winners = bestTests(withResults.filter((c) => c.purpose === "TEST"));
-  return NextResponse.json({ configured: creds.ok, missing: creds.ok ? [] : creds.missing, account, accountError, adAccountId: creds.ok ? creds.account.replace("act_", "") : null,
+  return NextResponse.json({ accounts, selected: selected ? { accountId: selected.accountId, label: selected.label, niche: selected.niche, pageId: selected.pageId, pageName: selected.pageName, mode: selected.mode } : null,
+    configured: creds.ok, missing: creds.ok ? [] : creds.missing, account, accountError, adAccountId: creds.ok ? creds.account.replace("act_", "") : null,
     limits: CAMPAIGN_LIMITS, campaigns: withResults, winners, resultsError, presets, aiReady: aiConfigured() });
 }
 
@@ -68,7 +74,8 @@ async function jsonAction(request: NextRequest, user: { name: string }) {
   // Filtro de videos: ¿ya se usó este creativo?
   if (action === "check") {
     const sha = /^[0-9a-f]{64}$/.test(String(body.sha ?? "")) ? String(body.sha) : null;
-    return NextResponse.json({ repeats: await findRepeats(sha, parseFingerprint(body.fingerprint)) });
+    const target = await resolveAccount(body.accountId);
+    return NextResponse.json({ repeats: await findRepeats(sha, parseFingerprint(body.fingerprint), target.account?.accountId ?? mainAccountId()) });
   }
 
   // Título y texto del anuncio con IA (mira los fotogramas y el nombre de la campaña).
@@ -111,8 +118,14 @@ async function jsonAction(request: NextRequest, user: { name: string }) {
     return NextResponse.json({ ok: true, presets: await presetsQuery() });
   }
 
-  const creds = campaignCredentials();
+  // La cuenta: la de la campaña (activar/pausar) o la elegida en la pantalla (escala).
+  const campaignAccount = body.id ? (await db()`SELECT ad_account_id AS a FROM meta_campaigns WHERE id = ${String(body.id)}::uuid`.catch(() => []))[0]?.a ?? null : null;
+  const target = await resolveAccount(campaignAccount ?? body.accountId);
+  if (target.error || !target.creds) return NextResponse.json({ error: target.error ?? "Cuenta no válida." }, { status: 400 });
+  if (target.account?.mode === "READ") return NextResponse.json({ error: "Esta cuenta es solo para supervisar: no se crean ni cambian campañas desde el CRM." }, { status: 403 });
+  const creds = target.creds;
   if (!creds.ok) return NextResponse.json({ error: `Falta configurar en EasyPanel: ${creds.missing.join(", ")}.` }, { status: 400 });
+  const accountId = target.account?.accountId ?? mainAccountId();
 
   // ESCALA: nueva campaña que reusa la publicación (Post ID) de un testeo ganador o una pegada a mano. Queda en pausa.
   if (action === "scale") {
@@ -121,6 +134,7 @@ async function jsonAction(request: NextRequest, user: { name: string }) {
     if (body.sourceId && !source) return NextResponse.json({ error: "No encontré la campaña de testeo." }, { status: 404 });
     let postId = parsePostId(body.postId, creds.pageId) ?? source?.postId ?? null;
     if (!postId && source?.adId) { try { postId = await adPostId(creds, source.adId); } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "Sin Post ID." }, { status: 409 }); } }
+    if (!creds.pageId) return NextResponse.json({ error: "Esta cuenta no tiene página elegida. Ponla en “Cuentas publicitarias”." }, { status: 400 });
     if (!postId) return NextResponse.json({ error: "Elige un testeo ganador o pega el Post ID (ej.: 1350459564823624_123456789)." }, { status: 400 });
     if (source && !source.postId) await db()`UPDATE meta_campaigns SET post_id=${postId} WHERE id=${source.id}::uuid`;
     const parsed = parseCampaign({ ...body, primaryText: source?.primaryText || "(publicación existente)", headline: source?.headline || "", mediaKind: source?.mediaKind || "VIDEO" });
@@ -129,9 +143,9 @@ async function jsonAction(request: NextRequest, user: { name: string }) {
     let currency: string | null = null;
     try { currency = (await accountInfo(creds)).currency || null; } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "No se pudo leer la cuenta." }, { status: 502 }); }
     const [row] = await db()`INSERT INTO meta_campaigns (name, daily_budget, currency, days, age_min, age_max, gender, locations, primary_text, headline, media_kind, media_name, created_by,
-        media_thumb, purpose, post_id, source_campaign_id)
+        media_thumb, purpose, post_id, source_campaign_id, ad_account_id)
       VALUES (${input.name}, ${input.dailyBudget}, ${currency}, ${input.days}, ${input.ageMin}, ${input.ageMax}, ${input.gender}, ${JSON.stringify(input.locations)}::text::jsonb,
-        ${input.primaryText}, ${input.headline || null}, ${input.mediaKind}, ${`Post ${postId}`}, ${user.name}, ${source?.thumb ?? null}, 'SCALE', ${postId}, ${source?.id ?? null}) RETURNING id::text AS id`;
+        ${input.primaryText}, ${input.headline || null}, ${input.mediaKind}, ${`Post ${postId}`}, ${user.name}, ${source?.thumb ?? null}, 'SCALE', ${postId}, ${source?.id ?? null}, ${accountId}) RETURNING id::text AS id`;
     const save = (ids: { campaignId?: string; adsetId?: string; creativeId?: string; adId?: string }) =>
       db()`UPDATE meta_campaigns SET meta_campaign_id=${ids.campaignId ?? null}, meta_adset_id=${ids.adsetId ?? null}, meta_creative_id=${ids.creativeId ?? null}, meta_ad_id=${ids.adId ?? null}, updated_at=now() WHERE id=${row.id}::uuid`.then(() => undefined);
     const result = await createScaleCampaign(creds, input, postId, save);
@@ -171,11 +185,16 @@ export async function POST(request: NextRequest) {
   const { user, error } = await guard(request); if (error) return error;
   if ((request.headers.get("content-type") ?? "").includes("application/json")) return jsonAction(request, user);
 
-  const creds = campaignCredentials();
-  if (!creds.ok) return NextResponse.json({ error: `Falta configurar en EasyPanel: ${creds.missing.join(", ")}.` }, { status: 400 });
   // Crear campaña nueva (formulario con el video o la imagen).
   const form = await request.formData().catch(() => null);
   if (!form) return NextResponse.json({ error: "Formulario no válido." }, { status: 400 });
+  const target = await resolveAccount(typeof form.get("accountId") === "string" ? String(form.get("accountId")) : null);
+  if (target.error || !target.creds) return NextResponse.json({ error: target.error ?? "Cuenta no válida." }, { status: 400 });
+  if (target.account?.mode === "READ") return NextResponse.json({ error: "Esta cuenta es solo para supervisar." }, { status: 403 });
+  const creds = target.creds;
+  if (!creds.ok) return NextResponse.json({ error: `Falta configurar en EasyPanel: ${creds.missing.join(", ")}.` }, { status: 400 });
+  if (!creds.pageId) return NextResponse.json({ error: "Esta cuenta no tiene página elegida. Ponla en “Cuentas publicitarias”." }, { status: 400 });
+  const accountId = target.account?.accountId ?? mainAccountId();
   const raw: Record<string, unknown> = {};
   form.forEach((value, key) => { if (typeof value === "string") raw[key] = value; });
   const parsed = parseCampaign(raw);
@@ -191,7 +210,7 @@ export async function POST(request: NextRequest) {
   // Filtro de videos repetidos: la huella exacta se calcula aquí; la visual llega del navegador.
   const sha = Buffer.from(await crypto.subtle.digest("SHA-256", await file.arrayBuffer())).toString("hex");
   const fingerprint = parseFingerprint(raw.fingerprint);
-  const repeats = await findRepeats(sha, fingerprint);
+  const repeats = await findRepeats(sha, fingerprint, accountId);
   if (repeats.length && raw.allowRepeat !== "true")
     return NextResponse.json({ error: `Este ${input.mediaKind === "VIDEO" ? "video" : "creativo"} ya se usó en “${repeats[0].name}”. Usa otro para dar variedad, o marca “Usarlo igual”.`, repeats }, { status: 409 });
   const thumb = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(String(raw.thumb ?? "")) && String(raw.thumb).length < 60_000 ? String(raw.thumb) : null;
@@ -200,10 +219,10 @@ export async function POST(request: NextRequest) {
   try { currency = (await accountInfo(creds)).currency || null; } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "No se pudo leer la cuenta." }, { status: 502 }); }
 
   const [row] = await db()`INSERT INTO meta_campaigns (name, daily_budget, currency, days, age_min, age_max, gender, locations, primary_text, headline, media_kind, media_name, created_by,
-      media_sha, media_fingerprint, media_thumb, ai_generated, repeated_media)
+      media_sha, media_fingerprint, media_thumb, ai_generated, repeated_media, ad_account_id)
     VALUES (${input.name}, ${input.dailyBudget}, ${currency}, ${input.days}, ${input.ageMin}, ${input.ageMax}, ${input.gender}, ${JSON.stringify(input.locations)}::text::jsonb,
       ${input.primaryText}, ${input.headline || null}, ${input.mediaKind}, ${file.name.slice(0, 200)}, ${user.name},
-      ${sha}, ${fingerprint.join(",") || null}, ${thumb}, ${raw.aiGenerated === "true"}, ${repeats.length > 0}) RETURNING id::text AS id`;
+      ${sha}, ${fingerprint.join(",") || null}, ${thumb}, ${raw.aiGenerated === "true"}, ${repeats.length > 0}, ${accountId}) RETURNING id::text AS id`;
   const save = (ids: { campaignId?: string; adsetId?: string; creativeId?: string; adId?: string; videoId?: string; imageHash?: string }) =>
     db()`UPDATE meta_campaigns SET meta_campaign_id=${ids.campaignId ?? null}, meta_adset_id=${ids.adsetId ?? null}, meta_creative_id=${ids.creativeId ?? null},
       meta_ad_id=${ids.adId ?? null}, meta_video_id=${ids.videoId ?? null}, meta_image_hash=${ids.imageHash ?? null}, updated_at=now() WHERE id=${row.id}::uuid`.then(() => undefined);

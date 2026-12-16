@@ -3,17 +3,21 @@
 // Necesita META_ADS_ACCESS_TOKEN con permiso ads_management, META_AD_ACCOUNT_ID y META_PAGE_ID (la página con el WhatsApp conectado).
 import { adResult, metaErrorText, targetingSpec, toMinorUnits, type AdResult, type CampaignInput, type Location } from "@/lib/meta-campaign-rules";
 
-export function campaignCredentials() {
-  const token = process.env.META_ADS_ACCESS_TOKEN;
-  const raw = (process.env.META_AD_ACCOUNT_ID ?? "").trim();
-  const pageId = (process.env.META_PAGE_ID ?? "").trim();
-  const missing = [!token && "META_ADS_ACCESS_TOKEN", !raw && "META_AD_ACCOUNT_ID", !pageId && "META_PAGE_ID"].filter(Boolean) as string[];
-  if (missing.length) return { ok: false as const, missing };
-  return { ok: true as const, token: token!, pageId, account: raw.startsWith("act_") ? raw : `act_${raw.replace(/\D/g, "")}`, version: process.env.META_GRAPH_VERSION || "v21.0" };
-}
-type Creds = Extract<ReturnType<typeof campaignCredentials>, { ok: true }>;
+export const normalizeAccountId = (raw: string) => { const t = raw.trim(); return t.startsWith("act_") ? t : `act_${t.replace(/\D/g, "")}`; };
 
-async function graph(creds: Creds, path: string, method: "GET" | "POST", params: Record<string, unknown> = {}, host = "graph.facebook.com") {
+/** Credenciales. Sin cuenta elegida usa la principal (META_AD_ACCOUNT_ID / META_PAGE_ID). Con cuenta elegida usa la de "Cuentas publicitarias".
+ *  El token es siempre el mismo (usuario del sistema): ve las cuentas propias y las que un alumno compartió como socio. */
+export function campaignCredentials(override?: { accountId: string; pageId: string | null } | null) {
+  const token = process.env.META_ADS_ACCESS_TOKEN;
+  const raw = (override?.accountId ?? process.env.META_AD_ACCOUNT_ID ?? "").trim();
+  const pageId = (override ? override.pageId ?? "" : process.env.META_PAGE_ID ?? "").trim();
+  const missing = [!token && "META_ADS_ACCESS_TOKEN", !raw && "META_AD_ACCOUNT_ID", !override && !pageId && "META_PAGE_ID"].filter(Boolean) as string[];
+  if (missing.length) return { ok: false as const, missing };
+  return { ok: true as const, token: token!, pageId, account: normalizeAccountId(raw), version: process.env.META_GRAPH_VERSION || "v21.0" };
+}
+export type Creds = Extract<ReturnType<typeof campaignCredentials>, { ok: true }>;
+
+export async function graph(creds: Creds, path: string, method: "GET" | "POST", params: Record<string, unknown> = {}, host = "graph.facebook.com") {
   const body = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null) body.set(k, typeof v === "string" ? v : JSON.stringify(v));
   body.set("access_token", creds.token);

@@ -13,7 +13,8 @@ type Campaign = { id: string; name: string; dailyBudget: number; currency: strin
 type Preset = { id: string; name: string; dailyBudget: number; days: number | null; ageMin: number; ageMax: number; gender: string; locations: Location[];
   mediaKind: "VIDEO" | "IMAGE"; aiAuto: boolean; aiNotes: string; isDefault: boolean; purpose: "TEST" | "SCALE" };
 type Repeat = { id: string; name: string; createdAt: string; status: string; thumb: string | null; kind: "IDENTICAL" | "SIMILAR"; distance: number };
-type Data = { configured: boolean; missing: string[]; account: { currency: string; timezone: string; name: string; status: number } | null; accountError: string | null;
+type AccountOpt = { accountId: string; label: string; niche: string | null; pageId: string | null; pageName: string | null; mode: string };
+type Data = { accounts: AccountOpt[]; selected: AccountOpt | null; configured: boolean; missing: string[]; account: { currency: string; timezone: string; name: string; status: number } | null; accountError: string | null;
   adAccountId: string | null; limits: { minDaily: number; maxDaily: number; maxDays: number; maxVideoMb: number; maxImageMb: number }; campaigns: Campaign[];
   presets: Preset[]; aiReady: boolean; winners: string[]; resultsError: string | null };
 const STATUS: Record<string, [string, string]> = { CREATING: ["creando…", "blue"], PAUSED: ["en pausa · no gasta", "warn"], ACTIVE: ["activa · gastando", ""], ERROR: ["con error", "bad"] };
@@ -21,7 +22,15 @@ const date = (iso: string) => new Date(iso).toLocaleString("es-PE", { day: "2-di
 const PERU: Location = { key: "PE", name: "Todo Perú", type: "country" };
 
 export default function MetaCampanasView() {
-  const { data, error, reload } = useJson<Data>("/api/meta-campanas");
+  // Cuenta publicitaria elegida (por nicho). Se recuerda en este navegador; ?cuenta= en la dirección manda.
+  const [cuenta, setCuenta] = useState<string | null>(null);
+  useEffect(() => {
+    const fromUrl = new URLSearchParams(window.location.search).get("cuenta");
+    setCuenta(fromUrl || localStorage.getItem("crm-meta-cuenta") || "");
+  }, []);
+  const chooseAccount = (id: string) => { localStorage.setItem("crm-meta-cuenta", id); setCuenta(id); window.history.replaceState(null, "", id ? `?cuenta=${id}` : window.location.pathname); };
+  const { data, error, reload } = useJson<Data>(cuenta === null ? null : `/api/meta-campanas${cuenta ? `?cuenta=${cuenta}` : ""}`);
+  const accountParam = data?.selected?.accountId ?? "";
   const [name, setName] = useState("");
   const [mediaKind, setMediaKind] = useState<"VIDEO" | "IMAGE">("VIDEO");
   const [purpose, setPurpose] = useState<"TEST" | "SCALE">("TEST");
@@ -62,7 +71,7 @@ export default function MetaCampanasView() {
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
 
   const post = async (body: Record<string, unknown>) => {
-    const response = await fetch("/api/meta-campanas", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+    const response = await fetch("/api/meta-campanas", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ accountId: accountParam, ...body }) }).catch(() => null);
     const res = await response?.json().catch(() => null);
     return { ok: !!response?.ok, res };
   };
@@ -123,7 +132,7 @@ export default function MetaCampanasView() {
 
   const searchPlaces = async () => {
     if (placeQuery.trim().length < 2) return;
-    const res = await fetch(`/api/meta-campanas?lugar=${encodeURIComponent(placeQuery.trim())}`).then((r) => r.json()).catch(() => null);
+    const res = await fetch(`/api/meta-campanas?lugar=${encodeURIComponent(placeQuery.trim())}${accountParam ? `&cuenta=${accountParam}` : ""}`).then((r) => r.json()).catch(() => null);
     setPlaces(res?.locations ?? []);
     if (res?.error) setNotice(res.error);
   };
@@ -147,6 +156,7 @@ export default function MetaCampanasView() {
     const form = new FormData();
     Object.entries({ name, mediaKind, primaryText: texts.primaryText, headline: texts.headline, dailyBudget, days, ageMin, ageMax, gender, locations: JSON.stringify(locations),
       fingerprint: analysis?.fingerprint.join(",") ?? "", thumb: analysis?.thumb ?? "", allowRepeat: String(allowRepeat), aiGenerated: String(aiUsed) }).forEach(([k, v]) => form.set(k, v));
+    form.set("accountId", accountParam);
     form.set("media", file);
     const response = await fetch("/api/meta-campanas", { method: "POST", body: form }).catch(() => null);
     const res = await response?.json().catch(() => null);
@@ -215,6 +225,14 @@ export default function MetaCampanasView() {
       <p><b>Filtro de videos:</b> reconoce el mismo video aunque lo hayas vuelto a exportar o comprimir. Si se repite, no deja crear la campaña salvo que marques “Usarlo igual”. Así tus anuncios tienen variedad y Meta no los cansa.</p>
       <p>La IA usa la ficha del producto de tu catálogo (si el nombre de la campaña lo menciona) y lo que ve en el video. No inventa precios, descuentos ni garantías.</p>
     </Help>
+    <div className="sx-card" style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 12 }}>
+      <b>🗂 Cuenta publicitaria:</b>
+      <select value={accountParam} onChange={(e) => chooseAccount(e.target.value)} style={{ minWidth: 260 }}>
+        {(data?.accounts ?? []).map((a) => <option key={a.accountId} value={a.accountId}>{a.label}{a.niche ? ` · ${a.niche}` : ""} ({a.accountId.replace("act_", "")})</option>)}
+      </select>
+      {data?.selected && <small style={{ color: "#64748b" }}>{data.selected.pageName || data.selected.pageId ? `Página ${data.selected.pageName ?? data.selected.pageId}` : "⚠ sin página elegida"}</small>}
+      <a className="sx-ghost" href="/cuentas-meta">＋ Agregar o separar cuentas</a>
+    </div>
     {error && <p className="sx-error">{error}</p>}
     {notice && <p className={/^(Listo|Subiendo|✨)/.test(notice) ? "sx-notice" : "sx-error"}>{notice}</p>}
     {data && !data.configured && <p className="sx-error">Falta configurar en EasyPanel → Environment: <b>{data.missing.join(", ")}</b>.</p>}
