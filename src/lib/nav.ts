@@ -8,6 +8,7 @@ export type NavGroup = { title: string; items: NavItem[] };
 export const NAV_TOP: NavItem[] = [
   { href: "/dashboard", icon: "⌂", label: "Inicio" },
   { href: "/mi-dia", icon: "☀", label: "Mi día" },
+  { href: "/equipo-ia", icon: "🤖", label: "Equipo IA" },
 ];
 export const NAV_AFTER_CHATS: NavItem[] = [
   { href: "/tasks", icon: "✓", label: "Seguimientos", badge: "overdueTasks", alert: true },
