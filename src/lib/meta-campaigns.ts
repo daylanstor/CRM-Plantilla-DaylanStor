@@ -1,0 +1,126 @@
+// "Subir campaña": crea en Meta una campaña de mensajes a WhatsApp (campaña → conjunto → creativo → anuncio).
+// TODO se crea en PAUSA: no gasta nada hasta que el administrador la activa en el CRM confirmando el presupuesto.
+// Necesita META_ADS_ACCESS_TOKEN con permiso ads_management, META_AD_ACCOUNT_ID y META_PAGE_ID (la página con el WhatsApp conectado).
+import { metaErrorText, targetingSpec, toMinorUnits, type CampaignInput, type Location } from "@/lib/meta-campaign-rules";
+
+export function campaignCredentials() {
+  const token = process.env.META_ADS_ACCESS_TOKEN;
+  const raw = (process.env.META_AD_ACCOUNT_ID ?? "").trim();
+  const pageId = (process.env.META_PAGE_ID ?? "").trim();
+  const missing = [!token && "META_ADS_ACCESS_TOKEN", !raw && "META_AD_ACCOUNT_ID", !pageId && "META_PAGE_ID"].filter(Boolean) as string[];
+  if (missing.length) return { ok: false as const, missing };
+  return { ok: true as const, token: token!, pageId, account: raw.startsWith("act_") ? raw : `act_${raw.replace(/\D/g, "")}`, version: process.env.META_GRAPH_VERSION || "v21.0" };
+}
+type Creds = Extract<ReturnType<typeof campaignCredentials>, { ok: true }>;
+
+async function graph(creds: Creds, path: string, method: "GET" | "POST", params: Record<string, unknown> = {}, host = "graph.facebook.com") {
+  const body = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null) body.set(k, typeof v === "string" ? v : JSON.stringify(v));
+  body.set("access_token", creds.token);
+  const url = `https://${host}/${creds.version}/${path}`;
+  const response = method === "GET" ? await fetch(`${url}?${body}`, { signal: AbortSignal.timeout(30000) })
+    : await fetch(url, { method: "POST", body, signal: AbortSignal.timeout(60000) });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok || payload?.error) throw new Error(metaErrorText(payload, response.status));
+  return payload;
+}
+
+export async function accountInfo(creds: Creds) {
+  const info = await graph(creds, creds.account, "GET", { fields: "currency,timezone_name,name,account_status" });
+  return { currency: String(info.currency ?? ""), timezone: String(info.timezone_name ?? ""), name: String(info.name ?? ""), status: Number(info.account_status ?? 0) };
+}
+
+/** Busca regiones o ciudades de Perú para el público. */
+export async function searchLocations(creds: Creds, q: string): Promise<Location[]> {
+  const payload = await graph(creds, "search", "GET", { type: "adgeolocation", q, country_code: "PE", location_types: ["region", "city"], limit: "10" });
+  return (payload.data ?? []).map((row: any) => ({ key: String(row.key), type: row.type === "city" ? "city" : "region",
+    name: [row.name, row.type === "city" ? row.region : null].filter(Boolean).join(", ") }));
+}
+
+async function uploadImage(creds: Creds, file: File) {
+  const form = new FormData();
+  form.set("filename", new Blob([await file.arrayBuffer()], { type: file.type }), file.name || "anuncio.jpg");
+  form.set("access_token", creds.token);
+  const response = await fetch(`https://graph.facebook.com/${creds.version}/${creds.account}/adimages`, { method: "POST", body: form, signal: AbortSignal.timeout(120000) });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok || payload?.error) throw new Error(metaErrorText(payload, response.status));
+  const first = Object.values(payload.images ?? {})[0] as { hash?: string } | undefined;
+  if (!first?.hash) throw new Error("Meta no devolvió la imagen subida.");
+  return first.hash;
+}
+
+async function uploadVideo(creds: Creds, file: File) {
+  const form = new FormData();
+  form.set("source", new Blob([await file.arrayBuffer()], { type: file.type || "video/mp4" }), file.name || "anuncio.mp4");
+  form.set("name", file.name || "Anuncio CRM");
+  form.set("access_token", creds.token);
+  const response = await fetch(`https://graph-video.facebook.com/${creds.version}/${creds.account}/advideos`, { method: "POST", body: form, signal: AbortSignal.timeout(600000) });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok || payload?.error || !payload?.id) throw new Error(metaErrorText(payload, response.status));
+  return String(payload.id);
+}
+
+/** Espera a que Meta procese el video (máx. ~2 min) y devuelve su miniatura. */
+async function videoThumbnail(creds: Creds, videoId: string) {
+  for (let i = 0; i < 24; i++) {
+    const v = await graph(creds, videoId, "GET", { fields: "status,picture" }).catch(() => null);
+    const state = v?.status?.video_status;
+    if (state === "error") throw new Error("Meta no pudo procesar el video. Prueba con un MP4 (H.264) más liviano.");
+    if (state === "ready") {
+      const thumbs = await graph(creds, `${videoId}/thumbnails`, "GET", { fields: "uri,is_preferred" }).catch(() => null);
+      const list: any[] = thumbs?.data ?? [];
+      const uri = (list.find((t) => t.is_preferred) ?? list[0])?.uri ?? v?.picture;
+      if (uri) return String(uri);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 5000));
+  }
+  throw new Error("El video sigue procesándose en Meta. Intenta de nuevo en unos minutos.");
+}
+
+export type CreatedIds = { campaignId?: string; adsetId?: string; creativeId?: string; adId?: string; videoId?: string; imageHash?: string };
+
+/** Crea todo en pausa. Si algo falla, devuelve lo que alcanzó a crear (también en pausa, no gasta) y el error. */
+export async function createPausedCampaign(creds: Creds, input: CampaignInput, file: File, onStep: (ids: CreatedIds) => Promise<void>) {
+  const ids: CreatedIds = {};
+  try {
+    if (input.mediaKind === "IMAGE") ids.imageHash = await uploadImage(creds, file);
+    else ids.videoId = await uploadVideo(creds, file);
+    await onStep(ids);
+    const thumbnail = ids.videoId ? await videoThumbnail(creds, ids.videoId) : null;
+
+    // Presupuesto a nivel campaña (CBO): un solo número que controla todo el gasto diario.
+    ids.campaignId = String((await graph(creds, `${creds.account}/campaigns`, "POST", {
+      name: input.name, objective: "OUTCOME_ENGAGEMENT", status: "PAUSED", special_ad_categories: [], buying_type: "AUCTION",
+      daily_budget: String(toMinorUnits(input.dailyBudget)), bid_strategy: "LOWEST_COST_WITHOUT_CAP",
+    })).id);
+    await onStep(ids);
+
+    const start = new Date(Date.now() + 10 * 60_000);
+    const end = input.days ? new Date(start.getTime() + input.days * 86_400_000) : null;
+    ids.adsetId = String((await graph(creds, `${creds.account}/adsets`, "POST", {
+      name: `${input.name} · público`, campaign_id: ids.campaignId, status: "PAUSED",
+      optimization_goal: "CONVERSATIONS", billing_event: "IMPRESSIONS", destination_type: "WHATSAPP",
+      promoted_object: { page_id: creds.pageId }, targeting: targetingSpec(input),
+      start_time: start.toISOString(), ...(end ? { end_time: end.toISOString() } : {}),
+    })).id);
+    await onStep(ids);
+
+    const cta = { type: "WHATSAPP_MESSAGE", value: { app_destination: "WHATSAPP" } };
+    const story = ids.videoId
+      ? { page_id: creds.pageId, video_data: { video_id: ids.videoId, image_url: thumbnail, message: input.primaryText, ...(input.headline ? { title: input.headline } : {}), call_to_action: cta } }
+      : { page_id: creds.pageId, link_data: { image_hash: ids.imageHash, link: "https://api.whatsapp.com/send", message: input.primaryText, ...(input.headline ? { name: input.headline } : {}), call_to_action: cta } };
+    ids.creativeId = String((await graph(creds, `${creds.account}/adcreatives`, "POST", { name: `${input.name} · creativo`, object_story_spec: story })).id);
+    await onStep(ids);
+
+    ids.adId = String((await graph(creds, `${creds.account}/ads`, "POST", { name: `${input.name} · anuncio`, adset_id: ids.adsetId, creative: { creative_id: ids.creativeId }, status: "PAUSED" })).id);
+    await onStep(ids);
+    return { ids, error: null as string | null };
+  } catch (error) {
+    return { ids, error: error instanceof Error ? error.message : "No se pudo crear en Meta." };
+  }
+}
+
+/** Activa o pausa campaña, conjunto y anuncio juntos. */
+export async function setCampaignStatus(creds: Creds, ids: Required<Pick<CreatedIds, "campaignId" | "adsetId" | "adId">>, status: "ACTIVE" | "PAUSED") {
+  for (const id of status === "ACTIVE" ? [ids.adId, ids.adsetId, ids.campaignId] : [ids.campaignId, ids.adsetId, ids.adId]) await graph(creds, id, "POST", { status });
+}

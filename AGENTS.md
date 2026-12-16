@@ -113,3 +113,9 @@ Cada una va aparte, con la estructura de Rompevistos (`src/app/secciones/section
 - `src/components/ThemeLayer.tsx` + `src/app/themes.css`: temas Clásico y Navidad con `html[data-theme]`. Se elige en el menú lateral (abajo) o en el menú del celular, y se guarda en el navegador (localStorage `crm-theme`; sin elección, Navidad del 1/12 al 6/1). `THEME_BOOT` en `<head>` evita el parpadeo.
 - Nieve: lienzo con `pointer-events:none` (no bloquea clics), pocos copos lentos, se pausa con la pestaña oculta, se apaga con "❄ Nieve" o si el sistema pide menos movimiento. No sale al imprimir.
 - Para un tema nuevo: agregarlo a `THEMES` y sus reglas `html[data-theme="..."]` en `themes.css`.
+
+## Subir campaña a Meta (15/12/2026)
+- Página `/subir-campana` (`MetaCampanasView`), API `/api/meta-campanas` (solo ADMIN), libs `meta-campaigns.ts` (Graph API) y `meta-campaign-rules.ts` (reglas puras, test `tests/meta-campaign-rules.test.mjs`). Tabla `meta_campaigns` (migración 037).
+- Crea campaña OUTCOME_ENGAGEMENT con presupuesto diario a nivel campaña → conjunto CONVERSATIONS con destino WHATSAPP → creativo (video o imagen, botón WHATSAPP_MESSAGE) → anuncio. **Todo en PAUSED.**
+- Activar exige `acceptSpend:true` y `confirmDaily` igual al presupuesto guardado (la pantalla pide escribirlo). Activar, pausar y crear quedan en `crm_audit_log`.
+- Variables: `META_ADS_ACCESS_TOKEN` (con **ads_management**), `META_AD_ACCOUNT_ID`, `META_PAGE_ID` (página con el WhatsApp conectado).
