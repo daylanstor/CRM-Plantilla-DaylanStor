@@ -21,10 +21,11 @@ test("marketero: 1-1-4 y el resto a otra campaña", () => {
   assert.equal(r.groupName("javon toshelli", 1, 2), "javon toshelli 2");
 });
 
-test("marketero: 11 ubicaciones en Facebook e Instagram", () => {
+test("marketero: solo Facebook, sin Instagram ni Explorar", () => {
   const p = r.marketeroPlacements();
-  assert.deepEqual(p.publisher_platforms, ["facebook", "instagram"]);
-  assert.equal(p.facebook_positions.length + p.instagram_positions.length, 11);
+  assert.deepEqual(p.publisher_platforms, ["facebook"]);
+  assert.equal(p.instagram_positions, undefined);
+  assert.ok(!JSON.stringify(p).includes("explore"));
 });
 
 test("marketero: mensajes de WhatsApp", () => {

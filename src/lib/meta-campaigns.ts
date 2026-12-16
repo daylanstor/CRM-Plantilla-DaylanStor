@@ -202,7 +202,7 @@ export async function createMarketeroShell(creds: Creds, input: CampaignInput, o
       promoted_object: { page_id: creds.pageId }, start_time: start.toISOString(), ...(end ? { end_time: end.toISOString() } : {}),
     };
     // De lo más parecido al marketero a lo más simple: si Meta rechaza el objetivo de compras o alguna ubicación, se prueba la siguiente.
-    const manual = { ...targetingSpec(input), ...marketeroPlacements() }, auto = targetingSpec(input);
+    const manual = { ...targetingSpec(input), ...marketeroPlacements() }, auto = { ...targetingSpec(input), publisher_platforms: ["facebook"] }; // reintento: solo Facebook, ubicaciones automáticas
     const attempts: Array<[string, Record<string, unknown>]> = [
       ["MESSAGING_PURCHASE_CONVERSION", { optimization_goal: "MESSAGING_PURCHASE_CONVERSION", targeting: manual }],
       ["CONVERSATIONS", { optimization_goal: "CONVERSATIONS", targeting: manual }],
