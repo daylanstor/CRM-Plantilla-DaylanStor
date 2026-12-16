@@ -26,8 +26,8 @@ export function wantsDiscount(message: string) {
   return /\b(rebaja|descuento|cuanto me (?:deja|dejas|dejan|haces)|a cuanto me (?:deja|dejas|dejan)|precio por (?:mayor|cantidad)|por mayor|si (?:compro|llevo) (?:\d+|dos|tres|cuatro|varios))\b/.test(text);
 }
 
-const PALETTE = ["rosado", "rosa", "blanco", "plomo", "plateado", "gris", "negro", "azul", "rojo", "verde", "amarillo", "morado", "celeste", "naranja", "dorado", "marron", "lila", "fucsia"];
-const SAME: Record<string, string[]> = { rosa: ["rosado"], rosado: ["rosa"], plomo: ["gris", "plateado"], gris: ["plomo", "plateado"], plateado: ["plomo", "gris"] };
+const PALETTE = ["black", "white", "rosado", "rosa", "blanco", "plomo", "plateado", "gris", "negro", "azul", "rojo", "verde", "amarillo", "morado", "celeste", "naranja", "dorado", "marron", "lila", "fucsia"];
+const SAME: Record<string, string[]> = { negro: ["black"], black: ["negro"], blanco: ["white"], white: ["blanco"], rosa: ["rosado"], rosado: ["rosa"], plomo: ["gris", "plateado"], gris: ["plomo", "plateado"], plateado: ["plomo", "gris"] };
 /** Colores que pide el cliente y que el producto NO tiene (según su ficha). Vacío si no menciona colores o si la ficha no los lista. */
 export function unofferedColors(message: string, productContent: string) {
   const offered = new Set(PALETTE.filter((c) => new RegExp(`\\b${c}s?\\b`).test(norm(productContent))));
@@ -37,7 +37,9 @@ export function unofferedColors(message: string, productContent: string) {
 }
 export function offeredColors(productContent: string) {
   const text = norm(productContent);
-  return PALETTE.filter((c) => new RegExp(`\\b${c}s?\\b`).test(text) && !(c === "rosa" && /\brosados?\b/.test(text)));
+  const found = PALETTE.filter((c) => new RegExp(`\\b${c}s?\\b`).test(text) && !(c === "rosa" && /\brosados?\b/.test(text)));
+  // Si la ficha dice "negro (black)", se nombra una sola vez, en español.
+  return found.filter((c) => !((c === "black" && found.includes("negro")) || (c === "white" && found.includes("blanco"))));
 }
 
 /** El cliente habla de la foto, el video o los colores (para recordarle que ya se lo enviamos). */

@@ -46,6 +46,13 @@ export function explicitProduct(products: CatalogProduct[], currentMessage: stri
   return exact.top ? null : pick((word) => wordMatches(word, current)).winner;
 }
 
+/** Producto del anuncio del que vino el cliente (por el título del anuncio de Meta). Null si no se reconoce uno solo. */
+export function productFromAd(products: CatalogProduct[], adHeadline: string | null | undefined): CatalogProduct | null {
+  if (!adHeadline?.trim()) return null;
+  if (products.length === 1) return products[0];
+  return explicitProduct(products, adHeadline);
+}
+
 export function resolveProduct(products: CatalogProduct[], currentMessage: string, rememberedTitle: string): CatalogProduct | null {
   const current = explicitProduct(products, currentMessage);
   if (current) return current;

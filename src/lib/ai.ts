@@ -2,7 +2,7 @@ import { db } from "@/lib/database";
 import { aiProvider, generateContent } from "@/lib/ai-provider";
 import { BRAND, DELIVERY_ZONES } from "@/lib/brand";
 import { requestedProductAsset, requestedProductColors, requestedProductVideo, wantsToBuy } from "@/lib/product-intent";
-import { explicitProduct, finishWithQuestion, isBusinessQuestion, isCatalogRequest, isLocationQuestion, findDistrict, isProductInquiry, normalizeText, productBlurb, productMenu, resolveProduct, type CatalogProduct } from "@/lib/agent-context";
+import { productFromAd, explicitProduct, finishWithQuestion, isBusinessQuestion, isCatalogRequest, isLocationQuestion, findDistrict, isProductInquiry, normalizeText, productBlurb, productMenu, resolveProduct, type CatalogProduct } from "@/lib/agent-context";
 import { isComplaint, needsHumanForUnknown, parseAudioTranscript } from "@/lib/agent-escalation";
 import { isClosingMessage } from "@/lib/escalation-followup";
 import { hasAssistantIntro, offeredColors, salvageModelText, unofferedColors, wantsDiscount } from "@/lib/reply-guards";
@@ -105,7 +105,11 @@ export async function createGeminiReply(input: { customerMessage: string; conver
   const context = history.reverse().map((item) => `${item.direction === "INBOUND" ? "Cliente" : item.sender === "HUMAN" ? "Asesor" : "Asistente IA"}: ${item.contentType === "unsupported" ? "[mensaje que WhatsApp no permite leer]" : item.body || `[${item.contentType}]`}`).join("\n");
   const lastAssistantMessage = String([...history].reverse().find((item) => item.sender === "AI" && item.contentType === "text")?.body ?? "");
   const productKnowledge: CatalogProduct[] = approvedProducts.map((item) => ({ title: String(item.title), content: String(item.content), mediaUrl: typeof item.mediaUrl === "string" ? item.mediaUrl : null, videoUrl: typeof item.videoUrl === "string" ? item.videoUrl : null, colorsUrl: typeof item.colorsUrl === "string" ? item.colorsUrl : null }));
-  const rememberedTitle = String(memories.find((item) => item.kind === "PRODUCT_INTEREST")?.subject ?? "");
+  // Si el cliente aún no habló de ningún producto, se usa el del anuncio de Meta del que llegó (así no hay que preguntarle cuál).
+  const memoryTitle = String(memories.find((item) => item.kind === "PRODUCT_INTEREST")?.subject ?? "");
+  const adHeadline = input.sandbox || memoryTitle ? "" : String((await db()`SELECT referral_headline AS h FROM conversations WHERE id=${input.conversationId}`)[0]?.h ?? "");
+  const adProduct = memoryTitle ? null : productFromAd(productKnowledge, adHeadline);
+  const rememberedTitle = memoryTitle || adProduct?.title || "";
   const inboundImage = (input.media ?? []).some((item) => item.type === "image");
   const loadedImages = mediaResults.flatMap((part, index) => input.media?.[index]?.type === "image" && part.status === "fulfilled" ? [part.value] : []);
   const inboundAudio = (input.media ?? []).some((item) => item.type === "audio");
@@ -169,11 +173,14 @@ export async function createGeminiReply(input: { customerMessage: string; conver
     usedModel: audioInputTokens > 0, inputTokens: audioInputTokens, outputTokens: audioOutputTokens, model,
   };
 
-  const explicit = explicitProduct(productKnowledge, currentMessage);
-  const remembered = productKnowledge.find((item) => item.title === rememberedTitle) ?? null;
+  const named = explicitProduct(productKnowledge, currentMessage);
   const catalogRequest = isCatalogRequest(currentMessage);
-  const detectedProduct = resolveProduct(productKnowledge, currentMessage, rememberedTitle);
-  console.info("[ai-product]", JSON.stringify({ audio: inboundAudio, explicit: explicit?.title ?? null, remembered: rememberedTitle || null, detected: detectedProduct?.title ?? null }));
+  // Del anuncio solo se toma el producto mientras el cliente no nombre otro ni pida el catálogo.
+  const fromAd = !named && !catalogRequest ? adProduct : null;
+  const explicit = named ?? fromAd;
+  const remembered = productKnowledge.find((item) => item.title === rememberedTitle) ?? null;
+  const detectedProduct = resolveProduct(productKnowledge, currentMessage, rememberedTitle) ?? fromAd;
+  console.info("[ai-product]", JSON.stringify({ audio: inboundAudio, ad: fromAd?.title ?? null, explicit: explicit?.title ?? null, remembered: rememberedTitle || null, detected: detectedProduct?.title ?? null }));
   const declinesProduct = /\b(no quiero|no me interesa|no deseo)\b/.test(normalizeText(currentMessage));
   if (isComplaint(currentMessage)) return { ...complaintReply(), usedModel: audioInputTokens > 0,
     inputTokens: audioInputTokens, outputTokens: audioOutputTokens };

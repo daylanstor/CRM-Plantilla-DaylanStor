@@ -49,3 +49,10 @@ test("guardas: presentación, foto y cierres", () => {
   assert.equal(g.pickClosing(opts, ["¿Qué te parece? 😊 Si te animas, te ayudo con tu pedido"]), opts[1]);
   assert.equal(g.pickClosing(opts, []), opts[0]);
 });
+
+test("guardas: black y negro son el mismo color", () => {
+  assert.deepEqual(g.unofferedColors("lo quiero negro", "Color: black"), []);
+  assert.deepEqual(g.unofferedColors("el black", "Colores: negro y blanco"), []);
+  assert.deepEqual(g.unofferedColors("azul", "Color: black"), ["azul"]);
+  assert.deepEqual(g.offeredColors("Colores: negro (black) y blanco"), ["blanco", "negro"]);
+});

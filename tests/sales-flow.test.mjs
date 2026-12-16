@@ -10,7 +10,7 @@ function load(path) {
   new Function("module", "exports", outputText)(mod, mod.exports);
   return mod.exports;
 }
-const { explicitProduct, isProductInquiry, productBlurb, productMenu, findDistrict } = load("../src/lib/agent-context.ts");
+const { explicitProduct, productFromAd, isProductInquiry, productBlurb, productMenu, findDistrict } = load("../src/lib/agent-context.ts");
 const { requestedProductAsset } = load("../src/lib/product-intent.ts");
 
 const products = [
@@ -50,4 +50,15 @@ test("tolera errores de transcripción al nombrar el producto", () => {
   assert.equal(explicitProduct(products, "¿Cuánto cuestan las zapatilas runer?").title, "Zapatillas Runner");
   assert.equal(explicitProduct(products, "quiero la mochila urvana").title, "Mochila Urbana");
   assert.equal(explicitProduct(products, "hola buenas"), null);
+});
+
+test("anuncio: reconoce el producto por el título del anuncio", () => {
+  const perro = { title: "🤖🐶 ¡PERRO ROBOT 8 RUEDAS! GIRA 360°", content: "", mediaUrl: null };
+  const audif = { title: "🎧 AUDÍFONOS BLACK PRO INALÁMBRICOS", content: "", mediaUrl: null };
+  assert.equal(productFromAd([perro, audif], "🎁🔥 ¡EL REGALO QUE TODOS LOS NIÑOS QUIEREN! PERRO ROBOT 8 R")?.title, perro.title);
+  assert.equal(productFromAd([perro, audif], "🔥 AUDÍFONOS BLACK con cancelación de ruido")?.title, audif.title);
+  assert.equal(productFromAd([perro, audif], "Ofertas de navidad"), null);
+  assert.equal(productFromAd([perro, audif], ""), null);
+  assert.equal(productFromAd([perro], "Cualquier anuncio")?.title, perro.title);
+  assert.equal(productFromAd([perro], null), null);
 });
