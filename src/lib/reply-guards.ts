@@ -61,13 +61,14 @@ export function pickClosing(options: string[], recentAiBodies: string[]) {
 
 /** Precios por pack de la ficha (líneas "• 2 jabones…: S/ 129"), para recordarlos cuando piden rebaja. Máx. 4. */
 export function packLines(content: string): string[] {
-  return String(content ?? "").split("\n").map((l) => l.trim()).filter((l) => /^[•·-]\s*\d/.test(l) && /S\/\s?\d/.test(l))
+  return String(content ?? "").split("\n").map((l) => l.trim()).filter((l) => /^[•·-]\s*(promo\s+)?\d/i.test(l) && /S\/\s?\d/.test(l))
     .slice(0, 4).map((l) => `• ${l.replace(/^[•·-]\s*/, "").replace(/\s*⭐.*$/, "")}`);
 }
 /** Respuesta a "¿me haces descuento?": nunca dice que sí; recuerda los packs aprobados (si hay) y pasa al asesor. */
 export function discountReply(productContent: string | null | undefined) {
   const packs = packLines(productContent ?? "");
   return packs.length
-    ? `Te entiendo 😊 Lo más económico es llevarlo en pack:\n${packs.join("\n")}\nSi buscas otro descuento, un asesor te lo confirma por aquí en unos minutos 💛`
-    : "Te entiendo 😊 Un asesor revisa si hay algún precio por cantidad y te lo confirma por aquí en unos minutos 💛";
+    ? `Te entiendo 😊 Lo más económico es aprovechar la promo 🔥:\n${packs.join("\n")}\nSi buscas otro descuento, un asesor te lo confirma por aquí en unos minutos 💛`
+    // Sin packs (juguetes): la respuesta original del vendedor, tal como estaba.
+    : "¡Claro! 😊 El precio por cantidad te lo confirma un asesor por aquí en unos minutos 💛";
 }

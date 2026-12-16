@@ -13,6 +13,7 @@ import { attachLocationToLimaOrder, registerProvincePaymentProof, tryRegisterLim
 import { notifyPaymentProof } from "@/lib/telegram";
 import { nextShowcase } from "@/lib/showcase";
 import { notify } from "@/lib/push";
+import { promosAllowed } from "@/lib/followup-steps";
 
 export const UNSUPPORTED_TEXT = "(El cliente escribió desde WhatsApp con un mensaje que no se puede leer. Salúdalo y preséntale lo que vendemos.)";
 
@@ -53,6 +54,17 @@ async function waitForDelivery(ycloudId: string, maxMs: number) {
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }
   return "TIMEOUT";
+}
+
+/** Separa la última pregunta del mensaje (desde el inicio de su oración) para mandarla después de la foto. */
+export function splitLastQuestion(message: string): { text: string; question: string } | null {
+  const q = message.lastIndexOf("¿");
+  if (q < 0 || !message.slice(q).includes("?")) return null;
+  const before = message.slice(0, q);
+  const stops = [...before.matchAll(/[.!?…\n]|\p{Extended_Pictographic}/gu)];
+  const cut = stops.length ? (stops[stops.length - 1].index ?? 0) + stops[stops.length - 1][0].length : 0;
+  const text = message.slice(0, cut).trim(), question = message.slice(cut).trim();
+  return text.length > 20 && question.length > 3 ? { text, question } : null;
 }
 
 async function finish(job: ClaimedJob, lastInbound: Date) {
@@ -280,7 +292,16 @@ export async function processNextAiJob() {
       // El recordatorio "más arriba" solo cuando el cliente habla de la foto o el video, no en cada respuesta.
       const skippedRepeat = Boolean(mediaUrl) && !sendImage && confirmedBefore && mentionsMedia(batch);
       // Si los colores ya se enviaron, no se anuncian de nuevo: solo va la pregunta de cierre.
-      const detail = isColors && !sendImage ? "" : reply.messages.join(" ").trim();
+      let detail = isColors && !sendImage ? "" : reply.messages.join(" ").trim();
+      // Otras tiendas (no juguetes, p. ej. el jabón): la pregunta de la IA (sobre la piel, el dolor) va DESPUÉS de la foto,
+      // en lugar del cierre genérico. Juguetes queda exactamente como estaba.
+      const [chatRow] = await db()`SELECT niche FROM conversations WHERE id=${job.conversationId}`;
+      const otherStore = !promosAllowed(chatRow?.niche ? String(chatRow.niche) : null);
+      let ownQuestion = "";
+      if (otherStore && detail) {
+        const split = splitLastQuestion(detail);
+        if (split) { detail = split.text; ownQuestion = split.question; }
+      }
       if (detail && await stillCurrent(job)) {
         const sent = await sendYcloudText({ to: phone, body: detail });
         sentAny = true;
@@ -332,7 +353,9 @@ export async function processNextAiJob() {
       // Si el archivo ya estaba en el chat, se le recuerda al cliente en vez de reenviarlo.
       const reminder = skippedRepeat && !imageError
         ? `${isVideo ? "El video te lo compartí" : isColors ? "La imagen de colores te la compartí" : "La foto te la compartí"} más arriba en el chat 👆 ` : "";
-      const closing = reminder + (imageError
+      const closing = otherStore && !imageError && !isColors
+        ? reminder + (ownQuestion || (reply.purchaseIntent ? "¡Perfecto! 💛 ¿Qué promo te llevas y en qué distrito o ciudad estás? 📦" : "Cuéntame un poquito 😊 ¿qué es lo que más te gustaría mejorar de tu piel?"))
+        : reminder + (imageError
         ? `No pude adjuntar ${isVideo ? "el video" : "la imagen"} ahora 🙏 ¿Quieres que un asesor te ayude?`
         : reply.purchaseIntent
           ? isColors ? "¿Qué color te gustaría? 😊 Y cuéntame si eres de Lima o de provincia para coordinar la entrega 📦"

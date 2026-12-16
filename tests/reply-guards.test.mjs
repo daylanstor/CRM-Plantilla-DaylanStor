@@ -66,4 +66,6 @@ test("descuento: recuerda los packs aprobados y nunca dice que sí", () => {
   assert.doesNotMatch(reply, /⭐|Claro/);
   assert.match(g.discountReply(null), /asesor/);
   assert.equal(g.packLines("- Precio: S/ 119.90").length, 0);
+  assert.equal(g.packLines("  • PROMO 2 jabones + 2 mascarillas: S/ 129 (ahorras S/ 49)").length, 1);
+  assert.match(g.discountReply(null), /^¡Claro! 😊 El precio por cantidad te lo confirma un asesor/);
 });
