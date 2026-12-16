@@ -5,6 +5,7 @@ import { requestedProductAsset, requestedProductColors, requestedProductVideo, w
 import { explicitProduct, finishWithQuestion, isBusinessQuestion, isCatalogRequest, isLocationQuestion, findDistrict, isProductInquiry, normalizeText, productBlurb, productMenu, resolveProduct, type CatalogProduct } from "@/lib/agent-context";
 import { isComplaint, needsHumanForUnknown, parseAudioTranscript } from "@/lib/agent-escalation";
 import { isClosingMessage } from "@/lib/escalation-followup";
+import { hasAssistantIntro, offeredColors, salvageModelText, unofferedColors, wantsDiscount } from "@/lib/reply-guards";
 
 export function isAiTestPhone(phone: string) {
   // Sin valor no hay respuestas automáticas (evita habilitarlas por accidente).
@@ -215,6 +216,23 @@ export async function createGeminiReply(input: { customerMessage: string; conver
       inputTokens: audioInputTokens, outputTokens: audioOutputTokens, model };
   }
 
+  // Rebaja o precio por cantidad: no hay regla aprobada, lo confirma el asesor (sin mostrar colores como si fuera compra).
+  if (wantsDiscount(currentMessage)) {
+    return { messages: [introduce("¡Claro! 😊 El precio por cantidad te lo confirma un asesor por aquí en unos minutos 💛")], interestProduct: (explicit ?? remembered)?.title ?? null,
+      productTitle: null, imageRequested: false, purchaseIntent: false, handoffReason: "UNANSWERED" as const, usedModel: audioInputTokens > 0,
+      inputTokens: audioInputTokens, outputTokens: audioOutputTokens, model };
+  }
+  // Pide un color que el producto no tiene: se le dicen los colores reales en vez de aceptarlo.
+  {
+    const product = explicit ?? remembered;
+    const missing = product ? unofferedColors(currentMessage, String(product.content ?? "")) : [];
+    if (product && missing.length) {
+      const colors = offeredColors(String(product.content ?? ""));
+      const list = colors.length > 1 ? `${colors.slice(0, -1).join(", ")} y ${colors[colors.length - 1]}` : colors[0];
+      return { messages: [introduce(`Ese color (${missing.join(", ")}) no lo tenemos 🙏 Lo tenemos en ${list}. ¿Cuál te gusta más? 😊`)], interestProduct: product.title,
+        productTitle: null, imageRequested: false, purchaseIntent: false, usedModel: audioInputTokens > 0, inputTokens: audioInputTokens, outputTokens: audioOutputTokens, model };
+    }
+  }
   const purchaseIntent = wantsToBuy(currentMessage) ||
     (/\b(como hago|siguiente paso)\b/.test(normalizeText(currentMessage)) && memories.some((item) => item.kind === "PURCHASE_INTENT"));
   const alsoAsksLocation = isLocationQuestion(currentMessage);
@@ -309,8 +327,9 @@ ${currentMessage}`;
     throw new Error(`IA (${response.provider}) HTTP ${response.status}: ${reason}`.slice(0, 500));
   }
   let parsed: { messages?: unknown; needsHuman?: unknown } = {};
-  { const loose = parseLooseJson(reply); parsed = loose && typeof loose === "object" ? loose as typeof parsed : { messages: reply }; }
-  const messages = cleanBlocks(parsed.messages);
+  { const loose = parseLooseJson(reply); parsed = loose && typeof loose === "object" ? loose as typeof parsed : { messages: salvageModelText(reply), needsHuman: /"needsHuman"\s*:\s*true/.test(reply) }; }
+  // Nunca se envía JSON al cliente, aunque venga anidado dentro de un mensaje.
+  const messages = cleanBlocks(parsed.messages).map(salvageModelText).filter(Boolean);
   if (!messages.length && parsed.needsHuman === true) messages.push("No tengo una respuesta confirmada en la información que manejo.");
   if (!messages.length) throw new Error("Gemini no devolvió mensajes utilizables.");
   let answer = messages.join(" ");
@@ -328,7 +347,7 @@ ${currentMessage}`;
     const approvedDetail = detectedProduct.content.split(/(?<=[.!?])\s+/).slice(0, 2).join(" ").slice(0, 420);
     answer = `${detectedProduct.title}: ${approvedDetail}`;
   }
-  if (input.firstReply && !/asistente de (?:ia|inteligencia artificial)/i.test(answer))
+  if (input.firstReply && !hasAssistantIntro(answer))
     answer = `Soy el asistente de IA de ${brand}. ${answer}`;
   if (willAttachImage || willAttachVideo) answer = answer.replace(/\s*¿[^¿?]{0,180}\?[^\p{L}\p{N}¿?]*$/u, "").trim();
   else answer = finishWithQuestion(answer, purchaseIntent ? "¿Eres de Lima o de provincia? 😊" : catalogRequest ? "¿Cuál de estos productos te interesa conocer?" : detectedProduct ? "¿Qué detalle te gustaría conocer?" : "¿En qué más puedo ayudarte?");

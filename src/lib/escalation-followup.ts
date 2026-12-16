@@ -6,9 +6,15 @@ export function isClosingMessage(message: string) {
   return /\b(nada mas|ninguno|ninguna|no hay mas|eso es todo|ya esta|espero entonces|quedo a la espera|gracias|muchas gracias|listo|no te preocupes)\b/.test(text);
 }
 
-export function escalationFollowup(message: string, orderAlreadyRequested: boolean, previousReply = ""): string | null {
+export function escalationFollowup(message: string, orderAlreadyRequested: boolean, previousReply = "", complaint = true): string | null {
   const text = message.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   const closed = isClosingMessage(message);
+  // Si el asesor fue llamado por una pregunta de venta (no un reclamo), no se habla de "reclamo" ni se pide número de pedido.
+  if (!complaint) {
+    if (closed) return /asesor/i.test(previousReply) ? null : "¡Gracias a ti! 😊 Un asesor te responde por aquí en unos minutos 💛";
+    const answer = "¡Anotado! 😊 Ya se lo pasé al asesor y te responde por aquí en unos minutos 💛";
+    return answer === previousReply.trim() ? null : answer;
+  }
   if (closed) return /\b(gracias|quedo a la espera|ya esta|nada mas|ninguno|ninguna|eso es todo|espero entonces)\b/i.test(previousReply)
     ? null : "Gracias, ya dejé tu caso pendiente para el asesor. Por ahora no necesitas enviar más datos; te atenderán por este chat.";
   const delayed = /(?:llego|entrega|pedido|producto).{0,45}(?:tarde|retras|despues|dias?)/.test(text) ||

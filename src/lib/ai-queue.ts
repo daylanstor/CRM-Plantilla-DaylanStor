@@ -5,6 +5,8 @@ import { keepYcloudTyping, sendYcloudImage, sendYcloudText, sendYcloudVideo } fr
 import { asksToResend } from "@/lib/product-intent";
 import { checkFreeSend } from "@/lib/free-send";
 import { escalationFollowup } from "@/lib/escalation-followup";
+import { isCancellation, mentionsMedia, pickClosing } from "@/lib/reply-guards";
+import { forgetMediaId } from "@/lib/ycloud";
 import { isFreshCommercialIntent, isIndependentQuestion } from "@/lib/agent-context";
 import { attachLocationToLimaOrder, registerProvincePaymentProof, tryRegisterLimaOrder } from "@/lib/lima-order";
 import { notifyPaymentProof } from "@/lib/telegram";
@@ -56,8 +58,9 @@ async function finish(job: ClaimedJob, lastInbound: Date) {
     last_error=NULL, updated_at=now() WHERE conversation_id=${job.conversationId} AND generation=${job.generation} AND status='PROCESSING'`;
 }
 
-async function handoffToAdvisor(job: ClaimedJob, lastInbound: Date, reason: "COMPLAINT" | "UNANSWERED" | "AUDIO_UNCLEAR" | "PROCESSING_ERROR") {
+async function handoffToAdvisor(job: ClaimedJob, lastInbound: Date, reason: "COMPLAINT" | "UNANSWERED" | "AUDIO_UNCLEAR" | "PROCESSING_ERROR" | "ORDER_CANCEL") {
   const notes = {
+    ORDER_CANCEL: "El cliente quiere cancelar su pedido: confirmar con él y anular el pedido en el CRM.",
     COMPLAINT: "Reclamo del cliente: revisar la conversación y responder por este chat.",
     UNANSWERED: "Consulta sin información aprobada: un asesor debe confirmar y responder por este chat.",
     AUDIO_UNCLEAR: "Audio no comprendido tras un nuevo intento: revisar y contactar al cliente.",
@@ -123,7 +126,8 @@ export async function processNextAiJob() {
       const previous = await db()`SELECT body FROM messages WHERE conversation_id=${job.conversationId}
         AND sender='AI' AND content_type='text' ORDER BY created_at DESC LIMIT 10`;
       const previousReply = String(previous[0]?.body ?? "");
-      const body = escalationFollowup(batch, previous.some((item) => /número de pedido/i.test(String(item.body ?? ""))), previousReply);
+      const complaint = previous.some((item) => /reclamo/i.test(String(item.body ?? "")));
+      const body = escalationFollowup(batch, previous.some((item) => /número de pedido/i.test(String(item.body ?? ""))), previousReply, complaint);
       if (body && (await stillCurrent(job))?.mode === "ESCALATED") {
         const sent = await sendYcloudText({ to: phone, body });
         sentAny = true;
@@ -132,6 +136,25 @@ export async function processNextAiJob() {
       await finish(job, lastInbound);
       if (hasMore) await db()`UPDATE ai_response_jobs SET status='PENDING', due_at=now()+interval '2 seconds', updated_at=now()
         WHERE conversation_id=${job.conversationId} AND generation=${job.generation} AND status='IDLE'`;
+      return true;
+    }
+    // El cliente se echa para atrás ("no voy a poder comprarlo"): se responde con amabilidad y, si tenía pedido abierto,
+    // se pasa al asesor para anularlo (la IA no anula pedidos sola). No se le insiste ni se le pregunta el color.
+    if (current.mode === "AI" && isCancellation(batch)) {
+      const open = await db()`SELECT id FROM sales_orders WHERE conversation_id=${job.conversationId} AND status='PENDING' LIMIT 1`;
+      const body = open.length
+        ? "Entendido, no te preocupes 💛 Ya le aviso al asesor para anular tu pedido. ¡Gracias por avisarnos! Si más adelante te animas, aquí estaremos 😊"
+        : "¡No te preocupes! 💛 Gracias por tu tiempo. Si más adelante te animas, aquí estaré para ayudarte 😊";
+      if (await stillCurrent(job)) {
+        const sent = await sendYcloudText({ to: phone, body });
+        sentAny = true;
+        await persistOutboundMessage({ conversationId: job.conversationId, ycloudMessageId: sent.id, body, sender: "AI", payload: sent.payload });
+      }
+      if (open.length) {
+        await db()`INSERT INTO tags (name, color) VALUES ('Quiere cancelar', '#c0392b') ON CONFLICT (name) DO NOTHING`;
+        await db()`INSERT INTO conversation_tags (conversation_id, tag_id) SELECT ${job.conversationId}, id FROM tags WHERE name='Quiere cancelar' ON CONFLICT DO NOTHING`;
+        if (!await handoffToAdvisor(job, lastInbound, "ORDER_CANCEL")) await finish(job, lastInbound);
+      } else await finish(job, lastInbound);
       return true;
     }
     // Ubicación compartida después de un pedido de Lima: se guarda para el motorizado y se agradece.
@@ -217,10 +240,16 @@ export async function processNextAiJob() {
         WHERE status='APPROVED' AND title=${reply.productTitle} AND ${db()(column)} IS NOT NULL LIMIT 1` : [];
       const mediaUrl = String(products[0]?.mediaUrl ?? "");
       // Cada foto o video se envía una sola vez por conversación, salvo que el cliente pida que se reenvíe.
-      const alreadySent = mediaUrl ? await db()`SELECT id FROM messages WHERE conversation_id=${job.conversationId}
-        AND sender='AI' AND content_type=${kind} AND media_url=${mediaUrl} AND status IS DISTINCT FROM 'FAILED' LIMIT 1` : [];
+      // Cuenta como enviado solo si WhatsApp confirmó la entrega (o se mandó hace segundos y aún no hay respuesta).
+      // Así nunca se dice "te la compartí más arriba" de una foto que no llegó.
+      const alreadySent = mediaUrl ? await db()`SELECT status FROM messages WHERE conversation_id=${job.conversationId}
+        AND sender='AI' AND content_type=${kind} AND media_url=${mediaUrl}
+        AND (status IN ('DELIVERED','READ') OR (status IS DISTINCT FROM 'FAILED' AND created_at > now() - interval '90 seconds'))
+        ORDER BY created_at DESC LIMIT 1` : [];
       const sendImage = !alreadySent.length || asksToResend(batch);
-      const skippedRepeat = Boolean(mediaUrl) && !sendImage;
+      const confirmedBefore = ["DELIVERED", "READ"].includes(String(alreadySent[0]?.status ?? ""));
+      // El recordatorio "más arriba" solo cuando el cliente habla de la foto o el video, no en cada respuesta.
+      const skippedRepeat = Boolean(mediaUrl) && !sendImage && confirmedBefore && mentionsMedia(batch);
       // Si los colores ya se enviaron, no se anuncian de nuevo: solo va la pregunta de cierre.
       const detail = isColors && !sendImage ? "" : reply.messages.join(" ").trim();
       if (detail && await stillCurrent(job)) {
@@ -252,9 +281,11 @@ export async function processNextAiJob() {
             // La foto o el video tardan más que el texto en entregarse: se espera su entrega antes de seguir para que el cliente la reciba en orden.
             let imageStatus = await waitForDelivery(outbound.id, isVideo ? 45000 : 25000);
             if (imageStatus === "FAILED" && await stillCurrent(job)) {
-              // WhatsApp a veces no alcanza a descargar la foto a tiempo: se reintenta una vez.
+              // Si falló, se reintenta una vez por el otro camino (enlace) y se renueva la copia subida a WhatsApp.
+              const retryLink = new URL(mediaUrl, `${(process.env.APP_BASE_URL ?? "").replace(/\/$/, "")}/`).toString();
+              await forgetMediaId(retryLink);
               try {
-                const retry = await sendMedia({ to: phone, link: new URL(mediaUrl, `${(process.env.APP_BASE_URL ?? "").replace(/\/$/, "")}/`).toString(), caption: reply.productTitle ?? undefined });
+                const retry = await sendMedia({ to: phone, link: retryLink, byLink: true, caption: reply.productTitle ?? undefined });
                 await persistOutboundMessage({ conversationId: job.conversationId, ycloudMessageId: retry.id,
                   body: `${label} de ${reply.productTitle}`, sender: "AI", contentType: kind, mediaUrl, payload: retry.payload });
                 imageStatus = await waitForDelivery(retry.id, 20000);
@@ -278,9 +309,14 @@ export async function processNextAiJob() {
           ? isColors ? "¿Qué color te gustaría? 😊 Y cuéntame si eres de Lima o de provincia para coordinar la entrega 📦"
           : (askedQuantity ? "¿Quieres que un asesor te confirme disponibilidad y entrega? 😊" : "¡Perfecto! 💛 Para avanzar, cuéntame: ¿cuántos quieres y en qué distrito te encuentras? Un asesor confirmará disponibilidad, pago y entrega 📦")
           : isColors ? "¿Qué color te gusta más? 😊 Si te animas, te ayudo con tu pedido 💛"
-          : Number(approvedProducts[0]?.count ?? 0) > 1
-            ? "¿Qué te parece? 😊 Si quieres, te cuento de otros productos o te ayudo con tu pedido cuando gustes 💛"
-            : "¿Qué te parece? 😊 Si te animas, te ayudo con tu pedido cuando gustes 💛");
+          : pickClosing([
+            Number(approvedProducts[0]?.count ?? 0) > 1
+              ? "¿Qué te parece? 😊 Si quieres, te cuento de otros productos o te ayudo con tu pedido cuando gustes 💛"
+              : "¿Qué te parece? 😊 Si te animas, te ayudo con tu pedido cuando gustes 💛",
+            "¿Te gustaría pedirlo? 😊 Cuéntame en qué distrito o ciudad estás y lo coordinamos 🛵",
+            "¿Tienes alguna otra duda? 😊 Con gusto te ayudo 💛",
+            "Si te animas, te ayudo a hacer tu pedido ahora mismo 😊 ¿Eres de Lima o de provincia?",
+          ], recentAi.map((item) => String(item.body ?? ""))));
       if (await stillCurrent(job)) {
         if (sendImage) await new Promise((resolve) => setTimeout(resolve, 1200));
         const sent = await sendYcloudText({ to: phone, body: closing });
@@ -347,7 +383,8 @@ async function sendShowcase(job: ClaimedJob, phone: string, reply: { interestPro
     db()`SELECT kind, subject FROM contact_memories WHERE contact_id=(SELECT contact_id FROM conversations WHERE id=${job.conversationId})
       AND kind IN ('PRODUCT_INTEREST','PURCHASE_INTENT') ORDER BY last_seen_at DESC LIMIT 4`,
     db()`SELECT media_url AS "mediaUrl" FROM messages WHERE conversation_id=${job.conversationId} AND sender='AI'
-      AND content_type IN ('image','video') AND media_url IS NOT NULL AND status IS DISTINCT FROM 'FAILED'`,
+      AND content_type IN ('image','video') AND media_url IS NOT NULL
+      AND (status IN ('DELIVERED','READ') OR (status IS DISTINCT FROM 'FAILED' AND created_at > now() - interval '90 seconds'))`,
   ]);
   const title = reply.interestProduct || String(memories.find((m) => m.kind === "PRODUCT_INTEREST")?.subject ?? "");
   if (!title) return;
@@ -361,7 +398,14 @@ async function sendShowcase(job: ClaimedJob, phone: string, reply: { interestPro
   const link = new URL(item.url, appUrl ? `${appUrl}/` : undefined);
   if (link.protocol !== "https:") return;
   await new Promise((resolve) => setTimeout(resolve, 1200));
-  const sent = item.kind === "video" ? await sendYcloudVideo({ to: phone, link: link.toString() }) : await sendYcloudImage({ to: phone, link: link.toString() });
-  await persistOutboundMessage({ conversationId: job.conversationId, ycloudMessageId: sent.id, body: `${item.kind === "video" ? "Video" : "Imagen"} de ${title}`,
-    sender: "AI", contentType: item.kind, mediaUrl: item.url, payload: sent.payload });
+  const send = (byLink: boolean) => item.kind === "video" ? sendYcloudVideo({ to: phone, link: link.toString(), byLink }) : sendYcloudImage({ to: phone, link: link.toString(), byLink });
+  const body = `${item.kind === "video" ? "Video" : "Imagen"} de ${title}`;
+  const sent = await send(false);
+  await persistOutboundMessage({ conversationId: job.conversationId, ycloudMessageId: sent.id, body, sender: "AI", contentType: item.kind, mediaUrl: item.url, payload: sent.payload });
+  // Si WhatsApp no pudo entregarla, se reintenta una vez por enlace (antes quedaba sin foto y sin aviso).
+  if (await waitForDelivery(sent.id, item.kind === "video" ? 45000 : 25000) === "FAILED" && await stillCurrent(job)) {
+    await forgetMediaId(link.toString());
+    const retry = await send(true);
+    await persistOutboundMessage({ conversationId: job.conversationId, ycloudMessageId: retry.id, body, sender: "AI", contentType: item.kind, mediaUrl: item.url, payload: retry.payload });
+  }
 }
