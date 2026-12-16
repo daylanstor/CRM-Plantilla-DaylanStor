@@ -378,9 +378,14 @@ export async function processNextAiJob() {
     } else {
       const previous = await db()`SELECT body, created_at AS "createdAt" FROM messages WHERE conversation_id=${job.conversationId} AND sender='AI'
         AND content_type='text' ORDER BY created_at DESC LIMIT 1`;
-      const candidate = reply.messages.join(" ").trim();
+      let candidate = reply.messages.join(" ").trim();
+      // Otras tiendas (jabón): la pregunta va después de la foto o el video de la presentación, no tapada por ellos.
+      const [nicheRow] = await db()`SELECT niche FROM conversations WHERE id=${job.conversationId}`;
+      const split = !promosAllowed(nicheRow?.niche ? String(nicheRow.niche) : null) ? splitLastQuestion(candidate) : null;
+      const fullCandidate = candidate;
+      if (split) candidate = split.text;
       const previousAt = new Date(previous[0]?.createdAt ?? 0);
-      const repeatedRecently = candidate === String(previous[0]?.body ?? "").trim() && Date.now() - previousAt.getTime() < 5 * 60_000;
+      const repeatedRecently = [candidate, fullCandidate].includes(String(previous[0]?.body ?? "").trim()) && Date.now() - previousAt.getTime() < 5 * 60_000;
       if (candidate && previousAt < lastInbound && !repeatedRecently && await stillCurrent(job)) {
         const sent = await sendYcloudText({ to: phone, body: candidate });
         sentAny = true;
@@ -388,6 +393,10 @@ export async function processNextAiJob() {
         // Presentación visual: en los primeros mensajes la explicación va acompañada de una foto o el video del producto.
         try { await sendShowcase(job, phone, reply, batch, Number(priorAi[0].count)); }
         catch (error) { console.error("[showcase] No se pudo adjuntar:", error instanceof Error ? error.message.slice(0, 200) : "error"); }
+        if (split && await stillCurrent(job)) {
+          const q = await sendYcloudText({ to: phone, body: split.question });
+          await persistOutboundMessage({ conversationId: job.conversationId, ycloudMessageId: q.id, body: split.question, sender: "AI", payload: q.payload });
+        }
       }
     }
     await finish(job, lastInbound);

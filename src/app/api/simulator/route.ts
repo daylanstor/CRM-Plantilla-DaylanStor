@@ -105,7 +105,10 @@ export async function POST(request: Request) {
             : "¿Qué te parece? 😊 Si te animas, te ayudo con tu pedido cuando gustes 💛");
       out.push({ role: "ai", text: closing });
     } else {
-      const candidate = reply.messages.join(" ").trim();
+      let candidate = reply.messages.join(" ").trim();
+      const titleNiche = reply.interestProduct ? await db()`SELECT niche FROM knowledge_entries WHERE status='APPROVED' AND title=${reply.interestProduct} LIMIT 1` : [];
+      const split = !promosAllowed(titleNiche[0]?.niche ? String(titleNiche[0].niche) : null) ? splitLastQuestion(candidate) : null;
+      if (split) candidate = split.text;
       if (candidate) out.push({ role: "ai", text: candidate });
       // Presentación visual: igual que en WhatsApp, la explicación va con una foto o el video en los primeros mensajes.
       const title = reply.interestProduct || nextMemories.find((m) => m.kind === "PRODUCT_INTEREST")?.subject || "";
@@ -117,6 +120,7 @@ export async function POST(request: Request) {
           aiMessagesSoFar: history.filter((m) => m.role === "ai").length, purchaseStage: memories.some((m) => m.kind === "PURCHASE_INTENT") || reply.purchaseIntent });
         if (item) out.push({ role: "ai", kind: item.kind, mediaUrl: item.url, text: "" });
       }
+      if (split) out.push({ role: "ai", text: split.question });
     }
     if (!out.length) out.push({ role: "note", text: "La IA no respondió a este mensaje (en WhatsApp tampoco enviaría nada)." });
     return NextResponse.json({ messages: out, memories: nextMemories.slice(0, 8), orderDone, tokens });
