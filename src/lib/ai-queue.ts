@@ -7,6 +7,7 @@ import { checkFreeSend } from "@/lib/free-send";
 import { escalationFollowup } from "@/lib/escalation-followup";
 import { isFreshCommercialIntent, isIndependentQuestion } from "@/lib/agent-context";
 import { attachLocationToLimaOrder, registerProvincePaymentProof, tryRegisterLimaOrder } from "@/lib/lima-order";
+import { notifyPaymentProof } from "@/lib/telegram";
 import { nextShowcase } from "@/lib/showcase";
 
 export const UNSUPPORTED_TEXT = "(El cliente escribió desde WhatsApp con un mensaje que no se puede leer. Salúdalo y preséntale lo que vendemos.)";
@@ -149,7 +150,7 @@ export async function processNextAiJob() {
     // Captura de pago de un pedido de provincia: se marca para que el asesor la valide y se agradece (sin confirmar el pago).
     if (current.mode === "AI" && inbound.some((item) => String(item.contentType) === "image")) {
       let thanks: string | null = null;
-      try { thanks = await registerProvincePaymentProof(job.conversationId); }
+      try { thanks = await registerProvincePaymentProof(job.conversationId); if (thanks) void notifyPaymentProof(job.conversationId); }
       catch (error) { console.error("[province-order] No se pudo registrar la captura:", error instanceof Error ? error.message.slice(0, 200) : "error desconocido"); }
       if (thanks) {
         if (await stillCurrent(job)) {
