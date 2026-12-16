@@ -56,3 +56,14 @@ test("guardas: black y negro son el mismo color", () => {
   assert.deepEqual(g.unofferedColors("azul", "Color: black"), ["azul"]);
   assert.deepEqual(g.offeredColors("Colores: negro (black) y blanco"), ["blanco", "negro"]);
 });
+
+test("descuento: recuerda los packs aprobados y nunca dice que sí", () => {
+
+  const ficha = "- PRECIOS:\n  • 1 jabón + 1 mascarilla de arroz: S/ 89\n  • 2 jabones + 2 mascarillas: S/ 129 (sale a S/ 64.50 cada jabón)\n  • 3 jabones + 3 mascarillas: S/ 159 ⭐ el más conveniente\n- Para todo tipo de piel";
+  const reply = g.discountReply(ficha);
+  assert.match(reply, /S\/ 129/);
+  assert.match(reply, /S\/ 159/);
+  assert.doesNotMatch(reply, /⭐|Claro/);
+  assert.match(g.discountReply(null), /asesor/);
+  assert.equal(g.packLines("- Precio: S/ 119.90").length, 0);
+});

@@ -7,7 +7,7 @@ import { forNiche, nicheKey, productsOfNiche } from "@/lib/niches";
 import { nicheOfAd } from "@/lib/niche-ad";
 import { isComplaint, needsHumanForUnknown, parseAudioTranscript } from "@/lib/agent-escalation";
 import { isClosingMessage } from "@/lib/escalation-followup";
-import { hasAssistantIntro, offeredColors, salvageModelText, unofferedColors, wantsDiscount } from "@/lib/reply-guards";
+import { discountReply, hasAssistantIntro, offeredColors, salvageModelText, unofferedColors, wantsDiscount } from "@/lib/reply-guards";
 
 export function isAiTestPhone(phone: string) {
   // Sin valor no hay respuestas automáticas (evita habilitarlas por accidente).
@@ -234,7 +234,7 @@ export async function createGeminiReply(input: { customerMessage: string; conver
 
   // Rebaja o precio por cantidad: no hay regla aprobada, lo confirma el asesor (sin mostrar colores como si fuera compra).
   if (wantsDiscount(currentMessage)) {
-    return { messages: [introduce("¡Claro! 😊 El precio por cantidad te lo confirma un asesor por aquí en unos minutos 💛")], interestProduct: (explicit ?? remembered)?.title ?? null,
+    return { messages: [introduce(discountReply((explicit ?? remembered ?? detectedProduct)?.content))], interestProduct: (explicit ?? remembered)?.title ?? null,
       productTitle: null, imageRequested: false, purchaseIntent: false, handoffReason: "UNANSWERED" as const, usedModel: audioInputTokens > 0,
       inputTokens: audioInputTokens, outputTokens: audioOutputTokens, model };
   }
