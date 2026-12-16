@@ -13,7 +13,8 @@ export async function GET(request: Request) {
   const sinceDate = addDays(today, -6);
   const since = limaStart(sinceDate);
   const q = db();
-  const [counts, days, topAds, weekSales, content] = await Promise.all([
+  const todayStart = limaStart(today);
+  const [counts, days, topAds, weekSales, content, extra, team, files] = await Promise.all([
     q`SELECT
         (SELECT COUNT(*)::int FROM conversations WHERE created_at >= ${since}::timestamptz) AS "newChats",
         (SELECT COUNT(*)::int FROM conversations WHERE referral_at >= ${since}::timestamptz) AS "adChats",
@@ -54,6 +55,22 @@ export async function GET(request: Request) {
         COUNT(*) FILTER (WHERE category='PRODUCTO' AND status='APPROVED' AND video_url IS NOT NULL)::int AS "withVideo",
         COUNT(*) FILTER (WHERE category='PRODUCTO' AND status='APPROVED' AND media_url IS NOT NULL)::int AS "withPhoto"
       FROM knowledge_entries`,
+    // Lo que corta el ciclo, velocidad de respuesta del vendedor IA y ventas de hoy.
+    q`SELECT
+        (SELECT COUNT(*)::int FROM sales_orders WHERE status<>'CANCELLED' AND total_pen >= 200 AND created_at >= ${since}::timestamptz) AS "bigSales",
+        (SELECT COUNT(*)::int FROM conversation_summaries su JOIN conversations c ON c.id=su.conversation_id WHERE su.action='llamar' AND c.lead_level NOT IN ('WON','LOST')
+          AND GREATEST(c.last_inbound_at, COALESCE(c.last_outbound_at, to_timestamp(0))) > now() - interval '14 days') AS "calls",
+        (SELECT COUNT(*)::int FROM sales_orders WHERE status<>'CANCELLED' AND created_at >= ${todayStart}::timestamptz) AS "todayOrders",
+        (SELECT COALESCE(SUM(total_pen),0)::float FROM sales_orders WHERE status<>'CANCELLED' AND created_at >= ${todayStart}::timestamptz) AS "todayRevenue",
+        (SELECT COUNT(*)::int FROM messages WHERE sender='AI' AND created_at >= ${todayStart}::timestamptz) AS "aiToday",
+        (SELECT COALESCE(percentile_cont(0.5) WITHIN GROUP (ORDER BY secs), 0)::float FROM (
+          SELECT EXTRACT(EPOCH FROM m.created_at - (SELECT MAX(i.created_at) FROM messages i WHERE i.conversation_id=m.conversation_id AND i.sender='CUSTOMER' AND i.created_at <= m.created_at)) AS secs
+          FROM messages m WHERE m.sender='AI' AND m.created_at >= now() - interval '2 days' ORDER BY m.created_at DESC LIMIT 300) t WHERE secs BETWEEN 0 AND 3600) AS "replySeconds"`,
+    q`SELECT display_name AS name, role FROM users WHERE active ORDER BY role, display_name LIMIT 6`,
+    // "Archivos": lo que el equipo de IA tiene guardado (fichas, campañas, cuentas).
+    q`SELECT 'vendedor-ia' AS folder, title AS name, '/knowledge' AS href FROM (SELECT title FROM knowledge_entries WHERE status='APPROVED' ORDER BY updated_at DESC LIMIT 8) k
+      UNION ALL SELECT 'campañas', name, '/campaigns' FROM (SELECT name FROM meta_campaigns ORDER BY created_at DESC LIMIT 5) m
+      UNION ALL SELECT 'cuentas', label, '/cuentas-meta' FROM (SELECT label FROM meta_ad_accounts ORDER BY label LIMIT 5) a`,
   ]);
 
   // Presupuesto de anuncios: todas las cuentas del CRM (mismo token). Si Meta falla, el resto del panel sigue.
@@ -81,5 +98,5 @@ export async function GET(request: Request) {
     ads = { ...ads, error: error instanceof Error ? error.message.slice(0, 200) : "No se pudo leer Meta." };
   }
 
-  return NextResponse.json({ since: sinceDate, today, counts: counts[0], days, topAds, weekSales, content: content[0], ads });
+  return NextResponse.json({ since: sinceDate, today, counts: counts[0], extra: extra[0], team, files, days, topAds, weekSales, content: content[0], ads });
 }
