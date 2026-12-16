@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import AppSidebar from "@/components/AppSidebar";
+import { sendForm, sendJson } from "@/lib/api-client";
 
 type Status = "DRAFT" | "APPROVED" | "ARCHIVED";
 type Entry = { id: string; title: string; category: string; content: string; status: Status; version: number; mediaUrl: string | null; videoUrl?: string | null; colorsUrl?: string | null; followupImages?: string[] };
@@ -76,10 +77,10 @@ export default function KnowledgeManager() {
     try {
       const form = new FormData();
       form.set("file", file);
-      const response = await fetch("/api/knowledge/media", { method: "POST", body: form });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok || typeof data.url !== "string") throw new Error(data.error || "No se pudo subir la imagen.");
-      setEntry(current => current?.id === targetId ? { ...current, mediaUrl: data.url } : current);
+      const r = await sendForm("/api/knowledge/media", form, { fallback: "No se pudo subir la imagen." });
+      const url = r.data?.url;
+      if (!r.ok || typeof url !== "string") throw new Error(r.error || "No se pudo subir la imagen.");
+      setEntry(current => current?.id === targetId ? { ...current, mediaUrl: url } : current);
       setNotice("Imagen subida. Guarda la entrada para asociarla al producto.");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "No se pudo subir la imagen.");
@@ -97,13 +98,8 @@ export default function KnowledgeManager() {
     setSaving(true);
     setNotice("");
     try {
-      const response = await fetch(fresh ? "/api/knowledge" : `/api/knowledge/${entry.id}`, {
-        method: fresh ? "POST" : "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(entry),
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || "No se pudo guardar el conocimiento.");
+      const r = await sendJson(fresh ? "/api/knowledge" : `/api/knowledge/${entry.id}`, entry, { method: fresh ? "POST" : "PATCH", fallback: "No se pudo guardar el conocimiento." });
+      if (!r.ok) throw new Error(r.error ?? "");
       setEntry(null);
       setNotice(entry.status === "APPROVED" ? "Publicado. El agente usará la información en su siguiente respuesta." : "Entrada guardada sin alterar las respuestas del agente.");
       await load();

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import AppSidebar from "@/components/AppSidebar";
 import { STAGE_GROUPS, daysSince, orderStage, type Stage, type StageGroup } from "@/lib/order-stage";
 import { formatMoney } from "@/lib/money";
+import { sendJson } from "@/lib/api-client";
 
 // Pedidos: se crean desde el chat. Aquí se ven por etapa de envío y se mueven los de Lima contra entrega
 // (salió a reparto, no se entregó, entregado y cobrado). Los pasos de provincia (Shalom) siguen en el chat.
@@ -48,10 +49,9 @@ export function DeliveryActions({ order, stage, onDone }: { order: Order; stage:
     }
     if (action === "delivered" && !window.confirm(`¿Confirmas que ${order.contact} recibió el pedido y pagó ${money(order.totalPen)}? Quedará como Pagado.`)) return;
     setBusy(true); setMessage("");
-    const response = await fetch(`/api/orders/${order.id}/delivery`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, note }) }).catch(() => null);
-    const data = await response?.json().catch(() => null);
+    const r = await sendJson(`/api/orders/${order.id}/delivery`, { action, note });
     setBusy(false);
-    if (!response?.ok) { setMessage(data?.error || "No se pudo guardar. Vuelve a intentar."); return; }
+    if (!r.ok) { setMessage(r.error ?? ""); return; }
     onDone();
   };
   const chat = `/?conversation=${order.conversationId}`;

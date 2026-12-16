@@ -3,6 +3,7 @@ import { useState } from "react";
 import AppSidebar from "@/components/AppSidebar";
 import { Help, Hero, Kpi, useJson } from "@/components/secciones/kit";
 import { LEAD_LEVELS } from "@/lib/broadcast-rules";
+import { sendJson } from "@/lib/api-client";
 
 // Difusiones: un mensaje a muchos contactos, con público filtrado y gasto a la vista antes de enviar.
 type Broadcast = { id: string; name: string; mode: "FREE" | "TEMPLATE"; templateName: string | null; status: string; priceUsd: number | null; total: number;
@@ -40,11 +41,10 @@ export default function DifusionesView() {
   const reset = () => { setPreview(null); setAccept(false); };
   const call = async (body: Record<string, unknown>) => {
     setBusy(true); setNotice("");
-    const response = await fetch("/api/difusiones", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
-    const res = await response?.json().catch(() => null);
+    const r = await sendJson("/api/difusiones", body, { fallback: "No se pudo completar." });
     setBusy(false);
-    if (!response?.ok) { setNotice(res?.error || "No se pudo completar."); return null; }
-    return res;
+    if (!r.ok) { setNotice(r.error ?? ""); return null; }
+    return r.data;
   };
   const priceNumber = Number(price || data?.marketingPrice?.priceUsd || 0);
   const cost = preview && mode === "TEMPLATE" ? Math.round(preview.paid * priceNumber * 100) / 100 : 0;

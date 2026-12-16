@@ -4,6 +4,7 @@ import AppSidebar from "@/components/AppSidebar";
 import { Help, Hero, Kpi, useJson } from "@/components/secciones/kit";
 import type { AdResult } from "@/lib/meta-campaign-rules";
 import { formatMoney } from "@/lib/money";
+import { sendJson } from "@/lib/api-client";
 
 // Cuentas publicitarias: varias cuentas propias separadas por nicho y portafolios de alumnos para supervisar.
 // Colores: verde = mía · morado = alumno · dorado = principal · azul = administrar · gris = solo supervisar.
@@ -37,18 +38,17 @@ export default function CuentasMetaView() {
   const save = async () => {
     setBusy(true); setNotice("");
     const editing = !!form.id;
-    const response = await fetch("/api/meta-cuentas", { method: editing ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(form) }).catch(() => null);
-    const res = await response?.json().catch(() => null);
+    const r = await sendJson("/api/meta-cuentas", form, { method: editing ? "PUT" : "POST" });
+    const res = r.data;
     setBusy(false);
-    if (!response?.ok) { setNotice(res?.error || "No se pudo guardar."); return; }
+    if (!r.ok) { setNotice(r.error ?? ""); return; }
     setNotice(`Listo: cuenta ${editing ? "actualizada" : `agregada${res?.name ? ` (${res.name})` : ""}`}.`);
     setForm({ ...EMPTY }); setOpen(false); void reload();
   };
   const remove = async (a: Account) => {
     if (!window.confirm(`¿Quitar “${a.label}” del CRM? En Meta no se borra nada.`)) return;
-    const response = await fetch(`/api/meta-cuentas?id=${a.id}`, { method: "DELETE" }).catch(() => null);
-    const res = await response?.json().catch(() => null);
-    setNotice(response?.ok ? "Listo: cuenta quitada del CRM." : res?.error || "No se pudo quitar.");
+    const r = await sendJson(`/api/meta-cuentas?id=${a.id}`, undefined, { method: "DELETE", fallback: "No se pudo quitar." });
+    setNotice(r.ok ? "Listo: cuenta quitada del CRM." : r.error ?? "");
     void reload();
   };
   const edit = (a: Account) => {

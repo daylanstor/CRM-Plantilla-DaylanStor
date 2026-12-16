@@ -2,6 +2,7 @@
 import { useState } from "react";
 import AppSidebar from "@/components/AppSidebar";
 import { Help, Hero, Kpi, useJson } from "@/components/secciones/kit";
+import { sendJson } from "@/lib/api-client";
 
 // Inventario: cuántas unidades te quedan de cada producto. Se descuenta solo con cada pedido no cancelado.
 type Item = { product: string; lowAlert: number; startedAt: string; entered: number; sold: number; stock: number; perDay: number };
@@ -18,10 +19,9 @@ export default function InventarioView() {
   const [notice, setNotice] = useState("");
   const post = async (body: Record<string, unknown>, ok: string) => {
     setBusy(true); setNotice("");
-    const response = await fetch("/api/inventario", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
-    const res = await response?.json().catch(() => null);
+    const r = await sendJson("/api/inventario", body);
     setBusy(false);
-    if (!response?.ok) { setNotice(res?.error || "No se pudo guardar."); return false; }
+    if (!r.ok) { setNotice(r.error ?? ""); return false; }
     setNotice(ok); void reload(); return true;
   };
   const move = (item: Item, sign: 1 | -1) => {

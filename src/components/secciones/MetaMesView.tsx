@@ -3,6 +3,7 @@ import { useState } from "react";
 import AppSidebar from "@/components/AppSidebar";
 import { Help, Hero, Kpi, money, useJson } from "@/components/secciones/kit";
 import type { GoalPlan } from "@/lib/goal-rules";
+import { sendJson } from "@/lib/api-client";
 
 // Meta del mes: pones cuánto quieres vender y ves a qué ritmo vas, a dónde llegas y cuánto te falta por día.
 type Data = { month: string; today: string; hasGoal: boolean; plan: GoalPlan; orders: number; paid: number; paidOrders: number };
@@ -18,10 +19,9 @@ export default function MetaMesView() {
   const current = data?.month ?? month ?? "";
   const save = async () => {
     setSaving(true); setNotice("");
-    const response = await fetch("/api/meta-del-mes", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ month: current, goalPen: Number(goal) }) }).catch(() => null);
-    const body = await response?.json().catch(() => null);
+    const r = await sendJson("/api/meta-del-mes", { month: current, goalPen: Number(goal) }, { method: "PUT" });
     setSaving(false);
-    if (!response?.ok) { setNotice(body?.error || "No se pudo guardar."); return; }
+    if (!r.ok) { setNotice(r.error ?? ""); return; }
     setGoal(""); setNotice("Meta guardada."); void reload();
   };
   const p = data?.plan;

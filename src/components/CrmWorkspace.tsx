@@ -6,6 +6,7 @@ import AppSidebar from "@/components/AppSidebar";
 import ContactPanel from "@/components/ContactPanel";
 import WindowChip from "@/components/WindowChip";
 import { BRAND } from "@/lib/brand";
+import { sendJson, sendWithCostCheck } from "@/lib/api-client";
 
 type View = "ALL" | "SALES" | "ATTENTION" | "META_ADS";
 const views: Array<{ id: View; label: string }> = [
@@ -55,11 +56,10 @@ export default function CrmWorkspace() {
   const [sendError, setSendError] = useState<string | null>(null);
   const setAutomation = async (mode: "IA" | "HUMANO") => {
     const serverMode = mode === "IA" ? "AI" : "HUMAN";
-    const response = await fetch(`/api/conversations/${selectedId}/automation`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: serverMode }) });
-    if (!response.ok) { setSendError("No se pudo actualizar el control de la IA."); return; }
-    const data = await response.json().catch(() => null);
+    const r = await sendJson(`/api/conversations/${selectedId}/automation`, { mode: serverMode });
+    if (!r.ok) { setSendError(r.status === 0 ? r.error : "No se pudo actualizar el control de la IA."); return; }
     setAgentMode(mode);
-    setSendError(data?.queued ? "La IA está respondiendo lo pendiente de este chat." : null);
+    setSendError(r.data?.queued ? "La IA está respondiendo lo pendiente de este chat." : null);
   };
   const [messages, setMessages] = useState<Array<{ id: string; direction: "INBOUND" | "OUTBOUND"; sender: string; body: string; contentType?: string; mediaUrl?: string | null; status: string | null; errorDetail?: string | null; createdAt: string }>>([]);
 
@@ -127,7 +127,7 @@ export default function CrmWorkspace() {
   useEffect(() => {
     if (!liveMode || !selectedId || !latestInboundId) return;
     if (window.matchMedia("(max-width: 700px)").matches && !mobileChatOpen) return;
-    fetch(`/api/conversations/${selectedId}/seen`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ throughMessageId: latestInboundId }) }).catch(() => {});
+    void sendJson(`/api/conversations/${selectedId}/seen`, { throughMessageId: latestInboundId });
   }, [liveMode, selectedId, latestInboundId, mobileChatOpen]);
 
   useEffect(() => {
@@ -154,19 +154,12 @@ export default function CrmWorkspace() {
     if (!text || sending) return;
     setSending(true); setSendError(null);
     try {
-      let response = await fetch(`/api/conversations/${selected.id}/send`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
-      let data = await response.json();
       // El CRM avisa antes de enviar un mensaje que tendría costo en WhatsApp.
-      if (response.status === 409 && data.costWarning) {
-        if (!window.confirm(`⚠️ Este mensaje tendría costo en WhatsApp.
-
-${data.costWarning}
-
-¿Enviarlo de todos modos?`)) { setSendError(`No enviado: ${data.costWarning}`); return; }
-        response = await fetch(`/api/conversations/${selected.id}/send`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, confirmCost: true }) });
-        data = await response.json();
-      }
-      if (!response.ok) throw new Error(data.error ?? "No se pudo enviar el mensaje.");
+      const r = await sendWithCostCheck(`/api/conversations/${selected.id}/send`, { text },
+        (warning) => window.confirm(`⚠️ Este mensaje tendría costo en WhatsApp.\n\n${warning}\n\n¿Enviarlo de todos modos?`), { fallback: "No se pudo enviar el mensaje." });
+      if (r.declined) { setSendError(`No enviado: ${r.error}`); return; }
+      if (!r.ok) throw new Error(r.error ?? "");
+      const data = r.data;
       setDraft("");
       if (data.warning) setSendError(data.warning);
       const messagesResponse = await fetch(`/api/conversations/${selected.id}/messages`, { cache: "no-store" });

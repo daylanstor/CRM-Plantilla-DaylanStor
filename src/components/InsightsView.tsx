@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import AppSidebar from "@/components/AppSidebar";
+import { sendJson } from "@/lib/api-client";
 
 type Topic = { tema: string; menciones: number; ejemplo: string };
 type Action = { conversationId: string; name: string; motivo: string; accion: string };
@@ -37,10 +38,9 @@ export default function InsightsView() {
   const generate = useCallback(async (targetDay: string, slot: string, force: boolean) => {
     setBusySlot(slot); setError("");
     try {
-      const response = await fetch("/api/insights", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ day: targetDay, slot, force }) });
-      const body = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(body.error || "No se pudo generar el análisis.");
-      setData(body as Overview);
+      const r = await sendJson<Overview>("/api/insights", { day: targetDay, slot, force }, { fallback: "No se pudo generar el análisis." });
+      if (!r.ok) throw new Error(r.error ?? "");
+      setData(r.data);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "No se pudo generar el análisis."); }
     finally { setBusySlot(""); }
   }, []);
@@ -64,9 +64,10 @@ export default function InsightsView() {
 
   async function createTask(item: Action, slotLabel: string) {
     setNotice(""); setError("");
-    const response = await fetch(`/api/conversations/${item.conversationId}/workspace`, { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "task", note: `Análisis IA (${slotLabel}): ${item.accion || item.motivo}`.slice(0, 500), dueAt: new Date(Date.now() + 3600_000).toISOString(), priority: "HIGH" }) });
-    if (!response.ok) { setError((await response.json().catch(() => ({}))).error || "No se pudo crear el seguimiento."); return; }
+    const r = await sendJson(`/api/conversations/${item.conversationId}/workspace`,
+      { action: "task", note: `Análisis IA (${slotLabel}): ${item.accion || item.motivo}`.slice(0, 500), dueAt: new Date(Date.now() + 3600_000).toISOString(), priority: "HIGH" },
+      { fallback: "No se pudo crear el seguimiento." });
+    if (!r.ok) { setError(r.error ?? ""); return; }
     setNotice(`Seguimiento creado para ${item.name}. Lo verás en Seguimientos.`);
     try { new BroadcastChannel("crm-updates").postMessage("tasks"); } catch { /* sin soporte */ }
   }

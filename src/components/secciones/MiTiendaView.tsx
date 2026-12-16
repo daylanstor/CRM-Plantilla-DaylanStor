@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import AppSidebar from "@/components/AppSidebar";
 import { Help, Hero, Kpi, money, useJson } from "@/components/secciones/kit";
+import { sendJson } from "@/lib/api-client";
 
 // Mi tienda: qué productos se ven en la tienda pública (/tienda) y con qué texto.
 type Product = { id: string; title: string; mediaUrl: string | null; videoUrl: string | null; visible: boolean; description: string; position: number; price: number | null };
@@ -18,10 +19,9 @@ export default function MiTiendaView() {
   useEffect(() => { setOrigin(window.location.origin); }, []);
   const put = async (body: Record<string, unknown>, ok: string) => {
     setBusy(true); setNotice("");
-    const response = await fetch("/api/mi-tienda", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
-    const res = await response?.json().catch(() => null);
+    const r = await sendJson("/api/mi-tienda", body, { method: "PUT" });
     setBusy(false);
-    if (!response?.ok) { setNotice(res?.error || "No se pudo guardar."); return; }
+    if (!r.ok) { setNotice(r.error ?? ""); return; }
     setNotice(ok); void reload();
   };
   const visible = data?.products.filter((p) => p.visible).length ?? 0;

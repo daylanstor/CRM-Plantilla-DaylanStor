@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import AppSidebar from "@/components/AppSidebar";
+import { sendJson } from "@/lib/api-client";
 
 type Item = { id: string; name: string; phone: string; source: string; leadLevel: string; product: string | null; lastInbound: string; lastMessage: string | null; bucket: "late" | "other" };
 
@@ -26,7 +27,8 @@ export default function WhatsappHandoffView() {
   };
   useEffect(() => { void load(); const timer = setInterval(() => void load(), 60_000); return () => clearInterval(timer); }, []);
   const done = async (item: Item) => {
-    await fetch("/api/mi-whatsapp", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ conversationId: item.id }) });
+    const r = await sendJson("/api/mi-whatsapp", { conversationId: item.id }, { fallback: "No se pudo marcar como atendido." });
+    if (!r.ok) { window.alert(r.error); return; }
     setItems((current) => current.filter((row) => row.id !== item.id));
   };
   const row = (item: Item) => (

@@ -3,6 +3,7 @@
 import ConversationSummary from "@/components/ConversationSummary";
 import { useEffect, useState } from "react";
 import type { ConversationPreview } from "@/lib/crm";
+import { sendJson, sendWithCostCheck } from "@/lib/api-client";
 
 type Note = { id: string; body: string; createdAt: string };
 type Task = { id: string; note: string; dueAt: string; status: string; priority: string };
@@ -80,11 +81,8 @@ export default function ContactPanel({ conversation, onChange, open, onClose, is
   }, [conversationId]);
 
   async function postWorkspace(body: Record<string, unknown>) {
-    const response = await fetch(`/api/conversations/${conversationId}/workspace`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-    });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error || "No se pudo guardar el cambio.");
+    const r = await sendJson(`/api/conversations/${conversationId}/workspace`, body, { fallback: "No se pudo guardar el cambio." });
+    if (!r.ok) throw new Error(r.error ?? "");
     await load(); onChange();
   }
 
@@ -102,10 +100,8 @@ export default function ContactPanel({ conversation, onChange, open, onClose, is
     const value = window.prompt("Adelanto recibido. ¿Qué día lo despachas? (AAAA-MM-DD)", today)?.trim();
     if (!value) return;
     void perform(async () => {
-      const response = await fetch(`/api/conversations/${conversationId}/sales/${order.id}/province`, { method: "POST",
-        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "validate", dispatchDate: value }) });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || "No se pudo validar el adelanto.");
+      const r = await sendJson(`/api/conversations/${conversationId}/sales/${order.id}/province`, { action: "validate", dispatchDate: value }, { fallback: "No se pudo validar el adelanto." });
+      if (!r.ok) throw new Error(r.error ?? "");
       await load(); onChange();
     }, "Adelanto validado: el pedido pasó a Por despachar.");
   }
@@ -115,17 +111,10 @@ export default function ContactPanel({ conversation, onChange, open, onClose, is
     if (!value) return;
     const field = action === "advance" ? "tracking" : action === "arrived" ? "code" : "pin";
     void perform(async () => {
-      const call = (confirmCost: boolean) => fetch(`/api/conversations/${conversationId}/sales/${order.id}/province`, { method: "POST",
-        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, [field]: value, confirmCost }) });
-      let response = await call(false);
-      let data = await response.json().catch(() => ({}));
-      if (response.status === 409 && data.costWarning) {
-        if (!window.confirm(`${data.costWarning}
-
-¿Enviar de todas formas?`)) throw new Error("No se envió el mensaje.");
-        response = await call(true); data = await response.json().catch(() => ({}));
-      }
-      if (!response.ok) throw new Error(data.error || "No se pudo completar el paso.");
+      const r = await sendWithCostCheck(`/api/conversations/${conversationId}/sales/${order.id}/province`, { action, [field]: value },
+        (warning) => window.confirm(`${warning}\n\n¿Enviar de todas formas?`), { fallback: "No se pudo completar el paso." });
+      if (r.declined) throw new Error("No se envió el mensaje.");
+      if (!r.ok) throw new Error(r.error ?? "");
       await load(); onChange();
     }, "Paso guardado y mensaje enviado al cliente.");
   }
@@ -154,8 +143,8 @@ export default function ContactPanel({ conversation, onChange, open, onClose, is
     <ConversationSummary conversationId={conversationId} />
     <section className="contact-attribution"><p>ORIGEN WHATSAPP</p><strong>{sourceLabel[conversation.entrySource || "UNKNOWN"] || "Origen no identificado"}</strong>{conversation.referralHeadline && <small>{conversation.referralHeadline}</small>}{conversation.freeEntryExpiresAt && new Date(conversation.freeEntryExpiresAt).getTime() > Date.now() ? <span className="entry-window-active">Ventana gratuita {conversation.freeEntryConfirmedAt ? "confirmada" : "estimada"} · vence {new Date(conversation.freeEntryExpiresAt).toLocaleString("es-PE", { dateStyle: "short", timeStyle: "short" })}</span> : conversation.entrySource && conversation.entrySource !== "UNKNOWN" ? <span>Sin ventana gratuita activa</span> : null}</section>
     {editingProfile && <section className="contact-edit"><label>Nombre<input value={name} maxLength={140} onChange={event => setName(event.target.value)}/></label><label>Ciudad o distrito<input value={city} maxLength={100} onChange={event => setCity(event.target.value)}/></label><button disabled={busy || !name.trim()} onClick={() => void perform(async () => {
-      const response = await fetch("/api/contacts", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: conversation.contactId, name, city }) });
-      if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || "No se pudo editar el contacto.");
+      const r = await sendJson("/api/contacts", { id: conversation.contactId, name, city }, { method: "PATCH", fallback: "No se pudo editar el contacto." });
+      if (!r.ok) throw new Error(r.error ?? "");
       setEditingProfile(false); onChange();
     }, "Contacto actualizado.")}>Guardar perfil</button></section>}
     <dl><div><dt>Etapa</dt><dd><select className="stage" aria-label="Etapa comercial" value={conversation.leadLevel || "NEW"} disabled={busy} onChange={event => void perform(() => postWorkspace({ action: "update", leadLevel: event.target.value, stage: levels[event.target.value] }), "Etapa actualizada.")}>{Object.entries(levels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></dd></div><div><dt>Responsable</dt><dd>{conversation.owner || "Sin asignar"}</dd></div><div><dt>Última actividad</dt><dd>{conversation.lastAt}</dd></div></dl>
@@ -168,9 +157,8 @@ export default function ContactPanel({ conversation, onChange, open, onClose, is
       {orders.length ? orders.map(order => <article className="sale-card" key={order.id}><div><b>{orderStatus[order.status]}</b><strong>{currency(order.totalPen)}</strong></div><small>{order.items.map(item => `${item.quantity} × ${item.name}`).join(", ")}</small><small>Cierre: {closerLabel[order.closedBy]} · {new Date(order.paidAt || order.createdAt).toLocaleDateString("es-PE")}</small>{order.paymentMethod === "ADELANTO_YAPE" && order.status !== "CANCELLED" ? (() => { const step = provinceStep(order); return <div className="province-steps"><small>🚚 Shalom {order.address?.replace(/^Agencia Shalom\s*/i, "")} · adelanto S/ {order.advancePen} · {order.customerName} DNI {order.customerDocument}</small><b>{step.label}</b>{"validate" in step && step.validate && <button disabled={busy} onClick={() => validateAdvance(order)}>✅ Adelanto recibido → pasar a despacho</button>}{step.action && <button disabled={busy} onClick={() => provinceAction(order, step.action!)}>{provinceButton[step.action]}</button>}</div>; })() : null}<button onClick={() => startOrder(order)}>Editar pedido</button></article>) : <p>Aún no hay pedidos registrados.</p>}
       {showSaleForm && <div className="sale-form"><h4>{editingOrderId ? "Editar pedido" : "Nuevo pedido"}</h4>{items.map((item, index) => <div className="sale-item" key={index}><label>Producto<input value={item.name} maxLength={180} onChange={event => changeItem(index, "name", event.target.value)} placeholder="Nombre del producto"/></label><div><label>Cantidad<input type="number" min={1} max={10000} value={item.quantity} onChange={event => changeItem(index, "quantity", Number(event.target.value))}/></label><label>Precio unitario (S/)<input inputMode="decimal" value={item.unitPricePen} onChange={event => changeItem(index, "unitPricePen", event.target.value)} placeholder="89.00"/></label></div>{items.length > 1 && <button className="subtle" onClick={() => setItems(previous => previous.filter((_, position) => position !== index))}>Quitar producto</button>}</div>)}<button className="subtle" disabled={items.length >= 20} onClick={() => setItems(previous => [...previous, emptyItem()])}>+ Añadir producto</button><p className="sale-total">Total del pedido: <b>{currency(total)}</b></p><label>Estado<select value={saleStatus} onChange={event => setSaleStatus(event.target.value as Order["status"])}><option value="PENDING">Pendiente de pago</option><option value="PAID">Pagado (cuenta como ingreso)</option><option value="CANCELLED">Cancelado</option></select></label><label>¿Quién cerró la venta?<select value={closedBy} onChange={event => setClosedBy(event.target.value as Order["closedBy"])}><option value="UNKNOWN">Sin atribuir</option><option value="AI">IA</option><option value="HUMAN">Asesor humano</option></select></label><div className="sale-form-actions"><button onClick={() => setShowSaleForm(false)}>Cancelar</button><button disabled={busy} onClick={() => { const previousStatus = orders.find(order => order.id === editingOrderId)?.status; if (previousStatus === "PAID" && saleStatus !== "PAID" && !window.confirm("Este pedido dejará de contar como ingreso. Revisa después la etapa comercial del contacto. ¿Continuar?")) return; if (saleStatus === "PAID" && !window.confirm("¿Confirmas que el pago fue recibido? Este pedido aparecerá en los ingresos del dashboard.")) return; void perform(async () => {
         const url = editingOrderId ? `/api/conversations/${conversationId}/sales/${editingOrderId}` : `/api/conversations/${conversationId}/sales`;
-        const response = await fetch(url, { method: editingOrderId ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items: items.map(item => ({ ...item, unitPricePen: String(item.unitPricePen).replace(",", ".") })), status: saleStatus, closedBy, requestId: orderRequestId, version: orderVersion }) });
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(data.error || "No se pudo guardar el pedido.");
+        const r = await sendJson(url, { items: items.map(item => ({ ...item, unitPricePen: String(item.unitPricePen).replace(",", ".") })), status: saleStatus, closedBy, requestId: orderRequestId, version: orderVersion }, { method: editingOrderId ? "PATCH" : "POST", fallback: "No se pudo guardar el pedido." });
+        if (!r.ok) throw new Error(r.error ?? "");
         setShowSaleForm(false); setEditingOrderId(null); await load(); onChange(); try { new BroadcastChannel("crm-updates").postMessage("sales"); } catch { /* sin soporte */ }
       }, "Pedido guardado. El dashboard reflejará el cambio."); }}>Guardar pedido</button></div></div>}
     </section>

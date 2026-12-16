@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { BRAND } from "@/lib/brand";
 import { NAV_AFTER_CHATS, NAV_GROUPS, NAV_SETTINGS, NAV_TOP, type NavItem } from "@/lib/nav";
+import { sendJson } from "@/lib/api-client";
 
 // Menú lateral agrupado. Los enlaces viven en src/lib/nav.ts (un solo lugar para computadora y celular).
 type Counts = { conversations: number; attention: number; sales: number; metaAds: number; pendingOrders: number; overdueTasks: number; whatsappHandoff: number; userName?: string };
@@ -73,7 +74,7 @@ export default function AppSidebar() {
     <div className="m-sheet-links" style={{ marginTop: 12 }}>{sheetLink(NAV_SETTINGS.href, NAV_SETTINGS.icon, NAV_SETTINGS.label)}</div>
     <p>TEMA</p>
     <ThemePicker compact />
-    <footer><span>{(counts?.userName || BRAND.name).slice(0, 2).toUpperCase()}</span>{counts?.userName || BRAND.name}<button onClick={() => fetch("/api/auth/logout", { method: "POST" }).finally(() => { window.location.href = "/login"; })}>Salir</button></footer>
+    <footer><span>{(counts?.userName || BRAND.name).slice(0, 2).toUpperCase()}</span>{counts?.userName || BRAND.name}<button onClick={() => sendJson("/api/auth/logout").finally(() => { window.location.href = "/login"; })}>Salir</button></footer>
   </div>}
   <nav className={`global-sidebar ys-sidebar ${open ? "open" : ""}`} aria-label="Navegación principal">
     <div className="ys-top">

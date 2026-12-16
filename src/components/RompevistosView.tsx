@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import AppSidebar from "@/components/AppSidebar";
 import { RV_FIELDS, RV_STAGES, delayLabel, fillRompevisto, isVideoUrl, type RvCoverage, type RvTrigger } from "@/lib/rompevistos-rules";
+import { sendJson } from "@/lib/api-client";
 
 // Rompevistos: mensajes de seguimiento automáticos que el dueño crea, activa y edita.
 type Item = { key: string; id?: string; name: string; folder: string | null; active: boolean; trigger: RvTrigger; delayMinutes: number; stage: string | null;
@@ -55,9 +56,8 @@ export default function RompevistosView() {
   const save = async () => {
     setBusy(true); setError(""); setNotice("");
     try {
-      const response = await fetch("/api/rompevistos", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items: items.map(strip) }) });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "No se pudieron guardar los cambios.");
+      const r = await sendJson("/api/rompevistos", { items: items.map(strip) }, { method: "PUT", fallback: "No se pudieron guardar los cambios." });
+      if (!r.ok) throw new Error(r.error ?? "");
       await load(); setNotice("Cambios guardados ✓");
     } catch (reason) { setError(reason instanceof Error ? reason.message : "No se pudieron guardar los cambios."); }
     finally { setBusy(false); }

@@ -5,6 +5,7 @@ import { Help, Hero, Kpi, useJson } from "@/components/secciones/kit";
 import { spendEstimate, type AdResult, type Location } from "@/lib/meta-campaign-rules";
 import { analyzeMedia, fileSha, type MediaAnalysis } from "@/lib/media-fingerprint";
 import { formatMoney } from "@/lib/money";
+import { sendForm, sendJson } from "@/lib/api-client";
 
 // Subir campaña a Meta: anuncio que abre WhatsApp. Se crea en pausa; activarla pide confirmar el presupuesto.
 // Filtro de videos repetidos, configuraciones guardadas y título/texto con IA cuando se dejan vacíos.
@@ -72,9 +73,8 @@ export default function MetaCampanasView() {
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
 
   const post = async (body: Record<string, unknown>) => {
-    const response = await fetch("/api/meta-campanas", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ accountId: accountParam, ...body }) }).catch(() => null);
-    const res = await response?.json().catch(() => null);
-    return { ok: !!response?.ok, res };
+    const r = await sendJson("/api/meta-campanas", { accountId: accountParam, ...body }, { fallback: "No se pudo completar." });
+    return { ok: r.ok, res: r.ok ? r.data : { ...r.data, error: r.error } };
   };
 
   // ── Configuraciones guardadas ──
@@ -159,11 +159,10 @@ export default function MetaCampanasView() {
       fingerprint: analysis?.fingerprint.join(",") ?? "", thumb: analysis?.thumb ?? "", allowRepeat: String(allowRepeat), aiGenerated: String(aiUsed) }).forEach(([k, v]) => form.set(k, v));
     form.set("accountId", accountParam);
     form.set("media", file);
-    const response = await fetch("/api/meta-campanas", { method: "POST", body: form }).catch(() => null);
-    const res = await response?.json().catch(() => null);
+    const r = await sendForm("/api/meta-campanas", form, { fallback: "No se pudo crear. Revisa tu conexión." });
     setBusy(false);
-    if (response?.status === 409 && res?.repeats) { setRepeats(res.repeats); setNotice(res.error); return; }
-    if (!response?.ok) { setNotice(res?.error || "No se pudo crear. Revisa tu conexión."); void reload(); return; }
+    if (r.status === 409 && r.data?.repeats) { setRepeats(r.data.repeats); setNotice(r.error ?? ""); return; }
+    if (!r.ok) { setNotice(r.error ?? ""); void reload(); return; }
     setNotice("Listo: campaña creada en Meta en pausa. Revísala y actívala cuando quieras.");
     setName(""); clearFile(); setPrimaryText(""); setHeadline(""); setAiUsed(false); void reload();
   };

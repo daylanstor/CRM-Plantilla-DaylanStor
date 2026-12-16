@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { sendJson } from "@/lib/api-client";
 
 type Summary = { summary: string; keyPoints: string[]; nextStep: string; interest: string; updatedAt: string };
 type State = { summary: Summary | null; stale: boolean; totalMessages: number };
@@ -15,10 +16,9 @@ export default function ConversationSummary({ conversationId }: { conversationId
   const generate = useCallback(async (force: boolean) => {
     setBusy(true); setError("");
     try {
-      const response = await fetch(`/api/conversations/${conversationId}/summary`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ force }) });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || "No se pudo generar el resumen.");
-      setState(data);
+      const r = await sendJson(`/api/conversations/${conversationId}/summary`, { force }, { fallback: "No se pudo generar el resumen." });
+      if (!r.ok) throw new Error(r.error ?? "");
+      setState(r.data);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "No se pudo generar el resumen."); }
     finally { setBusy(false); }
   }, [conversationId]);

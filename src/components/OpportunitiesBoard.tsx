@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import AppSidebar from "@/components/AppSidebar";
+import { sendJson } from "@/lib/api-client";
 
 type Item = {
   id: string; conversationId: string; name: string; phone: string; city: string | null; leadLevel: string; product: string | null;
@@ -35,15 +36,15 @@ export function OpportunitiesBoard() {
   };
   useEffect(() => { void load(); const timer = setInterval(() => void load(), 60000); return () => clearInterval(timer); }, []);
   const move = async (item: Item, leadLevel: string) => {
-    await fetch(`/api/conversations/${item.conversationId}/workspace`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "update", leadLevel }) });
+    const r = await sendJson(`/api/conversations/${item.conversationId}/workspace`, { action: "update", leadLevel }, { fallback: "No se pudo mover la oportunidad." });
+    if (!r.ok) setNotice(r.error);
     void load();
   };
   const classify = async () => {
     setBusy(true); setNotice(null);
-    const response = await fetch("/api/opportunities", { method: "POST" });
-    const data = await response.json().catch(() => null);
+    const r = await sendJson("/api/opportunities", undefined, { fallback: "No se pudo clasificar ahora." });
     setBusy(false);
-    setNotice(response.ok ? `La IA revisó ${data?.done ?? 0} conversaciones.` : data?.error ?? "No se pudo clasificar ahora.");
+    setNotice(r.ok ? `La IA revisó ${r.data?.done ?? 0} conversaciones.` : r.error);
     void load();
   };
   const visible = useMemo(() => items.filter((item) => filter === "all" || item.action === filter), [items, filter]);

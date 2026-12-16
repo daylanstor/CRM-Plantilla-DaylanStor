@@ -2,6 +2,7 @@
 import { useState } from "react";
 import AppSidebar from "@/components/AppSidebar";
 import { chatHref, Help, Hero, Kpi, ago, useJson } from "@/components/secciones/kit";
+import { sendJson } from "@/lib/api-client";
 
 // Automatizaciones fáciles: "si pasa X, créame un seguimiento". Solo crean tareas internas.
 type Rule = { kind: string; icon: string; when: string; then: string; unit: string; value: number; min: number; max: number; active: boolean; week: number; total: number };
@@ -13,10 +14,9 @@ export default function AutomatizacionesView() {
   const [notice, setNotice] = useState("");
   const save = async (rule: Rule, active: boolean, value: number) => {
     setBusy(rule.kind); setNotice("");
-    const response = await fetch("/api/automatizaciones", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: rule.kind, active, value }) }).catch(() => null);
-    const res = await response?.json().catch(() => null);
+    const r = await sendJson("/api/automatizaciones", { kind: rule.kind, active, value }, { method: "PUT" });
     setBusy("");
-    if (!response?.ok) { setNotice(res?.error || "No se pudo guardar."); return; }
+    if (!r.ok) { setNotice(r.error ?? ""); return; }
     void reload();
   };
   const active = data?.rules.filter((r) => r.active).length ?? 0;

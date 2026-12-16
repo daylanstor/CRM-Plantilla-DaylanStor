@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import AppSidebar from "@/components/AppSidebar";
 import { BRAND } from "@/lib/brand";
 import { provinceArrivedMessage, provincePickupMessage, provinceProofReceived, provinceShippedMessage, type ProvinceOrder, type ProvincePayment } from "@/lib/lima-order-rules";
+import { sendJson } from "@/lib/api-client";
 
 // Probar IA: chat de práctica. Tú escribes como si fueras un cliente y la IA responde como en WhatsApp.
 // No se envía nada por WhatsApp ni se guardan mensajes, pedidos o etiquetas. La prueba vive en este navegador.
@@ -53,10 +54,10 @@ export function SimulatorChat({ onClose }: { onClose?: () => void }) {
     const withClient: State = { ...state, messages: [...state.messages, { role: "client", text, at: time() }] };
     setState(withClient); setDraft(""); setBusy(true); setError("");
     try {
-      const response = await fetch("/api/simulator", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text, messages: before.messages.filter((m) => m.role !== "note"), memories: before.memories, orderDone: before.orderDone }) });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "No se pudo generar la respuesta.");
+      const r = await sendJson("/api/simulator", { text, messages: before.messages.filter((m) => m.role !== "note"), memories: before.memories, orderDone: before.orderDone },
+        { fallback: "No se pudo generar la respuesta." });
+      if (!r.ok) throw new Error(r.error ?? "");
+      const data = r.data;
       const replies: SimMessage[] = (data.messages ?? []).map((m: SimMessage) => ({ ...m, at: time() }));
       // En la prueba también suena la caja cuando la IA cierra la compra (voucher).
       if (data.orderDone && !before.orderDone) void new Audio("/sounds/compra.mp3").play().catch(() => {});

@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import AppSidebar from "@/components/AppSidebar";
 import { chatHref, Help, Hero, Kpi, money, useJson } from "@/components/secciones/kit";
+import { sendJson } from "@/lib/api-client";
 
 // Envíos Shalom: agencia de cada pedido de provincia (reconocida o por elegir), buscador de agencias y Excel masivo.
 type Agency = { id: number; label: string; name: string; address: string };
@@ -38,10 +39,9 @@ export default function ShalomView() {
 
   const send = async (method: "PUT" | "POST", body: Record<string, unknown>, ok: string) => {
     setBusy(true); setNotice("");
-    const response = await fetch("/api/shalom", { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
-    const res = await response?.json().catch(() => null);
+    const r = await sendJson("/api/shalom", body, { method });
     setBusy(false);
-    if (!response?.ok) { setNotice(res?.error || "No se pudo guardar."); return false; }
+    if (!r.ok) { setNotice(r.error ?? ""); return false; }
     setNotice(ok); void reload(); return true;
   };
   const download = async () => {
