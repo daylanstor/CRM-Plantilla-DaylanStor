@@ -106,7 +106,8 @@ export async function POST(request: Request) {
       out.push({ role: "ai", text: closing });
     } else {
       let candidate = reply.messages.join(" ").trim();
-      const titleNiche = reply.interestProduct ? await db()`SELECT niche FROM knowledge_entries WHERE status='APPROVED' AND title=${reply.interestProduct} LIMIT 1` : [];
+      const showTitle = reply.interestProduct || nextMemories.find((m) => m.kind === "PRODUCT_INTEREST")?.subject || "";
+      const titleNiche = showTitle ? await db()`SELECT niche FROM knowledge_entries WHERE status='APPROVED' AND title=${showTitle} LIMIT 1` : [];
       const split = !promosAllowed(titleNiche[0]?.niche ? String(titleNiche[0].niche) : null) ? splitLastQuestion(candidate) : null;
       if (split) candidate = split.text;
       if (candidate) out.push({ role: "ai", text: candidate });
