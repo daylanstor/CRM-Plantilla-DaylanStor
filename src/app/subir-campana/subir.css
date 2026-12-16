@@ -120,3 +120,10 @@
 .sc-mkitem .ops{display:flex;gap:4px}.sc-mkitem .ops button{border:1px solid #ddd6fe;background:#fff;border-radius:8px;min-width:32px;min-height:32px;cursor:pointer}
 .sc-mkset{margin:10px 0;padding-left:18px;color:#4c1d95;font-size:13px;line-height:1.7}
 .cm-tag.mk{background:#ede9fe;color:#5b21b6}
+.sc-variety{margin-top:12px;border-radius:14px;padding:12px 14px;border:2px solid #e2e8f0;background:#fff}
+.sc-variety.ok{border-color:#86efac;background:#f0fdf4}.sc-variety.mid{border-color:#fcd34d;background:#fffbeb}.sc-variety.bad{border-color:#fca5a5;background:#fef2f2}
+.sc-variety .hd{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.sc-variety .score{font-weight:800;font-size:18px}
+.sc-variety .bar{height:8px;border-radius:99px;background:#e2e8f0;margin:8px 0;overflow:hidden}.sc-variety .bar i{display:block;height:100%;background:currentColor;transition:width .3s ease}
+.sc-variety.ok .bar i{background:#16a34a}.sc-variety.mid .bar i{background:#d97706}.sc-variety.bad .bar i{background:#dc2626}
+.sc-variety p{margin:4px 0;font-size:13.5px;color:#334155}
+@media (prefers-reduced-motion: reduce){.sc-variety .bar i{transition:none}}

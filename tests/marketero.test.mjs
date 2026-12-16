@@ -47,3 +47,16 @@ test("marketero: enlaces de Drive", () => {
     + '<a href="https://drive.google.com/file/d/1PhotoTwo1234/view"><div class="flip-entry-title">foto.jpg</div></a>';
   assert.deepEqual(r.driveFolderVideos(html), [{ id: "1VideoOne1234", name: "video 1.mp4" }]);
 });
+
+test("marketero: variedad creativa de la tanda", () => {
+  const A = ["0f0f0f0f0f0f0f0f", "00ff00ff00ff00ff"], B = ["f0f0f0f0f0f0f0f0", "ff00ff00ff00ff00"];
+  const ok = r.batchVariety([{ name: "1", fingerprint: A, angle: "DEMO" }, { name: "2", fingerprint: B, angle: "TESTIMONIO" }]);
+  assert.equal(ok.score, 100);
+  const twin = r.batchVariety([{ name: "1", fingerprint: A, angle: "DEMO" }, { name: "2", fingerprint: A, angle: "DEMO" }]);
+  assert.equal(twin.similar.length, 1);
+  assert.equal(twin.repeatedAngles[0].angle, "DEMO");
+  assert.ok(twin.score < 50);
+  assert.ok(twin.needMore >= 1);
+  assert.equal(r.parseAngles({ videos: [{ angle: "xx" }, { angle: "antes_despues", hook: "h" }] }, 3)[1].angle, "ANTES_DESPUES");
+  assert.equal(r.parseAngles(null, 2).length, 2);
+});

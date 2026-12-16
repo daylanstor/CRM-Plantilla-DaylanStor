@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import AppSidebar from "@/components/AppSidebar";
 import { Help, Hero, Kpi, useJson } from "@/components/secciones/kit";
-import { groupName, MARKETERO, spendEstimate, splitIntoCampaigns, type AdResult, type Location } from "@/lib/meta-campaign-rules";
+import { ANGLES, batchVariety, groupName, MARKETERO, spendEstimate, splitIntoCampaigns, type AdResult, type Location } from "@/lib/meta-campaign-rules";
 import { analyzeMedia, fileSha, type MediaAnalysis } from "@/lib/media-fingerprint";
 import { formatMoney } from "@/lib/money";
 import { sendForm, sendJson } from "@/lib/api-client";
@@ -22,7 +22,7 @@ type Data = { accounts: AccountOpt[]; selected: AccountOpt | null; configured: b
 const STATUS: Record<string, [string, string]> = { CREATING: ["creando…", "blue"], PAUSED: ["en pausa · no gasta", "warn"], ACTIVE: ["activa · gastando", ""], ERROR: ["con error", "bad"] };
 const date = (iso: string) => new Date(iso).toLocaleString("es-PE", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "America/Lima" });
 const PERU: Location = { key: "PE", name: "Todo Perú", type: "country" };
-type MkItem = { key: string; name: string; file?: File; driveId?: string; analysis?: MediaAnalysis | null; repeated?: boolean; state: "ready" | "checking" | "uploading" | "ok" | "error"; error?: string };
+type MkItem = { key: string; name: string; file?: File; driveId?: string; analysis?: MediaAnalysis | null; repeated?: boolean; angle?: string; hook?: string; look?: string; state: "ready" | "checking" | "uploading" | "ok" | "error"; error?: string };
 const MK_SETTINGS = ["🎯 Objetivo: Ventas · presupuesto de campaña (Advantage+)", "💬 Conversión: mensajes a WhatsApp · maximizar compras por mensajes",
   "📱 Facebook e Instagram · 11 ubicaciones (feeds, stories, reels, búsqueda, explorar)", "🎬 Una sola imagen o video · sin mejoras Advantage+ · sin multianunciante",
   "👋 Bienvenida y mensaje predefinido de WhatsApp"];
@@ -214,10 +214,26 @@ export default function MetaCampanasView() {
     const next = [...prev]; [next[i], next[j]] = [next[j], next[i]]; return next;
   });
   const mkGroups = splitIntoCampaigns(mkItems);
+  // Variedad creativa: parecido visual entre los videos (gratis, al instante) + ángulo de cada uno (IA, al pulsar).
+  const variety = useMemo(() => batchVariety(mkItems.filter((i) => i.state !== "ok").map((i) => ({ name: i.name, fingerprint: i.analysis?.fingerprint ?? [], angle: i.angle ?? null }))), [mkItems]);
+  const pendingMk = mkItems.filter((i) => i.state !== "ok");
+  const twinKeys = new Set(variety.similar.map((p) => pendingMk[p.b]?.key));
+  const measureAngles = async () => {
+    const list = pendingMk.filter((i) => i.analysis?.frames.length);
+    if (list.length < 2) { setNotice("Para medir los ángulos sube al menos 2 videos desde tu computadora (los de Drive aún no se pueden mirar)."); return; }
+    setBusy(true); setNotice("✨ La IA está mirando los ángulos de tus videos…");
+    const pick = (f: string[]) => [f[0], f[Math.floor(f.length / 2)], f[f.length - 1]].filter(Boolean);
+    const { ok, res } = await post({ action: "angles", name, videos: list.map((i) => ({ frames: pick(i.analysis!.frames) })) });
+    setBusy(false);
+    if (!ok) { setNotice(res?.error || "La IA no respondió."); return; }
+    const byKey = new Map(list.map((i, idx) => [i.key, res.angles[idx]]));
+    setMkItems((prev) => prev.map((x) => byKey.has(x.key) ? { ...x, ...byKey.get(x.key) } : x));
+    setNotice("Listo: ángulos medidos. Mira el panel de variedad creativa.");
+  };
   const createMarketero = async () => {
     const pending = mkItems.filter((i) => i.state !== "ok");
     if (!pending.length) { setNotice("Agrega los videos."); return; }
-    if (pending.some((i) => i.repeated) && !mkAllowRepeat) { setNotice("Hay videos que ya usaste (🔁). Quítalos o marca “Usar aunque se repitan”."); return; }
+    if (pending.some((i) => i.repeated || twinKeys.has(i.key)) && !mkAllowRepeat) { setNotice("Hay videos que ya usaste o que se parecen mucho entre sí (🔁). Quítalos o marca “Usar aunque se repitan”."); return; }
     let texts = { headline, primaryText };
     if (!primaryText.trim() || (!headline.trim() && aiAuto)) {
       if (!aiAuto) { setNotice("Escribe el texto del anuncio o activa la IA."); return; }
@@ -401,6 +417,8 @@ export default function MetaCampanasView() {
               <span className="nm"><b>video {ii + 1}</b><small>{item.name}{item.file ? ` · ${(item.file.size / 1048576).toFixed(1)} MB` : " · Drive"}</small>
                 {item.state === "checking" && <small>🔎 revisando…</small>}
                 {item.repeated && item.state !== "ok" && <small className="bad">🔁 ya se usó antes</small>}
+                {twinKeys.has(item.key) && item.state !== "ok" && <small className="bad">👯 casi igual a otro video de esta tanda</small>}
+                {item.angle && <small>🎯 {ANGLES[item.angle] ?? item.angle}{item.hook ? ` · “${item.hook}”` : ""}</small>}
                 {item.state === "uploading" && <small>⏳ subiendo a Meta…</small>}
                 {item.state === "ok" && <small className="ok">✅ creado en pausa</small>}
                 {item.state === "error" && <small className="bad">⚠ {item.error}</small>}</span>
@@ -411,7 +429,17 @@ export default function MetaCampanasView() {
               </span>
             </div>)}
           </div>)}
-          {mkItems.some((i) => i.repeated) && <label style={{ fontWeight: 700, display: "block", marginTop: 8 }}><input type="checkbox" checked={mkAllowRepeat} onChange={(e) => setMkAllowRepeat(e.target.checked)} /> Usar aunque se repitan</label>}
+          {pendingMk.length >= 2 && <div className={`sc-variety ${variety.score >= 80 ? "ok" : variety.score >= 50 ? "mid" : "bad"}`}>
+            <div className="hd"><b>🎨 Variedad creativa</b><span className="score">{variety.score}/100</span>
+              <button className="cm-btn ai" disabled={busy || mkItems.some((i) => i.state === "checking")} onClick={() => void measureAngles()}>✨ {pendingMk.some((i) => i.angle) ? "Volver a medir ángulos" : "Medir ángulos con IA"}</button></div>
+            <div className="bar"><i style={{ width: `${variety.score}%` }} /></div>
+            <p>{variety.verdict}{!pendingMk.some((i) => i.angle) ? " (Por ahora solo se midió el parecido visual; pulsa “Medir ángulos con IA”.)" : ""}</p>
+            {variety.similar.map((p) => <p key={`${p.a}-${p.b}`}>👯 <b>{pendingMk[p.a]?.name}</b> y <b>{pendingMk[p.b]?.name}</b> se ven casi iguales.</p>)}
+            {variety.repeatedAngles.map((g) => <p key={g.angle}>🔁 Mismo ángulo “{g.label}”: {g.videos.map((i) => pendingMk[i]?.name).join(", ")}.</p>)}
+            {pendingMk.some((i) => i.angle) && variety.needMore > 0 && <p><b>📹 Te faltan {variety.needMore} video(s) con ángulos nuevos.</b> Prueba: {variety.suggestions.join(" · ")}.</p>}
+            {pendingMk.some((i) => i.angle) && variety.needMore === 0 && <p>💡 Para la próxima tanda prueba también: {variety.suggestions.join(" · ")}.</p>}
+          </div>}
+          {mkItems.some((i) => i.repeated || twinKeys.has(i.key)) && <label style={{ fontWeight: 700, display: "block", marginTop: 8 }}><input type="checkbox" checked={mkAllowRepeat} onChange={(e) => setMkAllowRepeat(e.target.checked)} /> Usar aunque se repitan</label>}
         </> : purpose === "SCALE" ? <>
           <h3>🏆 Elige el testeo ganador</h3>
           <span className="sc-hint">Ordenados del chat más barato al más caro (🏆 = el mejor, mínimo 3 chats).</span>

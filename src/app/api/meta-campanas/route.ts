@@ -3,7 +3,7 @@ import { db } from "@/lib/database";
 import { getSession } from "@/lib/auth";
 import { aiConfigured } from "@/lib/ai-provider";
 import { geminiJson, text as cleanText } from "@/lib/gemini";
-import { adCopyPrompt, bestTests, CAMPAIGN_LIMITS, compareMedia, MARKETERO, parseCampaign, parseDriveLink, parseFingerprint, parseMessages, parsePostId, parsePreset, spendEstimate, type AdResult, type CampaignInput } from "@/lib/meta-campaign-rules";
+import { adCopyPrompt, anglePrompt, parseAngles, bestTests, CAMPAIGN_LIMITS, compareMedia, MARKETERO, parseCampaign, parseDriveLink, parseFingerprint, parseMessages, parsePostId, parsePreset, spendEstimate, type AdResult, type CampaignInput } from "@/lib/meta-campaign-rules";
 import { listAccounts, mainAccountId, resolveAccount } from "@/lib/meta-accounts";
 import { accountInfo, addMarketeroAd, adPostId, adsResults, createMarketeroShell, createPausedCampaign, createScaleCampaign, driveDownload, driveFolderList, searchLocations, setCampaignStatus, setGroupStatus } from "@/lib/meta-campaigns";
 
@@ -100,6 +100,19 @@ async function jsonAction(request: NextRequest, user: { name: string }) {
       const headline = cleanText(data.headline, CAMPAIGN_LIMITS.maxTitle), primaryText = cleanText(data.primaryText, CAMPAIGN_LIMITS.maxText);
       if (!primaryText) throw new Error("La IA no devolvió texto.");
       return NextResponse.json({ headline, primaryText, usedProduct: products.map((p) => String(p.title)) });
+    } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "La IA no respondió." }, { status: 502 }); }
+  }
+
+  // Variedad creativa: la IA mira 3 fotogramas de cada video y dice su ángulo, gancho y cómo se ve.
+  if (action === "angles") {
+    if (!aiConfigured()) return NextResponse.json({ error: "La IA no está configurada en el CRM." }, { status: 400 });
+    const valid = (f: unknown) => typeof f === "string" && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(f) && f.length < 400_000;
+    const videos = (Array.isArray(body.videos) ? body.videos : []).slice(0, 8).map((v: { frames?: unknown[] }) => (Array.isArray(v?.frames) ? v.frames : []).filter(valid).slice(0, 3) as string[]);
+    if (videos.length < 2 || videos.some((f: string[]) => !f.length)) return NextResponse.json({ error: "Faltan fotogramas de los videos." }, { status: 400 });
+    try {
+      const { data } = await geminiJson(anglePrompt(videos.map((f: string[]) => f.length), String(body.name ?? "").slice(0, 120)),
+        { maxOutputTokens: 900, temperature: 0.2, images: videos.flat().map((f: string) => ({ inlineData: { mimeType: "image/jpeg", data: f.split(",")[1] } })) });
+      return NextResponse.json({ angles: parseAngles(data, videos.length) });
     } catch (e) { return NextResponse.json({ error: e instanceof Error ? e.message : "La IA no respondió." }, { status: 502 }); }
   }
 

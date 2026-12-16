@@ -207,3 +207,53 @@ export function driveFolderVideos(html: string): { id: string; name: string }[] 
   for (let m = re.exec(html); m; m = re.exec(html)) if (!seen.has(m[1])) seen.set(m[1], m[2].trim());
   return [...seen].map(([id, name]) => ({ id, name })).filter((f) => /\.(mp4|mov|m4v|webm)$/i.test(f.name));
 }
+
+// ── Variedad creativa (campaña del marketero) ───────────────────────────────
+// Mide si los videos de la tanda se parecen entre sí (huella visual) y si usan ángulos distintos (IA),
+// para saber si hay que grabar más con otros ángulos. Meta reparte mejor el presupuesto cuando los creativos son distintos.
+export const ANGLES: Record<string, string> = {
+  PROBLEMA: "Problema → solución", DEMO: "Demostración de uso", TESTIMONIO: "Testimonio / reseña (UGC)", ANTES_DESPUES: "Antes y después",
+  UNBOXING: "Unboxing / producto en mano", BENEFICIOS: "Beneficios / ingredientes", RUTINA: "Rutina / estilo de vida", HUMOR: "Humor / tendencia", OFERTA: "Oferta / precio",
+};
+export function anglePrompt(counts: number[], productName: string) {
+  return [
+    "Eres estratega de anuncios de video para Facebook e Instagram (Perú). Te paso fotogramas de varios videos de anuncio, en orden.",
+    counts.map((c, i) => `Video ${i + 1}: ${c} fotograma(s)`).join(" · "),
+    productName ? `Campaña: ${productName}` : "",
+    `Para cada video di su ÁNGULO principal (uno de: ${Object.keys(ANGLES).join(", ")}), su gancho (qué pasa en los primeros segundos, máx. 12 palabras)`,
+    "y cómo se ve (persona, lugar, formato; máx. 12 palabras). Describe solo lo que se ve, sin inventar.",
+    'Responde SOLO JSON: {"videos":[{"angle":"DEMO","hook":"…","look":"…"}]} con un elemento por video, en el mismo orden.',
+  ].filter(Boolean).join("\n");
+}
+export function parseAngles(raw: unknown, n: number): { angle: string; hook: string; look: string }[] {
+  const list = Array.isArray((raw as { videos?: unknown })?.videos) ? (raw as { videos: Record<string, unknown>[] }).videos : [];
+  return Array.from({ length: n }, (_, i) => {
+    const v = list[i] ?? {};
+    const angle = String(v.angle ?? "").toUpperCase().replace(/[^A-Z_]/g, "");
+    return { angle: ANGLES[angle] ? angle : "DEMO", hook: String(v.hook ?? "").slice(0, 120), look: String(v.look ?? "").slice(0, 120) };
+  });
+}
+export type VarietyItem = { name: string; fingerprint: string[]; angle?: string | null };
+export function batchVariety(items: VarietyItem[]) {
+  const n = items.length;
+  const similar: { a: number; b: number; distance: number }[] = [];
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+    if (!items[i].fingerprint.length || !items[j].fingerprint.length) continue;
+    const d = Math.min(fingerprintDistance(items[i].fingerprint, items[j].fingerprint), fingerprintDistance(items[j].fingerprint, items[i].fingerprint));
+    if (d <= SIMILAR_MAX_DISTANCE) similar.push({ a: i, b: j, distance: Math.round(d * 10) / 10 });
+  }
+  const twins = new Set(similar.map((p) => p.b));
+  const withAngle = items.filter((i) => i.angle);
+  const groups = new Map<string, number[]>();
+  items.forEach((it, i) => { if (it.angle) groups.set(it.angle, [...(groups.get(it.angle) ?? []), i]); });
+  const distinctAngles = groups.size;
+  const visual = n ? (n - twins.size) / n : 0;
+  const angular = withAngle.length ? distinctAngles / withAngle.length : 1;
+  const score = n ? Math.round(100 * visual * angular) : 0;
+  const repeatedAngles = [...groups].filter(([, idx]) => idx.length > 1).map(([angle, idx]) => ({ angle, label: ANGLES[angle] ?? angle, videos: idx }));
+  const missing = Object.keys(ANGLES).filter((a) => !groups.has(a));
+  const needMore = Math.max(0, Math.min(4, n) - (n - twins.size - repeatedAngles.reduce((s, g) => s + g.videos.length - 1, 0)));
+  const verdict = n < 2 ? "Sube al menos 2 videos para medir la variedad." : score >= 80 ? "✅ Buena variedad: los videos se ven distintos y usan ángulos diferentes."
+    : score >= 50 ? "🟡 Variedad media: hay videos parecidos o con el mismo ángulo." : "🔴 Poca variedad: Meta los verá casi iguales. Graba otros ángulos.";
+  return { score, verdict, similar, repeatedAngles, distinctAngles, needMore, suggestions: missing.slice(0, 3).map((a) => ANGLES[a]) };
+}
