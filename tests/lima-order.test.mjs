@@ -158,3 +158,11 @@ test("fecha pedida: Lima entrega ese día y provincia programa el envío para es
   assert.equal(now.shipDate, null);
   assert.match(rules.provinceVoucher(now, payment), /el mismo día/);
 });
+
+test("calendario para la IA: hoy, mañana y +5 con su día de la semana", () => {
+  const { calendarText } = loadPureTypeScript("../src/lib/lima-order-rules.ts");
+  const cal = calendarText("2026-12-16", 30);
+  assert.match(cal, /^hoy=miércoles 16 de diciembre; mañana=jueves 17 de diciembre/);
+  assert.match(cal, /\+5=lunes 21 de diciembre/);
+  assert.match(cal, /\+30=viernes 15 de enero$/);
+});

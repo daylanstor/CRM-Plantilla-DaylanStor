@@ -102,6 +102,15 @@ export function requestedDate(value: unknown, todayLima: string) {
   return days >= 0 && days <= 30 ? date : null;
 }
 
+// Calendario para la IA vendedora: así no calcula mal "de aquí 5 días" ni el día de la semana.
+export function calendarText(todayLima: string, days = 30) {
+  const base = Date.parse(`${todayLima}T12:00:00Z`);
+  return Array.from({ length: days + 1 }, (_, i) => {
+    const iso = new Date(base + i * 86_400_000).toISOString().slice(0, 10);
+    return `${i === 0 ? "hoy" : i === 1 ? "mañana" : `+${i}`}=${formatDeliveryDate(iso)}`;
+  }).join("; ");
+}
+
 // Valida lo que extrajo la IA. Solo pasa si: el cliente confirmó, es de Lima/Callao, dio dirección y día,
 // y los productos existen en el catálogo con precio aprobado. Nunca inventa datos.
 export function validateLimaOrder(raw: ExtractedOrder | null, catalog: CatalogEntry[], todayLima: string, notCovered: string[] = []): ValidOrder | null {
