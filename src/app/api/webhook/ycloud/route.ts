@@ -5,6 +5,7 @@ import { isAiTestPhone, isExplicitTestPhone } from "@/lib/ai";
 import { showYcloudTyping } from "@/lib/ycloud";
 import { checkFreeSend } from "@/lib/free-send";
 import { notify } from "@/lib/push";
+import { inboundName, inboundSender } from "@/lib/wa-recipient";
 
 function validSignature(rawBody: string, header: string, secret: string) {
   const match = /t=(\d+),s=([a-f0-9]+)/i.exec(header);
@@ -28,7 +29,9 @@ export async function POST(request: NextRequest) {
     if (!isNew) return NextResponse.json({ ok: true, duplicate: true });
     if (payload.type === "whatsapp.inbound_message.received") {
       const message = payload.whatsappInboundMessage;
-      if (message?.id && message?.from) {
+      // Clientes con @usuario llegan sin número: se usa su ID de usuario de WhatsApp (fromUserId).
+      const sender = message ? inboundSender(message) : null;
+      if (message?.id && sender) {
         const media = ["image", "audio", "video", "document", "sticker"].includes(message.type) ? message[message.type] : null;
         // Ubicación de WhatsApp: se guarda como texto con enlace de Google Maps para el asesor y el motorizado.
         const location = message.type === "location" ? message.location : null;
@@ -38,9 +41,9 @@ export async function POST(request: NextRequest) {
           : locationUrl ? `📍 Ubicación: ${[location.name, location.address].filter(Boolean).join(" · ").slice(0, 200) || "compartida"} ${locationUrl}`
           : media?.caption || `[${message.type === "image" ? "Imagen recibida" : message.type === "audio" ? "Audio recibido" : `${message.type ?? "Archivo"} recibido`}]`;
         if (!text) throw new Error("El mensaje entrante no contiene contenido legible.");
-        const saved = await persistInboundMessage({ id: message.id, from: message.from, name: message.customerProfile?.name, text, contentType: message.type ?? "unknown", mediaUrl: media?.link ?? null, referral: message.referral, sentAt: message.sendTime, payload }, isAiTestPhone(message.from),
+        const saved = await persistInboundMessage({ id: message.id, from: sender, name: inboundName(message.customerProfile), text, contentType: message.type ?? "unknown", mediaUrl: media?.link ?? null, referral: message.referral, sentAt: message.sendTime, payload }, isAiTestPhone(message.from),
           // La IA solo atiende chats que llegaron por un anuncio de Meta (el número de prueba explícito siempre, para probar).
-          { requireAdSource: process.env.AI_ONLY_META_ADS !== "false" && !isExplicitTestPhone(message.from) });
+          { requireAdSource: process.env.AI_ONLY_META_ADS !== "false" && !isExplicitTestPhone(sender) });
         // Aviso al celular: chat nuevo, o mensaje en un chat que atiende una persona (la IA no responde ahí).
         if (saved.inserted) {
           const preview = String(text).replace(/\s+/g, " ").trim();
@@ -58,11 +61,12 @@ export async function POST(request: NextRequest) {
     // Mensajes que el negocio envía desde el celular (app WhatsApp Business): se muestran en el chat, sin activar la IA.
     if (payload.type === "whatsapp.smb.message.echoes") {
       const message = payload.whatsappMessage;
-      if (message?.id && message?.to) {
+      const echoTo = typeof message?.to === "string" && message.to ? message.to : typeof message?.recipient === "string" ? message.recipient : null;
+      if (message?.id && echoTo) {
         const media = ["image", "audio", "video", "document", "sticker"].includes(message.type) ? message[message.type] : null;
         const names: Record<string, string> = { image: "Imagen", audio: "Audio", video: "Video", document: "Documento", sticker: "Sticker" };
         const text = message.type === "text" ? message.text?.body : media?.caption || `[${names[message.type] ?? message.type ?? "Mensaje"} enviado desde el celular]`;
-        if (text) await persistBusinessAppMessage({ id: message.id, to: message.to, text, contentType: message.type ?? "text", sentAt: message.sendTime ?? message.createTime, payload });
+        if (text) await persistBusinessAppMessage({ id: message.id, to: echoTo, text, contentType: message.type ?? "text", sentAt: message.sendTime ?? message.createTime, payload });
       }
     }
     if (payload.type === "whatsapp.message.updated") {

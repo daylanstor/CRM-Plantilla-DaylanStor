@@ -84,3 +84,17 @@ test("redactor: el pedido lleva los datos reales y los 3 ángulos; la respuesta 
   assert.equal(r.parseAdVariants([{ angle: "A", headline: "t", primaryText: text }], "x").length, 1);
   assert.equal(r.parseAdVariants({ versiones: [{ titulo: "t", texto: text }] }, "x")[0].headline, "t");
 });
+
+test("whatsapp: clientes con @usuario (sin número) se reciben y se les responde por su ID", () => {
+  const { recipientOf, inboundSender, inboundName, isWhatsappUserId } = load("../src/lib/wa-recipient.ts");
+  assert.deepEqual(recipientOf("51986348154"), { to: "+51986348154" });
+  assert.deepEqual(recipientOf("+51986348154"), { to: "+51986348154" });
+  assert.deepEqual(recipientOf("PE.1168643452738928"), { recipient: "PE.1168643452738928" });
+  assert.equal(isWhatsappUserId("US.ENT.abc123"), true);
+  assert.equal(inboundSender({ from: "+51986348154", fromUserId: "PE.1" }), "+51986348154");
+  assert.equal(inboundSender({ fromUserId: "PE.1168643452738928" }), "PE.1168643452738928");
+  assert.equal(inboundSender({ fromUserId: "hola" }), null);
+  assert.equal(inboundName({ name: "Ostin", username: "Ostin.dg" }), "Ostin (@Ostin.dg)");
+  assert.equal(inboundName({ username: "@greciatina190" }), "@greciatina190");
+  assert.equal(inboundName(undefined), undefined);
+});
