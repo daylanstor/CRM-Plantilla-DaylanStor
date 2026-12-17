@@ -74,3 +74,13 @@
   .rv-grid{grid-template-columns:1fr}
   .rv-actions{width:100%}.rv-save{flex:1}
 }
+
+/* Subir foto o video propio */
+.rv-upload{display:flex;align-items:center;justify-content:center;gap:6px;margin-top:8px;padding:9px 12px;border:1.5px dashed #86c9a2;border-radius:10px;background:#f0fbf4;color:var(--rv-green-dark);font-size:12.5px;font-weight:700;cursor:pointer;text-align:center}
+.rv-upload:hover{background:#e3f7ea}
+.rv-upload.is-busy{border-style:solid;color:var(--rv-muted);cursor:progress}
+.rv-upload input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.rv-upload{position:relative}
+.rv-media-info{margin:8px 0 0;padding:7px 10px;border-radius:9px;background:#eef6ff;color:#1e3a5f;font-size:12px;line-height:1.4}
+.rv-media-info.is-long{background:#fff7e6;color:#7a4b00}
+.rv-media-hint{margin:6px 0 0;font-size:11px;line-height:1.35;color:var(--rv-muted)}

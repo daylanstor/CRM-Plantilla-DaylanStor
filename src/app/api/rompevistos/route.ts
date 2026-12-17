@@ -8,7 +8,7 @@ import { parseRompevisto, type Rompevisto } from "@/lib/rompevistos-rules";
 export async function GET(request: Request) {
   const user = await getSession(request);
   if (!user) return NextResponse.json({ error: "Sesión requerida." }, { status: 401 });
-  const [items, tags, products] = await Promise.all([
+  const [items, tags, products, uploads] = await Promise.all([
     db()`SELECT rv.id::text AS id, rv.name, rv.folder, rv.active, rv.position, rv.trigger, rv.delay_minutes AS "delayMinutes", rv.stage,
         rv.schedule_hour AS "scheduleHour", rv.coverage, rv.tag, rv.product, rv.message, rv.media_url AS "mediaUrl",
         COUNT(s.id)::int AS impressions,
@@ -20,9 +20,12 @@ export async function GET(request: Request) {
     db()`SELECT name FROM tags ORDER BY name`,
     db()`SELECT title, media_url AS "mediaUrl", video_url AS "videoUrl", followup_images AS "followupImages" FROM knowledge_entries
       WHERE status='APPROVED' AND category='PRODUCTO' ORDER BY title`,
+    db()`SELECT '/rv-media/' || id::text || '.' || extension AS url, name, kind, size_bytes AS size, duration_seconds AS duration
+      FROM rompevistos_media ORDER BY created_at DESC LIMIT 200`,
   ]);
   const media = [...new Set(products.flatMap((p) => [p.mediaUrl, p.videoUrl, ...(Array.isArray(p.followupImages) ? p.followupImages : [])]).filter(Boolean).map(String))];
-  return NextResponse.json({ items, tags: tags.map((t) => String(t.name)), products: products.map((p) => String(p.title)), media, canEdit: user.role === "ADMIN" });
+  return NextResponse.json({ items, tags: tags.map((t) => String(t.name)), products: products.map((p) => String(p.title)), media,
+    uploads: uploads.map((u) => ({ url: String(u.url), name: String(u.name), kind: String(u.kind), size: Number(u.size), duration: u.duration == null ? null : Number(u.duration) })), canEdit: user.role === "ADMIN" });
 }
 
 export async function PUT(request: Request) {

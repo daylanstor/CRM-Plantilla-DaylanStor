@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import AppSidebar from "@/components/AppSidebar";
-import { RV_FIELDS, RV_STAGES, delayLabel, fillRompevisto, isVideoUrl, type RvCoverage, type RvTrigger } from "@/lib/rompevistos-rules";
+import { RV_FIELDS, RV_MEDIA_LIMITS, RV_STAGES, delayLabel, durationLabel, fillRompevisto, isVideoUrl, rvSendMode, sizeLabel, withVideoLink, type RvCoverage, type RvTrigger } from "@/lib/rompevistos-rules";
 import { sendJson } from "@/lib/api-client";
 
 // Rompevistos: mensajes de seguimiento automáticos que el dueño crea, activa y edita.
@@ -9,6 +9,16 @@ type Item = { key: string; id?: string; name: string; folder: string | null; act
   scheduleHour: number | null; coverage: RvCoverage; tag: string | null; product: string | null; message: string; mediaUrl: string | null;
   impressions?: number; reactivations?: number; conversions?: number };
 type Unit = "min" | "h" | "d";
+type Upload = { url: string; name: string; kind: string; size: number; duration: number | null };
+
+// Duración del video leída en el navegador antes de subirlo (solo informativa).
+const readDuration = (file: File) => new Promise<number | null>((resolve) => {
+  const video = document.createElement("video");
+  const url = URL.createObjectURL(file);
+  const done = (value: number | null) => { URL.revokeObjectURL(url); resolve(value); };
+  video.preload = "metadata"; video.onloadedmetadata = () => done(Number.isFinite(video.duration) ? video.duration : null); video.onerror = () => done(null);
+  setTimeout(() => done(null), 8000); video.src = url;
+});
 const triggerLabel: Record<RvTrigger, string> = { SEEN: "Cliente dejó en visto", STAGE: "Permanencia en etapa", SCHEDULED: "Programado" };
 const coverageLabel: Record<RvCoverage, string> = { ALL: "Todos", LIMA: "Lima · contra entrega", PROVINCIA: "Provincia · Shalom" };
 const unitFactor: Record<Unit, number> = { min: 1, h: 60, d: 1440 };
@@ -23,6 +33,8 @@ export default function RompevistosView() {
   const [tags, setTags] = useState<string[]>([]);
   const [products, setProducts] = useState<string[]>([]);
   const [media, setMedia] = useState<string[]>([]);
+  const [uploads, setUploads] = useState<Upload[]>([]);
+  const [uploading, setUploading] = useState<string | null>(null);
   const [canEdit, setCanEdit] = useState(false);
   const [filter, setFilter] = useState<"ALL" | RvTrigger>("ALL");
   const [folders, setFolders] = useState(false);
@@ -38,7 +50,7 @@ export default function RompevistosView() {
     if (!response.ok) { setError(data.error || "No se pudieron cargar los rompevistos."); return; }
     const list: Item[] = (data.items ?? []).map((i: Item) => ({ ...i, key: i.id ?? newKey() }));
     setItems(list); setSaved(JSON.stringify(list.map(strip)));
-    setTags(data.tags ?? []); setProducts(data.products ?? []); setMedia(data.media ?? []); setCanEdit(Boolean(data.canEdit));
+    setTags(data.tags ?? []); setProducts(data.products ?? []); setMedia(data.media ?? []); setUploads(data.uploads ?? []); setCanEdit(Boolean(data.canEdit));
   };
   useEffect(() => { void load(); }, []);
 
@@ -53,6 +65,28 @@ export default function RompevistosView() {
   const change = (key: string, patch: Partial<Item>) => setItems((list) => list.map((item) => item.key === key ? { ...item, ...patch } : item));
   const remove = (item: Item) => { if (window.confirm(`¿Eliminar "${item.name}"? Se borra al guardar los cambios.`)) setItems((list) => list.filter((i) => i.key !== item.key)); };
   const add = () => setItems((list) => [...list, { ...blank(list.length + 1), folder: folders ? openFolder : null }]);
+  // Sube una foto o video propio y lo deja elegido en ese rompevistos (se guarda junto con "Guardar cambios").
+  const uploadMedia = async (item: Item, file: File) => {
+    setError(""); setNotice("");
+    const isVideo = file.type.startsWith("video/");
+    if (isVideo && file.size > RV_MEDIA_LIMITS.longVideo) { setError("El video pesa más de 100 MB: recórtalo o expórtalo en menor calidad."); return; }
+    if (!isVideo && file.size > RV_MEDIA_LIMITS.image) { setError("La foto pesa más de 5 MB: redúcela y vuelve a subirla."); return; }
+    setUploading(item.key);
+    try {
+      const form = new FormData();
+      form.set("file", file);
+      if (isVideo) { const duration = await readDuration(file); if (duration) form.set("duration", String(Math.round(duration))); }
+      const response = await fetch("/api/rompevistos/media", { method: "POST", body: form });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "No se pudo subir el archivo.");
+      setUploads((list) => [data as Upload, ...list]);
+      change(item.key, { mediaUrl: data.url });
+      setNotice(`Archivo subido ✓ Toca «Guardar cambios» para dejarlo en «${item.name}».`);
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "No se pudo subir el archivo."); }
+    finally { setUploading(null); }
+  };
+  const uploadOf = (url: string | null) => url ? uploads.find((u) => u.url === url) : undefined;
+
   const save = async () => {
     setBusy(true); setError(""); setNotice("");
     try {
@@ -137,9 +171,25 @@ export default function RompevistosView() {
             <div className="rv-chips">{RV_FIELDS.map((field) => <button key={field} disabled={!canEdit} onClick={() => change(item.key, { message: `${item.message}${item.message && !item.message.endsWith(" ") ? " " : ""}${field}` })}>＋ {field.replace(/[{}]/g, "")}</button>)}</div>
             <textarea value={item.message} maxLength={1000} rows={4} disabled={!canEdit} placeholder="Ej.: ¡Hola {nombre}! 😊 ¿Pudiste ver la información de {producto}?" onChange={(e) => change(item.key, { message: e.target.value })} />
             <label className="rv-media">📎 Foto o video<select value={item.mediaUrl ?? ""} disabled={!canEdit} onChange={(e) => change(item.key, { mediaUrl: e.target.value || null })}>
-              <option value="">Sin archivo (solo texto)</option>{media.map((m) => <option key={m} value={m}>{isVideoUrl(m) ? "🎬 " : "🖼 "}{m.split("/").pop()}</option>)}</select></label>
+              <option value="">Sin archivo (solo texto)</option>
+              {item.mediaUrl && !media.includes(item.mediaUrl) && !uploadOf(item.mediaUrl) && <option value={item.mediaUrl}>{item.mediaUrl.split("/").pop()}</option>}
+              {uploads.length > 0 && <optgroup label="Mis fotos y videos">{uploads.map((u) => <option key={u.url} value={u.url}>
+                {u.kind === "video" ? `🎬 ${u.name}${u.duration ? ` · ${durationLabel(u.duration)}` : ""} · ${rvSendMode("video", u.size) === "link" ? "largo" : "corto"}` : `🖼 ${u.name}`}</option>)}</optgroup>}
+              {media.length > 0 && <optgroup label="De mis productos">{media.map((m) => <option key={m} value={m}>{isVideoUrl(m) ? "🎬 " : "🖼 "}{m.split("/").pop()}</option>)}</optgroup>}
+            </select></label>
+            {canEdit && <label className={`rv-upload ${uploading === item.key ? "is-busy" : ""}`}>
+              {uploading === item.key ? "Subiendo… no cierres la página" : "⬆ Subir foto o video desde mi equipo"}
+              <input type="file" accept="image/jpeg,image/png,video/mp4" disabled={uploading !== null} onChange={(e) => { const file = e.target.files?.[0]; if (file) void uploadMedia(item, file); e.target.value = ""; }} />
+            </label>}
+            {(() => { const u = uploadOf(item.mediaUrl); if (!u) return null;
+              const mode = rvSendMode(u.kind === "video" ? "video" : "image", u.size);
+              return <p className={`rv-media-info ${mode === "link" ? "is-long" : ""}`}>{u.kind === "video" ? "🎬" : "🖼"} {sizeLabel(u.size)}{u.duration ? ` · ${durationLabel(u.duration)}` : ""} · {mode === "link"
+                ? "Video largo: WhatsApp no deja enviar más de 16 MB, así que sale como enlace para verlo."
+                : mode === "video" ? "Video corto: se ve dentro del chat." : "Se envía como foto con el mensaje."}</p>; })()}
+            <p className="rv-media-hint">Fotos JPG o PNG hasta 5 MB. Videos MP4: hasta 16 MB se ven dentro del chat; hasta 100 MB salen como enlace.</p>
           </div>
-          <div className="rv-preview"><small>Vista previa</small>{item.mediaUrl && (isVideoUrl(item.mediaUrl) ? <video src={item.mediaUrl} muted playsInline preload="metadata" /> : <img src={item.mediaUrl} alt="" />)}<p>{preview}</p></div>
+          <div className="rv-preview"><small>Vista previa</small>{item.mediaUrl && (isVideoUrl(item.mediaUrl) ? <video src={item.mediaUrl} controls playsInline preload="metadata" /> : <img src={item.mediaUrl} alt="" />)}
+            <p>{(() => { const u = uploadOf(item.mediaUrl); return u && rvSendMode(u.kind === "video" ? "video" : "image", u.size) === "link" ? withVideoLink(preview, "(enlace del video)") : preview; })()}</p></div>
           <footer className="rv-metrics">
             <span title="Veces enviado"><b>{item.impressions ?? 0}</b>Impresiones</span>
             <span title="Chats que volvieron a escribir"><b>{item.reactivations ?? 0}</b>Reactivaciones</span>

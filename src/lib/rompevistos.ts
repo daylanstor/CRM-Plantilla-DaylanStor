@@ -5,7 +5,16 @@ import { checkFreeSend } from "@/lib/free-send";
 import { persistOutboundMessage } from "@/lib/conversations";
 import { sendYcloudImage, sendYcloudText, sendYcloudVideo } from "@/lib/ycloud";
 import { isQuietHourLima, shortProductName } from "@/lib/followup-steps";
-import { fillRompevisto, isVideoUrl } from "@/lib/rompevistos-rules";
+import { fillRompevisto, isRvMediaUrl, isVideoUrl, rvSendMode, withVideoLink } from "@/lib/rompevistos-rules";
+
+// Foto propia → imagen; video propio de hasta 16 MB → video en el chat; más pesado → enlace dentro del texto.
+async function sendModeFor(media: string): Promise<"image" | "video" | "link"> {
+  if (!isRvMediaUrl(media)) return isVideoUrl(media) ? "video" : "image";
+  const id = media.slice("/rv-media/".length, "/rv-media/".length + 36);
+  const [row] = await db()`SELECT kind, size_bytes AS size FROM rompevistos_media WHERE id=${id}`;
+  if (!row) return isVideoUrl(media) ? "video" : "image";
+  return rvSendMode(row.kind === "video" ? "video" : "image", Number(row.size));
+}
 
 // Envía los rompevistos activos que tocan. Solo mensajes libres dentro de la ventana de 24 h de WhatsApp
 // (fuera de ella Meta exige plantillas aprobadas), con las mismas reglas de costo y público que el seguimiento automático.
@@ -77,8 +86,13 @@ export async function processRompevistos() {
       try {
         const media = rv.mediaUrl ? String(rv.mediaUrl) : "";
         const link = media ? new URL(media, appUrl ? `${appUrl}/` : undefined).toString() : "";
-        if (link.startsWith("https://")) {
-          const video = isVideoUrl(media);
+        const mode = link.startsWith("https://") ? await sendModeFor(media) : null;
+        if (mode === "link") {
+          const text = withVideoLink(body, link);
+          const message = await sendYcloudText({ to: String(row.phone), body: text });
+          await persistOutboundMessage({ conversationId: String(row.id), ycloudMessageId: message.id, body: text, sender: "AI", payload: message.payload });
+        } else if (mode) {
+          const video = mode === "video";
           const message = video ? await sendYcloudVideo({ to: String(row.phone), link, caption: body }) : await sendYcloudImage({ to: String(row.phone), link, caption: body });
           await persistOutboundMessage({ conversationId: String(row.id), ycloudMessageId: message.id, body, sender: "AI", contentType: video ? "video" : "image", mediaUrl: media, payload: message.payload });
         } else {
