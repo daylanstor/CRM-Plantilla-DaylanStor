@@ -1,0 +1,101 @@
+/* Tema «Cristal» (por defecto): paneles de vidrio esmerilado sobre un fondo suave, menú flotante y tarjetas
+   con número grande, inspirado en los dashboards «glassmorphism». Solo presentación: no cambia datos ni botones.
+   Accesibilidad: con «reducir transparencia» o «más contraste» los paneles quedan sólidos; con «reducir movimiento»
+   no hay animaciones. Los colores de estado (ámbar pendiente, rojo problema, verde listo) mantienen su significado. */
+html[data-theme="cristal"]{--glass:rgba(255,255,255,.56);--glass-strong:rgba(255,255,255,.74);--glass-soft:rgba(255,255,255,.42);--glass-line:rgba(255,255,255,.7);
+  --glass-shadow:0 1px 0 rgba(255,255,255,.75) inset,0 12px 32px rgba(15,35,55,.10);--glass-blur:blur(22px) saturate(165%);
+  --ink:#0d1b2a;--muted:#4b5d70;--line:rgba(15,35,55,.10);--canvas:#dfe9ee;--paper:rgba(255,255,255,.6);
+  --coral:#0d1b2a;--coral-deep:#0f766e;--coral-dark:#0b5e58;--coral-soft:rgba(20,184,166,.14);--sx-navy:#0d1b2a;--sx-navy2:rgba(13,27,42,.06);--sx-green-dark:#0d1b2a}
+
+/* Fondo: «habitación» suave azul-verdosa con luz cálida, fijo (no se mueve al hacer scroll). */
+html[data-theme="cristal"] body{background:#dfe9ee;color:var(--ink)}
+html[data-theme="cristal"] body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
+  background:radial-gradient(60% 55% at 12% 8%,#f6efe4 0,transparent 60%),radial-gradient(55% 60% at 92% 12%,#a9d2dc 0,transparent 62%),
+  radial-gradient(70% 60% at 78% 96%,#c9dfe6 0,transparent 60%),radial-gradient(50% 50% at 8% 92%,#b7d3d9 0,transparent 60%),
+  linear-gradient(160deg,#e9f0f2 0,#d4e4ea 45%,#c3d9e1 100%)}
+html[data-theme="cristal"] .app-shell,html[data-theme="cristal"] main,html[data-theme="cristal"] .crm-workspace,html[data-theme="cristal"] .crm-grid,html[data-theme="cristal"] .sx-page{background:transparent}
+
+/* Paneles de vidrio */
+html[data-theme="cristal"] .topbar,html[data-theme="cristal"] .crm-grid .inbox,html[data-theme="cristal"] .inbox,html[data-theme="cristal"] .details,html[data-theme="cristal"] .chat-header,html[data-theme="cristal"] .composer,html[data-theme="cristal"] .crm-workspace .contact-panel,html[data-theme="cristal"] .metric,html[data-theme="cristal"] .kpi,html[data-theme="cristal"] .panel,html[data-theme="cristal"] .pp-kpi,html[data-theme="cristal"] .pp-card,html[data-theme="cristal"] .pp-menu,html[data-theme="cristal"] .wa-kpi,html[data-theme="cristal"] .wa-detail,html[data-theme="cristal"] .period-control,html[data-theme="cristal"] .sx-card,html[data-theme="cristal"] .sx-help,html[data-theme="cristal"] .table-panel,html[data-theme="cristal"] .settings-card,html[data-theme="cristal"] .settings-users,html[data-theme="cristal"] .module-kpis article,html[data-theme="cristal"] .meta-kpis article,html[data-theme="cristal"] .meta-card,html[data-theme="cristal"] .ins-card,html[data-theme="cristal"] .rv-card,html[data-theme="cristal"] .rv-view,html[data-theme="cristal"] .rv-help,html[data-theme="cristal"] .store-kpis article,html[data-theme="cristal"] .store-table,html[data-theme="cristal"] .tn-card,html[data-theme="cristal"] .sc-step,html[data-theme="cristal"] .sc-camp,html[data-theme="cristal"] .sc-accounts,html[data-theme="cristal"] .cm-account,html[data-theme="cristal"] .deal-card,html[data-theme="cristal"] .task-column,html[data-theme="cristal"] .knowledge-list,html[data-theme="cristal"] .camp-card,html[data-theme="cristal"] .camp-panel,html[data-theme="cristal"] .pl-board,html[data-theme="cristal"] .pl-dept,html[data-theme="cristal"] .pl-box,html[data-theme="cristal"] .pl-brain,html[data-theme="cristal"] .rd-preview,html[data-theme="cristal"] .login-card,html[data-theme="cristal"] .m-home-cards article,html[data-theme="cristal"] .m-home-tasks,html[data-theme="cristal"] .contact-modal,html[data-theme="cristal"] .sale-card,html[data-theme="cristal"] .sim-bar,html[data-theme="cristal"] .app-shell .m-orders-card,html[data-theme="cristal"] .knowledge-editor,html[data-theme="cristal"] .chat-summary{background:var(--glass) !important;-webkit-backdrop-filter:var(--glass-blur);backdrop-filter:var(--glass-blur);
+  border:1px solid var(--glass-line) !important;box-shadow:var(--glass-shadow);border-radius:20px}
+html[data-theme="cristal"] .crm-grid{gap:12px;border:0 !important;box-shadow:none !important;-webkit-backdrop-filter:none;backdrop-filter:none}
+html[data-theme="cristal"] .chat-header,html[data-theme="cristal"] .composer{border-radius:0;box-shadow:none;border-left:0 !important;border-right:0 !important}
+html[data-theme="cristal"] .chat{background:rgba(255,255,255,.22) !important}
+
+/* Elementos dentro de un panel: claros pero sin otro desenfoque (vidrio sobre vidrio se lee mal). */
+html[data-theme="cristal"] .conversation,html[data-theme="cristal"] .icon-button,html[data-theme="cristal"] .secondary-button,html[data-theme="cristal"] .ghost-button,html[data-theme="cristal"] .sx-ghost,html[data-theme="cristal"] .pp-btn,html[data-theme="cristal"] .pp-more,html[data-theme="cristal"] .pp-remove,html[data-theme="cristal"] .pp-toggle button,html[data-theme="cristal"] .sx-tabs button,html[data-theme="cristal"] .sx-chips button,html[data-theme="cristal"] .ys-chips button,html[data-theme="cristal"] .origin-filters button,html[data-theme="cristal"] .opp-filters button,html[data-theme="cristal"] .cm-filters button,html[data-theme="cristal"] .rv-tabs button,html[data-theme="cristal"] .rv-folders button,html[data-theme="cristal"] .meta-range>button,html[data-theme="cristal"] .meta-dates button,html[data-theme="cristal"] .ins-nav button,html[data-theme="cristal"] .table-actions button,html[data-theme="cristal"] .order-actions button,html[data-theme="cristal"] .order-actions a,html[data-theme="cristal"] .knowledge-list>button,html[data-theme="cristal"] .contact-toggle,html[data-theme="cristal"] .contact-close,html[data-theme="cristal"] .rd-products button,html[data-theme="cristal"] .sc-opt,html[data-theme="cristal"] .sc-pill,html[data-theme="cristal"] .sc-acc,html[data-theme="cristal"] .cm-add,html[data-theme="cristal"] .cm-choice,html[data-theme="cristal"] .tr,html[data-theme="cristal"] .inbound,html[data-theme="cristal"] .bubble.inbound,html[data-theme="cristal"] .sim-bubble.in{background:var(--glass-soft) !important;border-color:rgba(255,255,255,.6) !important}
+html[data-theme="cristal"] .conversation{border:1px solid transparent !important;border-radius:14px;margin:2px 6px}
+html[data-theme="cristal"] .conversation:hover{background:rgba(255,255,255,.7) !important}
+html[data-theme="cristal"] .conversation.selected{background:rgba(255,255,255,.92) !important;box-shadow:0 6px 18px rgba(15,35,55,.10)}
+html[data-theme="cristal"] .bubble.outbound{background:rgba(209,250,229,.85) !important}
+html[data-theme="cristal"] .sx-page input,html[data-theme="cristal"] .sx-page select,html[data-theme="cristal"] .sx-page textarea,html[data-theme="cristal"] .ys-selects select,html[data-theme="cristal"] .page-head select,html[data-theme="cristal"] .date-filter input,html[data-theme="cristal"] .owner-actions select,html[data-theme="cristal"] .user-form input,html[data-theme="cristal"] .user-form select,html[data-theme="cristal"] .store-toolbar input,html[data-theme="cristal"] .knowledge-editor input,html[data-theme="cristal"] .knowledge-editor select,html[data-theme="cristal"] .knowledge-editor textarea,html[data-theme="cristal"] .contact-panel label input,html[data-theme="cristal"] .contact-panel label select,html[data-theme="cristal"] .tag-add-form input,html[data-theme="cristal"] .period-custom input,html[data-theme="cristal"] .table-actions select,html[data-theme="cristal"] .composer .input,html[data-theme="cristal"] .composer textarea,html[data-theme="cristal"] .composer input,html[data-theme="cristal"] .inbox-search,html[data-theme="cristal"] .ys-search,html[data-theme="cristal"] .sim-composer input{background:rgba(255,255,255,.62) !important;border:1px solid rgba(15,35,55,.10) !important;border-radius:12px}
+html[data-theme="cristal"] .sx-page input:focus,html[data-theme="cristal"] .sx-page select:focus,html[data-theme="cristal"] .sx-page textarea:focus,html[data-theme="cristal"] .ys-selects select:focus,html[data-theme="cristal"] .page-head select:focus,html[data-theme="cristal"] .date-filter input:focus,html[data-theme="cristal"] .owner-actions select:focus,html[data-theme="cristal"] .user-form input:focus,html[data-theme="cristal"] .user-form select:focus,html[data-theme="cristal"] .store-toolbar input:focus,html[data-theme="cristal"] .knowledge-editor input:focus,html[data-theme="cristal"] .knowledge-editor select:focus,html[data-theme="cristal"] .knowledge-editor textarea:focus,html[data-theme="cristal"] .contact-panel label input:focus,html[data-theme="cristal"] .contact-panel label select:focus,html[data-theme="cristal"] .tag-add-form input:focus,html[data-theme="cristal"] .period-custom input:focus,html[data-theme="cristal"] .table-actions select:focus,html[data-theme="cristal"] .composer .input:focus,html[data-theme="cristal"] .composer textarea:focus,html[data-theme="cristal"] .composer input:focus,html[data-theme="cristal"] .inbox-search:focus,html[data-theme="cristal"] .ys-search:focus,html[data-theme="cristal"] .sim-composer input:focus{background:rgba(255,255,255,.9) !important;outline:2px solid rgba(15,118,110,.35);outline-offset:1px}
+
+/* Pestañas y filtros: control segmentado tipo píldora; el activo es oscuro. */
+html[data-theme="cristal"] .sx-tabs button.on,html[data-theme="cristal"] .ys-chips button.active,html[data-theme="cristal"] .pp-toggle button.on,html[data-theme="cristal"] .rv-tabs button.on,html[data-theme="cristal"] .meta-range>button.on,html[data-theme="cristal"] .cm-filters button.on,html[data-theme="cristal"] .opp-filters button.on,html[data-theme="cristal"] .origin-filters button.active{
+  background:#0d1b2a !important;color:#fff !important;border-color:#0d1b2a !important}
+html[data-theme="cristal"] .sx-tabs button,html[data-theme="cristal"] .ys-chips button,html[data-theme="cristal"] .pp-toggle button{border-radius:99px}
+
+/* Botón principal: píldora oscura (como «Invite an agent» / «Export CSV»). */
+html[data-theme="cristal"] .sx-btn,html[data-theme="cristal"] .primary-button,html[data-theme="cristal"] .composer button[type="submit"]{background:#0d1b2a !important;color:#fff !important;border-radius:99px !important;box-shadow:0 6px 16px rgba(13,27,42,.22)}
+html[data-theme="cristal"] .sx-btn:hover,html[data-theme="cristal"] .primary-button:hover{background:#1b2f44 !important}
+html[data-theme="cristal"] button:active,html[data-theme="cristal"] .sx-btn:active{transform:scale(.97);transition:transform 90ms ease-out}
+
+/* Cabecera de cada sección: saludo grande sobre vidrio (en vez del bloque azul oscuro). */
+html[data-theme="cristal"] .sx-hero{background:var(--glass) !important;-webkit-backdrop-filter:var(--glass-blur);backdrop-filter:var(--glass-blur);border:1px solid var(--glass-line);
+  box-shadow:var(--glass-shadow);color:var(--ink)}
+html[data-theme="cristal"] .sx-hero h1{color:var(--ink);font-size:34px;letter-spacing:-.03em;line-height:1.1}
+html[data-theme="cristal"] .sx-hero p{color:var(--muted)}
+html[data-theme="cristal"] .sx-kicker{background:rgba(13,27,42,.08) !important;color:#0d1b2a !important}
+html[data-theme="cristal"] .sx-kpis span{background:rgba(255,255,255,.7);border:1px solid rgba(255,255,255,.8);color:var(--muted);border-radius:16px;box-shadow:0 4px 14px rgba(15,35,55,.06)}
+html[data-theme="cristal"] .sx-kpis b{color:var(--ink);letter-spacing:-.02em}
+html[data-theme="cristal"] .sx-kpis b.warn{color:#b45309}
+html[data-theme="cristal"] .sx-kpis b.bad{color:#dc2626}
+
+/* Tarjetas de número (KPI): número grande y oscuro, etiqueta pequeña. */
+html[data-theme="cristal"] .pp-kpi,html[data-theme="cristal"] .wa-kpi,html[data-theme="cristal"] .metric,html[data-theme="cristal"] .kpi,html[data-theme="cristal"] .store-kpis article,html[data-theme="cristal"] .meta-kpis article,html[data-theme="cristal"] .module-kpis article{padding:18px 20px}
+html[data-theme="cristal"] .pp-kpi b,html[data-theme="cristal"] .pp-kpi strong,html[data-theme="cristal"] .wa-kpi strong,html[data-theme="cristal"] .metric strong,html[data-theme="cristal"] .kpi strong,html[data-theme="cristal"] .store-kpis article strong,html[data-theme="cristal"] .meta-kpis article strong{letter-spacing:-.03em;color:var(--ink)}
+/* Las tarjetas destacadas del panel (verde lleno) pasan a vidrio oscuro con texto claro. */
+html[data-theme="cristal"] .pp-kpi.accent{background:linear-gradient(150deg,rgba(13,27,42,.88),rgba(15,94,88,.80)) !important;border-color:rgba(255,255,255,.18) !important;color:#fff}
+html[data-theme="cristal"] .pp-kpi.accent b,html[data-theme="cristal"] .pp-kpi.accent span,html[data-theme="cristal"] .pp-kpi.accent small{color:#fff !important}
+html[data-theme="cristal"] .pp-kpi.accent span,html[data-theme="cristal"] .pp-kpi.accent small{opacity:.78}
+
+/* Barra superior: flota sobre el fondo. */
+html[data-theme="cristal"] .topbar{margin:10px 12px 0;border-radius:18px}
+
+/* Menú lateral (computadora): vidrio oscuro flotante, con esquinas redondeadas. */
+@media(min-width:801px){
+  html[data-theme="cristal"] .global-sidebar.ys-sidebar{inset:12px auto 12px 12px;width:226px;border-radius:24px;background:rgba(13,27,42,.62) !important;
+    -webkit-backdrop-filter:blur(26px) saturate(160%);backdrop-filter:blur(26px) saturate(160%);border:1px solid rgba(255,255,255,.14);
+    box-shadow:0 1px 0 rgba(255,255,255,.12) inset,0 20px 50px rgba(13,27,42,.25);color:#dbe6ee}
+  html[data-theme="cristal"] .global-sidebar.ys-sidebar a{color:#dbe6ee;border-radius:12px}
+  html[data-theme="cristal"] .global-sidebar.ys-sidebar a:hover{background:rgba(255,255,255,.10);color:#fff}
+  html[data-theme="cristal"] .global-sidebar.ys-sidebar a.active{background:rgba(255,255,255,.92);color:#0d1b2a;box-shadow:0 6px 16px rgba(0,0,0,.18)}
+  html[data-theme="cristal"] .ys-sidebar .nav-icon{color:#9fd8d0}
+  html[data-theme="cristal"] .global-sidebar.ys-sidebar a.active .nav-icon{color:#0f766e}
+  html[data-theme="cristal"] .global-sidebar.ys-sidebar .ys-sub{border-left-color:rgba(255,255,255,.16)}
+  html[data-theme="cristal"] .global-sidebar.ys-sidebar .ys-sub a.active{background:rgba(255,255,255,.18);color:#fff}
+  html[data-theme="cristal"] .ys-sidebar .ys-group{color:rgba(219,230,238,.55)}
+  html[data-theme="cristal"] .ys-sidebar .sidebar-tagline{color:#9fd8d0}
+  html[data-theme="cristal"] .ys-sidebar .nav-badge{background:rgba(255,255,255,.14);color:#e6f4f1}
+  html[data-theme="cristal"] .ys-sidebar .nav-badge.alert{background:#f97316;color:#fff}
+  html[data-theme="cristal"] .global-sidebar.ys-sidebar a.active .nav-badge{background:#0d1b2a;color:#fff}
+  html[data-theme="cristal"] .ys-sidebar .ys-store{border-top-color:rgba(255,255,255,.14) !important}
+  html[data-theme="cristal"] .ys-sidebar .ys-store-avatar{background:linear-gradient(135deg,#14b8a6,#0ea5e9)}
+}
+
+/* Celular: barra inferior de vidrio. */
+html[data-theme="cristal"] .m-tabbar{background:rgba(255,255,255,.68) !important;-webkit-backdrop-filter:var(--glass-blur);backdrop-filter:var(--glass-blur);border-top:1px solid rgba(255,255,255,.8) !important}
+
+/* Accesibilidad */
+@media (prefers-reduced-transparency: reduce){
+  html[data-theme="cristal"] body::before{display:none}
+  html[data-theme="cristal"] .topbar,html[data-theme="cristal"] .crm-grid .inbox,html[data-theme="cristal"] .inbox,html[data-theme="cristal"] .details,html[data-theme="cristal"] .chat-header,html[data-theme="cristal"] .composer,html[data-theme="cristal"] .crm-workspace .contact-panel,html[data-theme="cristal"] .metric,html[data-theme="cristal"] .kpi,html[data-theme="cristal"] .panel,html[data-theme="cristal"] .pp-kpi,html[data-theme="cristal"] .pp-card,html[data-theme="cristal"] .pp-menu,html[data-theme="cristal"] .wa-kpi,html[data-theme="cristal"] .wa-detail,html[data-theme="cristal"] .period-control,html[data-theme="cristal"] .sx-card,html[data-theme="cristal"] .sx-help,html[data-theme="cristal"] .table-panel,html[data-theme="cristal"] .settings-card,html[data-theme="cristal"] .settings-users,html[data-theme="cristal"] .module-kpis article,html[data-theme="cristal"] .meta-kpis article,html[data-theme="cristal"] .meta-card,html[data-theme="cristal"] .ins-card,html[data-theme="cristal"] .rv-card,html[data-theme="cristal"] .rv-view,html[data-theme="cristal"] .rv-help,html[data-theme="cristal"] .store-kpis article,html[data-theme="cristal"] .store-table,html[data-theme="cristal"] .tn-card,html[data-theme="cristal"] .sc-step,html[data-theme="cristal"] .sc-camp,html[data-theme="cristal"] .sc-accounts,html[data-theme="cristal"] .cm-account,html[data-theme="cristal"] .deal-card,html[data-theme="cristal"] .task-column,html[data-theme="cristal"] .knowledge-list,html[data-theme="cristal"] .camp-card,html[data-theme="cristal"] .camp-panel,html[data-theme="cristal"] .pl-board,html[data-theme="cristal"] .pl-dept,html[data-theme="cristal"] .pl-box,html[data-theme="cristal"] .pl-brain,html[data-theme="cristal"] .rd-preview,html[data-theme="cristal"] .login-card,html[data-theme="cristal"] .m-home-cards article,html[data-theme="cristal"] .m-home-tasks,html[data-theme="cristal"] .contact-modal,html[data-theme="cristal"] .sale-card,html[data-theme="cristal"] .sim-bar,html[data-theme="cristal"] .app-shell .m-orders-card,html[data-theme="cristal"] .knowledge-editor,html[data-theme="cristal"] .chat-summary,html[data-theme="cristal"] .sx-hero,html[data-theme="cristal"] .global-sidebar.ys-sidebar,html[data-theme="cristal"] .m-tabbar{background:#f8fafc !important;-webkit-backdrop-filter:none;backdrop-filter:none}
+  html[data-theme="cristal"] .global-sidebar.ys-sidebar{background:#0d1b2a !important}
+}
+@media (prefers-contrast: more){
+  html[data-theme="cristal"] .topbar,html[data-theme="cristal"] .crm-grid .inbox,html[data-theme="cristal"] .inbox,html[data-theme="cristal"] .details,html[data-theme="cristal"] .chat-header,html[data-theme="cristal"] .composer,html[data-theme="cristal"] .crm-workspace .contact-panel,html[data-theme="cristal"] .metric,html[data-theme="cristal"] .kpi,html[data-theme="cristal"] .panel,html[data-theme="cristal"] .pp-kpi,html[data-theme="cristal"] .pp-card,html[data-theme="cristal"] .pp-menu,html[data-theme="cristal"] .wa-kpi,html[data-theme="cristal"] .wa-detail,html[data-theme="cristal"] .period-control,html[data-theme="cristal"] .sx-card,html[data-theme="cristal"] .sx-help,html[data-theme="cristal"] .table-panel,html[data-theme="cristal"] .settings-card,html[data-theme="cristal"] .settings-users,html[data-theme="cristal"] .module-kpis article,html[data-theme="cristal"] .meta-kpis article,html[data-theme="cristal"] .meta-card,html[data-theme="cristal"] .ins-card,html[data-theme="cristal"] .rv-card,html[data-theme="cristal"] .rv-view,html[data-theme="cristal"] .rv-help,html[data-theme="cristal"] .store-kpis article,html[data-theme="cristal"] .store-table,html[data-theme="cristal"] .tn-card,html[data-theme="cristal"] .sc-step,html[data-theme="cristal"] .sc-camp,html[data-theme="cristal"] .sc-accounts,html[data-theme="cristal"] .cm-account,html[data-theme="cristal"] .deal-card,html[data-theme="cristal"] .task-column,html[data-theme="cristal"] .knowledge-list,html[data-theme="cristal"] .camp-card,html[data-theme="cristal"] .camp-panel,html[data-theme="cristal"] .pl-board,html[data-theme="cristal"] .pl-dept,html[data-theme="cristal"] .pl-box,html[data-theme="cristal"] .pl-brain,html[data-theme="cristal"] .rd-preview,html[data-theme="cristal"] .login-card,html[data-theme="cristal"] .m-home-cards article,html[data-theme="cristal"] .m-home-tasks,html[data-theme="cristal"] .contact-modal,html[data-theme="cristal"] .sale-card,html[data-theme="cristal"] .sim-bar,html[data-theme="cristal"] .app-shell .m-orders-card,html[data-theme="cristal"] .knowledge-editor,html[data-theme="cristal"] .chat-summary,html[data-theme="cristal"] .sx-hero{background:#fff !important;border:1px solid #334155 !important;-webkit-backdrop-filter:none;backdrop-filter:none}
+}
+@media (prefers-reduced-motion: reduce){
+  html[data-theme="cristal"] button:active,html[data-theme="cristal"] .sx-btn:active{transform:none}
+}

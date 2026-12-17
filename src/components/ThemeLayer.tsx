@@ -5,17 +5,19 @@ import { useEffect, useRef, useState } from "react";
 // dibuja nieve suave en un lienzo que NO recibe clics (pointer-events: none), así todo se sigue usando igual.
 // La elección se guarda en este navegador (localStorage). Sin elección, en diciembre y hasta el 6 de enero sale Navidad.
 export const THEMES = [
+  { id: "cristal", label: "Cristal", icon: "◇" },
   { id: "clasico", label: "Clásico", icon: "◐" },
   { id: "navidad", label: "Navidad", icon: "🎄" },
 ] as const;
 export type ThemeId = (typeof THEMES)[number]["id"];
-const THEME_KEY = "crm-theme";
+// Clave nueva (v2): al estrenar el tema Cristal, todos empiezan en él; luego cada uno elige.
+const THEME_KEY = "crm-theme-v2";
 const SNOW_KEY = "crm-snow";
 const EVENT = "crm-theme-change";
 
-export function seasonalDefault(date = new Date()): ThemeId {
-  const m = date.getMonth(), d = date.getDate();
-  return m === 11 || (m === 0 && d <= 6) ? "navidad" : "clasico";
+// Por defecto: Cristal. Navidad y Clásico se eligen en el menú.
+export function seasonalDefault(_date = new Date()): ThemeId {
+  return "cristal";
 }
 function readTheme(): ThemeId {
   try { const v = localStorage.getItem(THEME_KEY); if (THEMES.some((t) => t.id === v)) return v as ThemeId; } catch { /* sin almacenamiento */ }
@@ -24,7 +26,7 @@ function readTheme(): ThemeId {
 function readSnow() { try { return localStorage.getItem(SNOW_KEY) !== "off"; } catch { return true; } }
 
 // Se ejecuta antes de pintar (en <head>) para que no parpadee el tema clásico.
-export const THEME_BOOT = `try{var t=localStorage.getItem("${THEME_KEY}");var n=new Date(),m=n.getMonth(),d=n.getDate();if(t!=="clasico"&&t!=="navidad")t=(m===11||(m===0&&d<=6))?"navidad":"clasico";document.documentElement.dataset.theme=t}catch(e){}`;
+export const THEME_BOOT = `try{var t=localStorage.getItem("${THEME_KEY}");var n=new Date(),m=n.getMonth(),d=n.getDate();if(t!=="clasico"&&t!=="navidad"&&t!=="cristal")t="cristal";document.documentElement.dataset.theme=t}catch(e){}`;
 
 export function setTheme(theme: ThemeId) {
   try { localStorage.setItem(THEME_KEY, theme); } catch { /* sin almacenamiento */ }
@@ -37,7 +39,7 @@ export function setSnow(on: boolean) {
 }
 
 export function useTheme() {
-  const [theme, setT] = useState<ThemeId>("clasico");
+  const [theme, setT] = useState<ThemeId>("cristal");
   const [snow, setS] = useState(true);
   useEffect(() => {
     const sync = () => { setT(readTheme()); setS(readSnow()); };
