@@ -76,6 +76,21 @@ export default function MetaCampanasView() {
   const [allowRepeat, setAllowRepeat] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  // Texto elegido en el Redactor de anuncios: se carga una sola vez en el formulario (título, texto y mensaje de WhatsApp).
+  useEffect(() => {
+    const raw = localStorage.getItem("redactor-usar");
+    if (!raw) return;
+    localStorage.removeItem("redactor-usar");
+    try {
+      const v = JSON.parse(raw) as { name?: string; headline?: string; primaryText?: string; prefill?: string };
+      if (v.name) setName(String(v.name).slice(0, 120));
+      if (v.headline) setHeadline(String(v.headline));
+      if (v.primaryText) setPrimaryText(String(v.primaryText));
+      if (v.prefill) setPrefill(String(v.prefill));
+      setAiUsed(true);
+      setNotice("✍ Texto del Redactor cargado. Revisa, sube tu video y crea la campaña (nace en pausa).");
+    } catch { /* texto dañado: se ignora */ }
+  }, []);
   const fileInput = useRef<HTMLInputElement>(null);
   const defaultApplied = useRef(false);
 

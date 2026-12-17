@@ -65,3 +65,19 @@ test("marketero: variedad creativa de la tanda", () => {
   assert.equal(r.parseAngles({ videos: [{ angle: "xx" }, { angle: "antes_despues", hook: "h" }] }, 3)[1].angle, "ANTES_DESPUES");
   assert.equal(r.parseAngles(null, 2).length, 2);
 });
+
+test("redactor: el pedido lleva los datos reales y los 3 ángulos; la respuesta se limpia", () => {
+  const prompt = r.adVariantsPrompt({ product: { title: "Jabón", content: "1 jabón S/ 89" }, guides: [{ title: "Estrategia", content: "vender por dolor" }], notes: "", avoid: ["texto viejo"], angles: r.DEFAULT_AD_ANGLES });
+  assert.match(prompt, /1 jabón S\/ 89/);
+  assert.match(prompt, /vender por dolor/);
+  assert.match(prompt, /NO inventes precios/);
+  assert.match(prompt, /3\) Deseo/);
+  const out = r.parseAdVariants({ variants: [
+    { angle: "Dolor", headline: "x".repeat(90), primaryText: "¿Manchas que no se van? Escríbenos por WhatsApp 💛", prefill: "" },
+    { angle: "corto", headline: "h", primaryText: "muy corto" },
+  ] }, "Jabón Teosheli");
+  assert.equal(out.length, 1);
+  assert.equal(out[0].headline.length, 60);
+  assert.equal(out[0].prefill, "Hola, quiero más información de Jabón Teosheli");
+  assert.deepEqual(r.parseAdVariants(null, "x"), []);
+});

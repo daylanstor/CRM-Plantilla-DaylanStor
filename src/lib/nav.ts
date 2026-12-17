@@ -38,6 +38,7 @@ export const NAV_GROUPS: NavGroup[] = [
   { title: "ANUNCIOS META", items: [
     { href: "/meta-ads", icon: "▦", label: "Métricas Meta" },
     { href: "/campaigns", icon: "✦", label: "Campañas Meta" },
+    { href: "/redactor", icon: "✍", label: "Redactor de anuncios" },
     { href: "/subir-campana", icon: "🚀", label: "Subir campaña" },
     { href: "/cuentas-meta", icon: "🗂", label: "Cuentas publicitarias" },
     { href: "/?vista=meta", icon: "💬", label: "Chats de anuncios", badge: "metaAds" },

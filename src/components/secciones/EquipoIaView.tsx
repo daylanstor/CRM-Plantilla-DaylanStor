@@ -121,7 +121,7 @@ export default function EquipoIaView() {
           <section className="pl-brain"><Head n="03" title="EL CEREBRO · DIRECTOR DE CRECIMIENTO" sub="el vendedor IA y Claude manejan todo" />
             <div className="pl-brain-cols">
               <div><h5>Ordena</h5><div className="pl-row"><Ico k="ia" label="Vendedor IA" /><Ico k="claude" label="Claude" /></div><p>{c.aiChats} chats esta semana</p></div>
-              <div><h5>Escribe y crea</h5><div className="pl-row"><Ico k="claude" label="Claude" /><Ico k="flow" label="Flow" /></div><p>guiones y videos</p></div>
+              <a href="/redactor" className="pl-link"><h5>Escribe y crea ›</h5><div className="pl-row"><Ico k="claude" label="Claude" /><Ico k="flow" label="Flow" /></div><p>Redactor de anuncios</p></a>
               <div><h5>Habla</h5><div className="pl-row"><Ico k="voz" label="ElevenLabs" /><Ico k="wa" label="WhatsApp" /></div><p>{c.aiMessages} mensajes enviados</p></div>
               <div><h5>Revisa</h5><div className="pl-row"><Ico k="ia" label="Vendedor IA" /><Ico k="ok" label="Tú" /></div><p>{pending} cosas por aprobar</p></div>
             </div>
@@ -133,8 +133,8 @@ export default function EquipoIaView() {
             <div className="pl-depts">
               <Dept title="Investigación" href="https://www.facebook.com/ads/library/" on={false} stat="Mira anuncios de la competencia y aprende la estructura"
                 tools={[["lib", "Biblioteca"], ["claude", "Claude"], ["doc", "Resume"]]} />
-              <Dept title="Anuncios" href="/campaigns" on={ads.activeCampaigns > 0} stat={`${ads.activeCampaigns} activas · ${ads.configured ? cur(ads.spend) : "—"} en 7 días`}
-                tools={[["meta", "Campañas"], ["claude", "Escribe"], ["flow", "Video"], ["ok", "Apruebas"]]} />
+              <Dept title="Anuncios" href="/redactor" on={ads.activeCampaigns > 0} stat={`${ads.activeCampaigns} activas · ${ads.configured ? cur(ads.spend) : "—"} en 7 días`}
+                tools={[["claude", "Redacta"], ["meta", "Campañas"], ["flow", "Video"], ["ok", "Apruebas"]]} />
               <Dept title="Contenido" href="/catalogo" on={data.content.withVideo > 0} stat={`${data.content.withPhoto}/${data.content.products} con foto · ${data.content.withVideo}/${data.content.products} con video`}
                 tools={[["claude", "Guiones"], ["flow", "Flow"], ["voz", "Voces"]]} />
               <Dept title="Publicaciones" href="/difusiones" on={c.broadcastSent > 0} stat={`${c.broadcastSent} difusiones enviadas`}

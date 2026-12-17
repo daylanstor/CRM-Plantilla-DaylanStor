@@ -282,3 +282,29 @@ export function batchVariety(items: VarietyItem[]) {
     : score >= 50 ? "🟡 Variedad media: hay videos parecidos o con el mismo ángulo." : "🔴 Poca variedad: Meta los verá casi iguales. Graba otros ángulos.";
   return { score, verdict, similar, repeatedAngles, distinctAngles, needMore, suggestions: missing.slice(0, 3).map((a) => ANGLES[a]) };
 }
+
+// ── Redactor de anuncios: 3 versiones con ángulos distintos para un producto ──
+export type AdVariant = { angle: string; headline: string; primaryText: string; prefill: string };
+export function adVariantsPrompt(input: { product: { title: string; content: string }; guides: { title: string; content: string }[]; notes: string; avoid: string[]; angles: string[] }) {
+  return [
+    "Eres redactor de anuncios de Facebook e Instagram para una tienda en Perú. El anuncio lleva un botón para escribir por WhatsApp.",
+    `Escribe 3 versiones DISTINTAS del anuncio del producto, una por cada ángulo: ${input.angles.map((a, i) => `${i + 1}) ${a}`).join(" · ")}.`,
+    `Datos REALES del producto (usa solo estos datos):\n- ${input.product.title}: ${input.product.content.slice(0, 2500)}`,
+    input.guides.length ? `Cómo vende esta tienda (respétalo):\n${input.guides.map((g) => `- ${g.title}: ${g.content.slice(0, 1500)}`).join("\n")}` : "",
+    input.notes ? `Indicaciones del dueño: ${input.notes}` : "",
+    input.avoid.length ? `NO repitas ni imites estos textos ya usados:\n${input.avoid.map((t) => `- ${t.slice(0, 160)}`).join("\n")}` : "",
+    "Reglas: español de Perú, cercano y claro. Primera línea = gancho que detiene el scroll. NO inventes precios, descuentos, stock, garantías, materiales, resultados, testimonios ni plazos: usa solo lo que está en los datos (si hay precios o promos ahí, cópialos tal cual). Nada de promesas médicas ni \"cura\"; usa \"ayuda a\" o \"mejora la apariencia\". Nunca digas \"mitad de precio\" si no es exacto.",
+    "Devuelve SOLO JSON: {\"variants\": [{\"angle\": \"nombre corto del ángulo\", \"headline\": \"título de máx. 40 caracteres\", \"primaryText\": \"texto de 3 a 6 líneas cortas, máx. 500 caracteres, con 2-4 emojis, que termine invitando a escribir por WhatsApp\", \"prefill\": \"mensaje que el cliente ya tiene escrito al abrir WhatsApp, máx. 70 caracteres\"}]}",
+  ].filter(Boolean).join("\n\n");
+}
+export const DEFAULT_AD_ANGLES = ["Dolor: el problema que resuelve", "Oferta: precio y promos de la ficha", "Deseo: cómo se ve o se siente el resultado"];
+export function parseAdVariants(data: unknown, productTitle: string): AdVariant[] {
+  const raw = Array.isArray((data as { variants?: unknown })?.variants) ? (data as { variants: unknown[] }).variants : [];
+  const clip = (v: unknown, max: number) => String(v ?? "").replace(/\r/g, "").trim().slice(0, max);
+  return raw.map((v) => v as Record<string, unknown>).map((v) => ({
+    angle: clip(v.angle, 40) || "Versión",
+    headline: clip(v.headline, CAMPAIGN_LIMITS.maxTitle),
+    primaryText: clip(v.primaryText, CAMPAIGN_LIMITS.maxText),
+    prefill: clip(v.prefill, MARKETERO.maxPrefill) || `Hola, quiero más información de ${productTitle}`.slice(0, MARKETERO.maxPrefill),
+  })).filter((v) => v.primaryText.length >= 20).slice(0, 3);
+}
