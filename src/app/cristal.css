@@ -10,9 +10,9 @@ html[data-theme="cristal"]{--glass:rgba(255,255,255,.56);--glass-strong:rgba(255
 /* Fondo: «habitación» suave azul-verdosa con luz cálida, fijo (no se mueve al hacer scroll). */
 html[data-theme="cristal"] body{background:#dfe9ee;color:var(--ink)}
 html[data-theme="cristal"] body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
-  background:radial-gradient(60% 55% at 12% 8%,#f6efe4 0,transparent 60%),radial-gradient(55% 60% at 92% 12%,#a9d2dc 0,transparent 62%),
-  radial-gradient(70% 60% at 78% 96%,#c9dfe6 0,transparent 60%),radial-gradient(50% 50% at 8% 92%,#b7d3d9 0,transparent 60%),
-  linear-gradient(160deg,#e9f0f2 0,#d4e4ea 45%,#c3d9e1 100%)}
+  background:radial-gradient(55% 50% at 10% 6%,#f7e7d2 0,transparent 62%),radial-gradient(50% 55% at 95% 8%,#7fc4d3 0,transparent 60%),
+  radial-gradient(60% 55% at 80% 100%,#9cc9c9 0,transparent 60%),radial-gradient(45% 45% at 0% 95%,#8db8c8 0,transparent 62%),
+  radial-gradient(40% 40% at 50% 45%,#eaf3f4 0,transparent 70%),linear-gradient(160deg,#e3eef1 0,#c6dde4 50%,#a9cbd5 100%)}
 html[data-theme="cristal"] .app-shell,html[data-theme="cristal"] main,html[data-theme="cristal"] .crm-workspace,html[data-theme="cristal"] .crm-grid,html[data-theme="cristal"] .sx-page{background:transparent}
 
 /* Paneles de vidrio */
@@ -65,7 +65,7 @@ html[data-theme="cristal"] .topbar{margin:10px 12px 0;border-radius:18px}
 
 /* Menú lateral (computadora): vidrio oscuro flotante, con esquinas redondeadas. */
 @media(min-width:801px){
-  html[data-theme="cristal"] .global-sidebar.ys-sidebar{inset:12px auto 12px 12px;width:226px;border-radius:24px;background:rgba(13,27,42,.62) !important;
+  html[data-theme="cristal"] .global-sidebar.ys-sidebar{inset:12px auto 12px 12px;width:226px;border-radius:24px;background:linear-gradient(180deg,rgba(10,24,38,.84),rgba(12,44,52,.80)) !important;
     -webkit-backdrop-filter:blur(26px) saturate(160%);backdrop-filter:blur(26px) saturate(160%);border:1px solid rgba(255,255,255,.14);
     box-shadow:0 1px 0 rgba(255,255,255,.12) inset,0 20px 50px rgba(13,27,42,.25);color:#dbe6ee}
   html[data-theme="cristal"] .global-sidebar.ys-sidebar a{color:#dbe6ee;border-radius:12px}
@@ -74,7 +74,7 @@ html[data-theme="cristal"] .topbar{margin:10px 12px 0;border-radius:18px}
   html[data-theme="cristal"] .ys-sidebar .nav-icon{color:#9fd8d0}
   html[data-theme="cristal"] .global-sidebar.ys-sidebar a.active .nav-icon{color:#0f766e}
   html[data-theme="cristal"] .global-sidebar.ys-sidebar .ys-sub{border-left-color:rgba(255,255,255,.16)}
-  html[data-theme="cristal"] .global-sidebar.ys-sidebar .ys-sub a.active{background:rgba(255,255,255,.18);color:#fff}
+  html[data-theme="cristal"] .global-sidebar.ys-sidebar .ys-sub a.active{background:rgba(255,255,255,.16) !important;color:#fff}
   html[data-theme="cristal"] .ys-sidebar .ys-group{color:rgba(219,230,238,.55)}
   html[data-theme="cristal"] .ys-sidebar .sidebar-tagline{color:#9fd8d0}
   html[data-theme="cristal"] .ys-sidebar .nav-badge{background:rgba(255,255,255,.14);color:#e6f4f1}
@@ -86,6 +86,14 @@ html[data-theme="cristal"] .topbar{margin:10px 12px 0;border-radius:18px}
 
 /* Celular: barra inferior de vidrio. */
 html[data-theme="cristal"] .m-tabbar{background:rgba(255,255,255,.68) !important;-webkit-backdrop-filter:var(--glass-blur);backdrop-filter:var(--glass-blur);border-top:1px solid rgba(255,255,255,.8) !important}
+
+/* Celular: los números de la cabecera en 2 columnas para que no se monten. */
+@media(max-width:800px){
+  html[data-theme="cristal"] .sx-kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  html[data-theme="cristal"] .sx-kpis b{font-size:19px}
+  html[data-theme="cristal"] .sx-hero h1{font-size:28px}
+  html[data-theme="cristal"] .topbar{margin:0;border-radius:0 0 18px 18px}
+}
 
 /* Accesibilidad */
 @media (prefers-reduced-transparency: reduce){
