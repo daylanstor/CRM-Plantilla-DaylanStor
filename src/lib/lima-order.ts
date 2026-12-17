@@ -67,10 +67,10 @@ export async function extractLimaOrder(chat: string, catalog: Array<{ title: str
   if (!model || !catalog.length) return null;
   const today = limaToday();
   const weekday = WEEKDAYS[new Date(`${today}T12:00:00Z`).getUTCDay()];
-  const products = catalog.map((p) => `- ${p.title}\n${String(p.content).split("\n").filter((line) => /color|rosado|blanco|plomo|negro|azul|rojo|gris|precio/i.test(line)).slice(0, 8).join("\n")}`).join("\n");
+  const products = catalog.map((p) => `- ${p.title}\n${String(p.content).split("\n").filter((line) => /color|rosado|blanco|plomo|negro|azul|rojo|gris|precio|promo|S\//i.test(line)).slice(0, 10).join("\n")}`).join("\n");
   const prompt = `Analiza esta conversación de WhatsApp de una tienda en Perú y extrae el pedido del cliente. Hoy es ${weekday} ${today} (hora de Lima).
 Devuelve SOLO JSON con este formato:
-{"confirmed":false,"shippingType":null,"city":null,"district":null,"address":null,"reference":null,"deliveryDate":null,"deliveryDayText":null,"customerName":null,"customerDocument":null,"shalomAgency":null,"hasLocation":false,"items":[{"product":"título exacto del catálogo","color":null,"quantity":1}]}
+{"confirmed":false,"freeShipping":false,"shippingType":null,"city":null,"district":null,"address":null,"reference":null,"deliveryDate":null,"deliveryDayText":null,"customerName":null,"customerDocument":null,"shalomAgency":null,"hasLocation":false,"items":[{"product":"título exacto del catálogo","color":null,"quantity":1}]}
 Reglas:
 - shippingType: "LIMA" si el cliente está en Lima o Callao; "PROVINCIA" si está en otra ciudad del Perú (envío por agencia Shalom).
 - confirmed=true SOLO si el cliente aceptó claramente hacer el pedido Y:
@@ -83,6 +83,8 @@ Reglas:
 - address: la dirección tal como la dio el cliente (calle, número, mz/lote, urbanización). reference: referencia si la dio.
 - deliveryDate: la fecha de entrega acordada en formato YYYY-MM-DD calculada desde hoy ("mañana" = el día siguiente). deliveryDayText: cómo lo dijo el cliente.
 - items: productos que el cliente pidió, con el título EXACTO del catálogo, el color que eligió y la cantidad (1 si no dijo otra).
+- freeShipping: true SOLO si la Tienda o el Asesor le ofreció claramente el envío GRATIS a este cliente en la conversación (por ejemplo "te lo dejo con envío GRATIS"); si no, false.
+- items: si pidió una promo ("promo de 2", "la de 3"), quantity es esa cantidad.
 - hasLocation: true si el cliente ya compartió su ubicación de WhatsApp (mensaje con 📍 Ubicación).
 - No inventes nada: si un dato no lo dijo el cliente, pon null.
 
@@ -109,6 +111,8 @@ async function saveLimaOrder(conversationId: string, order: ValidOrder) {
     const again = await tx`SELECT 1 FROM sales_orders WHERE conversation_id=${conversationId} AND status<>'CANCELLED' LIMIT 1`;
     if (again.length) return null;
     const items = order.items.map(({ name, quantity, unitPricePen, subtotalPen }) => ({ name, quantity, unitPricePen, subtotalPen }));
+    // El envío pagado va como línea aparte, para que la suma de líneas cuadre con el total.
+    if (Number(order.shippingPen) > 0) items.push({ name: "Envío Lima", quantity: 1, unitPricePen: order.shippingPen, subtotalPen: order.shippingPen });
     const [row] = await tx`INSERT INTO sales_orders (conversation_id, request_id, items, total_pen, status, closed_by,
         delivery_city, delivery_district, delivery_address, delivery_reference, delivery_day, delivery_date, payment_method, customer_name)
       VALUES (${conversationId}, ${randomUUID()}, ${JSON.stringify(items)}::text::jsonb, ${order.totalPen}, 'PENDING', 'AI',

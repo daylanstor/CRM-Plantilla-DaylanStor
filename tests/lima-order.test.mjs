@@ -106,3 +106,37 @@ test("provincia: valida nombre, DNI y ciudad fuera de Lima", () => {
   assert.equal(province.isPickupPin("4821"), true);
   assert.equal(province.isPickupPin("48a1"), false);
 });
+
+test("jabón: el voucher cobra la promo por cantidad y el envío de la ficha (S/ 9 por 1 en Lima, gratis desde 2)", () => {
+  const rules = loadPureTypeScript("../src/lib/lima-order-rules.ts");
+  const soap = { title: "Jabón Teosheli", content: [
+    "- PRECIOS (cada jabón viene con una Mascarilla de arroz de REGALO):",
+    "  • 1 jabón + 1 mascarilla de arroz: S/ 89",
+    "  • PROMO 2 jabones + 2 mascarillas de arroz: S/ 129 (en vez de S/ 178, ahorras S/ 49) · ENVÍO GRATIS",
+    "  • PROMO 3 jabones + 3 mascarillas de arroz: S/ 159 (en vez de S/ 267, ahorras S/ 108) · ENVÍO GRATIS",
+    "- ENVÍO EN LIMA: 1 jabón paga S/ 9 de envío (total S/ 98, pago contra entrega). Desde 2 jabones el envío es GRATIS.",
+  ].join("\n") };
+  assert.deepEqual([...rules.bundlePrices(soap.content)], [[1, 89], [2, 129], [3, 159]]);
+  assert.equal(rules.limaShippingFromContent(soap.content, 1), 9);
+  assert.equal(rules.limaShippingFromContent(soap.content, 2), 0);
+  assert.equal(rules.limaShippingFromContent("PRECIO OFERTA: S/ 119.90", 1), 0);
+  const base = { confirmed: true, district: "San Juan de Lurigancho", address: "Av. Próceres 123", deliveryDate: "2026-12-18", customerName: "Ana Ríos" };
+  const one = rules.validateLimaOrder({ ...base, items: [{ product: "Jabón Teosheli", quantity: 1 }] }, [soap], "2026-12-16");
+  assert.equal(one.totalPen, "98.00");
+  assert.equal(one.shippingPen, "9.00");
+  const v1 = rules.limaVoucher(one, false);
+  assert.match(v1, /Envío:\* S\/ 9\.00/);
+  assert.match(v1, /Total a pagar:\* S\/ 98\.00/);
+  const waived = rules.validateLimaOrder({ ...base, freeShipping: true, items: [{ product: "Jabón Teosheli", quantity: 1 }] }, [soap], "2026-12-16");
+  assert.equal(waived.totalPen, "89.00");
+  assert.match(rules.limaVoucher(waived, false), /Envío:\* gratis/);
+  const two = rules.validateLimaOrder({ ...base, items: [{ product: "Jabón Teosheli", quantity: 2 }] }, [soap], "2026-12-16");
+  assert.equal(two.totalPen, "129.00");
+  assert.match(rules.limaVoucher(two, false), /S\/ 129\.00 \(promo x2\)/);
+  const payment = { advancePen: "30.00", yapeNumber: "900000000", yapeName: null };
+  const prov = rules.validateProvinceOrder({ confirmed: true, city: "Arequipa", shalomAgency: "Arequipa Centro", customerName: "Rosa Quispe", customerDocument: "45678912",
+    items: [{ product: "Jabón Teosheli", quantity: 3 }] }, [soap], payment);
+  assert.equal(prov.totalPen, "159.00");
+  assert.equal(prov.balancePen, "129.00");
+  assert.match(rules.provinceVoucher(prov, payment), /Saldo:\* S\/ 129\.00/);
+});

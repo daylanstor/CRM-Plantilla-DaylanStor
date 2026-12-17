@@ -34,7 +34,30 @@ export function limaDistrict(value: string | null | undefined, notCovered: strin
 export function priceFromContent(content: string) {
   const lines = content.split(/\n/);
   const pick = (line?: string) => { const match = line?.match(/S\/\s*(\d{1,6}(?:[.,]\d{1,2})?)/i); return match ? Number(match[1].replace(",", ".")) : null; };
-  return pick(lines.find((line) => /precio\s+oferta/i.test(line))) ?? pick(lines.find((line) => /precio/i.test(line))) ?? null;
+  const withPrice = (re: RegExp) => lines.find((line) => re.test(line) && /S\/\s*\d/.test(line));
+  // Fichas con lista de precios por cantidad ("• 1 jabón …: S/ 89"): el de 1 unidad.
+  return pick(withPrice(/precio\s+oferta/i)) ?? pick(withPrice(/precio/i)) ?? bundlePrices(content).get(1) ?? null;
+}
+
+// Promos por cantidad de la ficha: "• PROMO 2 jabones + 2 mascarillas: S/ 129" → 2 → 129. Nunca inventa: solo lo escrito.
+export function bundlePrices(content: string) {
+  const out = new Map<number, number>();
+  for (const line of content.split(/\n/)) {
+    const match = line.match(/^[\s•\-*✅]*(?:promo\s+)?(\d{1,2})\s+[^:\n]{2,80}?:\s*S\/\s*(\d{1,6}(?:[.,]\d{1,2})?)/i);
+    if (match) { const qty = Number(match[1]); if (qty >= 1 && qty <= 20 && !out.has(qty)) out.set(qty, Number(match[2].replace(",", "."))); }
+  }
+  return out;
+}
+
+// Envío en Lima según la ficha: "ENVÍO EN LIMA: 1 jabón paga S/ 9 de envío … Desde 2 jabones el envío es GRATIS." → 9 si lleva menos de 2.
+// Sin esa línea, el envío en Lima es gratis (regla general del negocio).
+export function limaShippingFromContent(content: string, quantity: number) {
+  const line = content.split(/\n/).find((l) => /env[ií]o\s+en\s+lima/i.test(l));
+  if (!line) return 0;
+  const cost = line.match(/S\/\s*(\d{1,4}(?:[.,]\d{1,2})?)\s*de\s+env[ií]o/i);
+  if (!cost) return 0;
+  const from = line.match(/desde\s+(\d{1,2})\b[^.\n]*gratis/i);
+  return from && quantity >= Number(from[1]) ? 0 : Number(cost[1].replace(",", "."));
 }
 
 // Señales de que el lote puede traer datos del pedido (para no consultar a la IA en cada mensaje).
@@ -51,13 +74,15 @@ export function mayContainOrderData(text: string) {
 export type ExtractedOrder = {
   confirmed?: unknown; city?: unknown; district?: unknown; address?: unknown; reference?: unknown;
   deliveryDate?: unknown; deliveryDayText?: unknown; customerName?: unknown; hasLocation?: unknown;
-  shippingType?: unknown; shalomAgency?: unknown; customerDocument?: unknown;
+  shippingType?: unknown; shalomAgency?: unknown; customerDocument?: unknown; freeShipping?: unknown;
   items?: unknown;
 };
 export type CatalogEntry = { title: string; content: string };
 export type ValidOrder = {
   district: string; address: string; reference: string | null; deliveryDate: string | null; deliveryDay: string; customerName: string | null;
-  items: Array<{ name: string; product: string; color: string | null; quantity: number; unitPricePen: string; subtotalPen: string }>; totalPen: string;
+  items: Array<{ name: string; product: string; color: string | null; quantity: number; unitPricePen: string; subtotalPen: string; promo?: boolean }>; totalPen: string;
+  /** Costo de envío en Lima ("0.00" = gratis). Ya está sumado en totalPen. */
+  shippingPen: string;
 };
 
 const text = (value: unknown, max: number) => typeof value === "string" && value.trim() ? value.trim().replace(/\s+/g, " ").slice(0, max) : null;
@@ -87,8 +112,13 @@ export function validateLimaOrder(raw: ExtractedOrder | null, catalog: CatalogEn
   if (!deliveryDay) return null;
   const lines = validateItems(raw.items, catalog);
   if (!lines) return null;
-  const { items, totalPen } = lines;
-  return { district, address, reference: text(raw.reference, 200), deliveryDate, deliveryDay, customerName: text(raw.customerName, 80), items, totalPen };
+  const { items } = lines;
+  // Envío: el de la ficha del producto (p. ej. S/ 9 por 1 jabón); gratis si la tienda se lo regaló en el chat.
+  const quantity = items.reduce((sum, item) => sum + item.quantity, 0);
+  const product = catalog.find((p) => p.title === items[0].product);
+  const shippingCents = raw.freeShipping === true || !product ? 0 : Math.round(limaShippingFromContent(product.content, quantity) * 100);
+  const totalPen = ((Math.round(Number(lines.totalPen) * 100) + shippingCents) / 100).toFixed(2);
+  return { district, address, reference: text(raw.reference, 200), deliveryDate, deliveryDay, customerName: text(raw.customerName, 80), items, totalPen, shippingPen: (shippingCents / 100).toFixed(2) };
 }
 
 // Productos del pedido: solo los del catálogo, con su precio aprobado. Nunca inventa precios.
@@ -107,10 +137,13 @@ function validateItems(rawItems: unknown, catalog: CatalogEntry[]): { items: Val
     const quantity = Number(entry.quantity ?? 1);
     if (!Number.isInteger(quantity) || quantity < 1 || quantity > 20) return null;
     const color = text(entry.color, 40);
-    const unitCents = Math.round(price * 100);
-    totalCents += unitCents * quantity;
-    items.push({ name: `${product.title}${color ? ` · color ${color}` : ""}`.slice(0, 180), product: product.title, color, quantity,
-      unitPricePen: (unitCents / 100).toFixed(2), subtotalPen: (unitCents * quantity / 100).toFixed(2) });
+    // Si la ficha tiene promo para esa cantidad (2 jabones S/ 129), se cobra la promo, no precio × cantidad.
+    const bundle = quantity > 1 ? bundlePrices(product.content).get(quantity) : undefined;
+    const subtotalCents = bundle ? Math.round(bundle * 100) : Math.round(price * 100) * quantity;
+    const unitCents = bundle ? Math.round(subtotalCents / quantity) : Math.round(price * 100);
+    totalCents += subtotalCents;
+    items.push({ name: `${product.title}${color ? ` · color ${color}` : ""}${bundle ? ` · promo x${quantity}` : ""}`.slice(0, 180), product: product.title, color, quantity,
+      unitPricePen: (unitCents / 100).toFixed(2), subtotalPen: (subtotalCents / 100).toFixed(2), ...(bundle ? { promo: true } : {}) });
   }
   if (!items.length) return null;
   return { items, totalPen: (totalCents / 100).toFixed(2) };
@@ -121,10 +154,10 @@ export function limaVoucher(order: ValidOrder, askLocation: boolean) {
   const lines = [
     "🧾 *¡Pedido confirmado!* 💛",
     "",
-    ...order.items.map((item) => `📦 *Producto:* ${item.product}${item.color ? `\n🎨 *Color:* ${item.color}` : ""}\n🔢 *Cantidad:* ${item.quantity}\n💵 *Precio:* S/ ${item.unitPricePen}${item.quantity > 1 ? ` c/u (S/ ${item.subtotalPen})` : ""}`),
+    ...order.items.map((item) => `📦 *Producto:* ${item.product}${item.color ? `\n🎨 *Color:* ${item.color}` : ""}\n🔢 *Cantidad:* ${item.quantity}\n💵 *Precio:* ${item.promo ? `S/ ${item.subtotalPen} (promo x${item.quantity})` : `S/ ${item.unitPricePen}${item.quantity > 1 ? ` c/u (S/ ${item.subtotalPen})` : ""}`}`),
     "",
     `💰 *Total a pagar:* S/ ${order.totalPen} — pagas al recibir (contra entrega)`,
-    `🚚 *Envío:* gratis`,
+    `🚚 *Envío:* ${Number(order.shippingPen) > 0 ? `S/ ${order.shippingPen} (incluido en el total)` : "gratis"}`,
     `📅 *Día de entrega:* ${order.deliveryDay}, de 11:00 a. m. a 6:00 p. m.`,
     `📍 *Dirección:* ${order.address}${order.address.toLowerCase().includes(order.district.toLowerCase()) ? "" : `, ${order.district}`}`,
     ...(order.reference ? [`🏠 *Referencia:* ${order.reference}`] : []),
@@ -175,7 +208,7 @@ export function validateProvinceOrder(raw: ExtractedOrder | null, catalog: Catal
     advancePen: payment.advancePen, balancePen: ((totalCents - advanceCents) / 100).toFixed(2) };
 }
 
-const itemLines = (items: ValidOrder["items"]) => items.map((item) => `📦 *Producto:* ${item.product}${item.color ? `\n🎨 *Color:* ${item.color}` : ""}\n🔢 *Cantidad:* ${item.quantity}\n💵 *Precio:* S/ ${item.unitPricePen}${item.quantity > 1 ? ` c/u (S/ ${item.subtotalPen})` : ""}`);
+const itemLines = (items: ValidOrder["items"]) => items.map((item) => `📦 *Producto:* ${item.product}${item.color ? `\n🎨 *Color:* ${item.color}` : ""}\n🔢 *Cantidad:* ${item.quantity}\n💵 *Precio:* ${item.promo ? `S/ ${item.subtotalPen} (promo x${item.quantity})` : `S/ ${item.unitPricePen}${item.quantity > 1 ? ` c/u (S/ ${item.subtotalPen})` : ""}`}`);
 const yapeLine = (payment: ProvincePayment) => payment.yapeNumber ? `al Yape *${payment.yapeNumber}*${payment.yapeName ? ` (a nombre de ${payment.yapeName})` : ""}` : "por Yape";
 
 // Voucher del pedido: lo que el cliente debe yapear ahora y lo que paga al llegar.
