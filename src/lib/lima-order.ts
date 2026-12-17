@@ -81,7 +81,7 @@ Reglas:
 - shalomAgency: la agencia Shalom de destino tal como la dijo (por ejemplo "Arequipa - Av. Ejército"); si solo dijo la ciudad, pon la ciudad.
 - city: la ciudad o región que dijo el cliente ("Lima", "Callao", "Arequipa"...). district: el distrito exacto que dijo el cliente.
 - address: la dirección tal como la dio el cliente (calle, número, mz/lote, urbanización). reference: referencia si la dio.
-- deliveryDate: la fecha de entrega acordada en formato YYYY-MM-DD calculada desde hoy ("mañana" = el día siguiente). deliveryDayText: cómo lo dijo el cliente.
+- deliveryDate: la fecha que pidió el cliente, en formato YYYY-MM-DD calculada desde hoy: "mañana" = el día siguiente; "de aquí 5 días" / "dentro de 5 días" = hoy + 5; "el sábado" = el próximo sábado; "el 22" = el 22 de este mes (o del siguiente si ya pasó). En Lima es el día de entrega; en provincia, el día en que quiere que se lo envíen ("tráelo el 22 que estaré aquí"). Si no pidió fecha, null. deliveryDayText: cómo lo dijo el cliente.
 - items: productos que el cliente pidió, con el título EXACTO del catálogo, el color que eligió y la cantidad (1 si no dijo otra).
 - freeShipping: true SOLO si la Tienda o el Asesor le ofreció claramente el envío GRATIS a este cliente en la conversación (por ejemplo "te lo dejo con envío GRATIS"); si no, false.
 - items: si pidió una promo ("promo de 2", "la de 3"), quantity es esa cantidad.
@@ -98,7 +98,7 @@ ${chat}`;
   const outputTokens = Number(response.payload?.usageMetadata?.candidatesTokenCount ?? 0);
   if (!response.ok) return null;
   const raw = parseJson(responseText(response.payload)) as ExtractedOrder | null;
-  const province = raw?.shippingType === "PROVINCIA" ? validateProvinceOrder(raw, catalog, payment) : null;
+  const province = raw?.shippingType === "PROVINCIA" ? validateProvinceOrder(raw, catalog, payment, today) : null;
   const order = province ? null : validateLimaOrder(raw, catalog, today, DELIVERY_ZONES.notCovered);
   console.info("[lima-order]", JSON.stringify({ confirmed: raw?.confirmed ?? null, type: raw?.shippingType ?? null, valid: Boolean(order || province) }));
   return { order, province, raw, inputTokens, outputTokens, model };
@@ -156,10 +156,11 @@ async function saveProvinceOrder(conversationId: string, order: ProvinceOrder) {
     const match = chosenAgency ? { agency: chosenAgency, sure: true, suggestions: [] } : matchAgency(order.agency, order.city);
     if (match.sure && match.agency) order.agency = agencyLabel(match.agency);
     const [row] = await tx`INSERT INTO sales_orders (conversation_id, request_id, items, total_pen, status, closed_by,
-        delivery_city, delivery_address, payment_method, customer_name, customer_document, advance_pen, shalom_agency_id, shalom_agency_sure)
+        delivery_city, delivery_address, payment_method, customer_name, customer_document, advance_pen, shalom_agency_id, shalom_agency_sure,
+        dispatch_date, delivery_day)
       VALUES (${conversationId}, ${randomUUID()}, ${JSON.stringify(items)}::text::jsonb, ${order.totalPen}, 'PENDING', 'AI',
         ${order.city}, ${`Agencia Shalom ${order.agency}`}, 'ADELANTO_YAPE', ${order.customerName}, ${order.customerDocument}, ${order.advancePen},
-        ${match.agency?.id ?? null}, ${match.sure})
+        ${match.agency?.id ?? null}, ${match.sure}, ${order.shipDate ?? null}::date, ${order.shipDay ? `Envío ${order.shipDay}` : null})
       RETURNING id::text AS id`;
     await tx`INSERT INTO tags (name, color) VALUES ('Adelanto pendiente', '#b7791f') ON CONFLICT (name) DO NOTHING`;
     await tx`INSERT INTO conversation_tags (conversation_id, tag_id) SELECT ${conversationId}, id FROM tags WHERE name='Adelanto pendiente' ON CONFLICT DO NOTHING`;

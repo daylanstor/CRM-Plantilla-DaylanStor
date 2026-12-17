@@ -39,10 +39,13 @@ export async function runProvinceStep(user: Pick<SessionUser, "name">, conversat
 
   if (action === "validate") {
     const today = limaDate();
-    const dispatch = isIsoDate(body?.dispatchDate as string) && String(body?.dispatchDate) >= today ? String(body?.dispatchDate) : today;
-    const done = await db()`UPDATE sales_orders SET advance_paid_at=now(), dispatch_date=${dispatch}::date, updated_at=now()
-      WHERE id=${saleId} AND status='PENDING' AND advance_paid_at IS NULL RETURNING id`;
+    // Fecha de envío: la que elija el asesor; si no, la que pidió el cliente (si aún no pasó); si no, hoy.
+    const explicit = isIsoDate(body?.dispatchDate as string) && String(body?.dispatchDate) >= today ? String(body?.dispatchDate) : null;
+    const done = await db()`UPDATE sales_orders SET advance_paid_at=now(),
+        dispatch_date=COALESCE(${explicit}::date, GREATEST(COALESCE(dispatch_date, ${today}::date), ${today}::date)), updated_at=now()
+      WHERE id=${saleId} AND status='PENDING' AND advance_paid_at IS NULL RETURNING to_char(dispatch_date,'YYYY-MM-DD') AS dispatch`;
     if (!done.length) return reply(409, { error: "El adelanto ya fue validado." });
+    const dispatch = String(done[0].dispatch ?? today);
     await db()`UPDATE conversations SET lead_level='WON', updated_at=now() WHERE id=${conversationId}`;
     await setTag(conversationId, "Adelanto pendiente", false);
     await setTag(conversationId, "Pago por validar", false);

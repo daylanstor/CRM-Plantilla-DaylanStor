@@ -140,3 +140,21 @@ test("jabón: el voucher cobra la promo por cantidad y el envío de la ficha (S/
   assert.equal(prov.balancePen, "129.00");
   assert.match(rules.provinceVoucher(prov, payment), /Saldo:\* S\/ 129\.00/);
 });
+
+test("fecha pedida: Lima entrega ese día y provincia programa el envío para esa fecha", () => {
+  const rules = loadPureTypeScript("../src/lib/lima-order-rules.ts");
+  assert.equal(rules.requestedDate("2026-12-21", "2026-12-16"), "2026-12-21");
+  assert.equal(rules.requestedDate("2026-12-10", "2026-12-16"), null);
+  assert.equal(rules.requestedDate("2027-03-01", "2026-12-16"), null);
+  const soap = { title: "Jabón", content: "• 1 jabón: S/ 89\n• PROMO 2 jabones: S/ 129" };
+  const payment = { advancePen: "30.00", yapeNumber: null, yapeName: null };
+  const raw = { confirmed: true, city: "Cusco", customerName: "Luis Mamani", customerDocument: "12345678", items: [{ product: "Jabón", quantity: 2 }] };
+  const later = rules.validateProvinceOrder({ ...raw, deliveryDate: "2026-12-21" }, [soap], payment, "2026-12-16");
+  assert.equal(later.shipDate, "2026-12-21");
+  const v = rules.provinceVoucher(later, payment);
+  assert.match(v, /Fecha de envío:\* lunes 21 de diciembre/);
+  assert.doesNotMatch(v, /el mismo día/);
+  const now = rules.validateProvinceOrder({ ...raw, deliveryDate: "2026-12-16" }, [soap], payment, "2026-12-16");
+  assert.equal(now.shipDate, null);
+  assert.match(rules.provinceVoucher(now, payment), /el mismo día/);
+});

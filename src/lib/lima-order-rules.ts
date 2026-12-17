@@ -94,6 +94,14 @@ export function formatDeliveryDate(date: string) {
   return `${WEEKDAYS[parsed.getUTCDay()]} ${parsed.getUTCDate()} de ${MONTHS[parsed.getUTCMonth()]}`;
 }
 
+// Fecha que pidió el cliente ("de aquí 5 días", "el 22 que estaré"): YYYY-MM-DD entre hoy y 30 días; si no, null.
+export function requestedDate(value: unknown, todayLima: string) {
+  const date = text(value, 10);
+  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  const days = (Date.parse(`${date}T00:00:00Z`) - Date.parse(`${todayLima}T00:00:00Z`)) / 86_400_000;
+  return days >= 0 && days <= 30 ? date : null;
+}
+
 // Valida lo que extrajo la IA. Solo pasa si: el cliente confirmó, es de Lima/Callao, dio dirección y día,
 // y los productos existen en el catálogo con precio aprobado. Nunca inventa datos.
 export function validateLimaOrder(raw: ExtractedOrder | null, catalog: CatalogEntry[], todayLima: string, notCovered: string[] = []): ValidOrder | null {
@@ -102,12 +110,7 @@ export function validateLimaOrder(raw: ExtractedOrder | null, catalog: CatalogEn
   if (!district || (notCovered.length && !limaDistrict(district, notCovered))) return null;
   const address = text(raw.address, 300);
   if (!address || address.length < 6) return null;
-  let deliveryDate = text(raw.deliveryDate, 10);
-  if (deliveryDate && !/^\d{4}-\d{2}-\d{2}$/.test(deliveryDate)) deliveryDate = null;
-  if (deliveryDate) {
-    const days = (Date.parse(`${deliveryDate}T00:00:00Z`) - Date.parse(`${todayLima}T00:00:00Z`)) / 86_400_000;
-    if (!(days >= 0 && days <= 30)) deliveryDate = null;
-  }
+  const deliveryDate = requestedDate(raw.deliveryDate, todayLima);
   const deliveryDay = deliveryDate ? formatDeliveryDate(deliveryDate) : text(raw.deliveryDayText, 60);
   if (!deliveryDay) return null;
   const lines = validateItems(raw.items, catalog);
@@ -176,6 +179,8 @@ export type ProvincePayment = { advancePen: string; yapeNumber: string | null; y
 export type ProvinceOrder = {
   city: string; agency: string; customerName: string; customerDocument: string;
   items: ValidOrder["items"]; totalPen: string; advancePen: string; balancePen: string;
+  /** Fecha que pidió el cliente para su envío (YYYY-MM-DD); null = sale el mismo día del adelanto. */
+  shipDate?: string | null; shipDay?: string | null;
 };
 
 export function provincePaymentFromRules(texts: string[]): ProvincePayment | null {
@@ -190,7 +195,7 @@ export function provincePaymentFromRules(texts: string[]): ProvincePayment | nul
 
 const isLimaCity = (value: string) => /^(lima|callao|lima metropolitana|lima ciudad)$/.test(strip(value)) || Boolean(limaDistrict(value));
 
-export function validateProvinceOrder(raw: ExtractedOrder | null, catalog: CatalogEntry[], payment: ProvincePayment | null): ProvinceOrder | null {
+export function validateProvinceOrder(raw: ExtractedOrder | null, catalog: CatalogEntry[], payment: ProvincePayment | null, todayLima?: string): ProvinceOrder | null {
   if (!raw || raw.confirmed !== true || !payment) return null;
   const city = text(raw.city, 80);
   if (!city || isLimaCity(city)) return null;
@@ -205,7 +210,14 @@ export function validateProvinceOrder(raw: ExtractedOrder | null, catalog: Catal
   const advanceCents = Math.round(Number(payment.advancePen) * 100);
   if (!(totalCents > advanceCents)) return null;
   return { city, agency, customerName, customerDocument, items: lines.items, totalPen: lines.totalPen,
-    advancePen: payment.advancePen, balancePen: ((totalCents - advanceCents) / 100).toFixed(2) };
+    advancePen: payment.advancePen, balancePen: ((totalCents - advanceCents) / 100).toFixed(2),
+    ...shipDateOf(raw, todayLima) };
+}
+
+// Solo cuenta si es un día futuro: "hoy" es el envío normal del mismo día.
+function shipDateOf(raw: ExtractedOrder, todayLima?: string) {
+  const date = todayLima ? requestedDate(raw.deliveryDate, todayLima) : null;
+  return date && date > (todayLima ?? "") ? { shipDate: date, shipDay: formatDeliveryDate(date) } : { shipDate: null, shipDay: null };
 }
 
 const itemLines = (items: ValidOrder["items"]) => items.map((item) => `📦 *Producto:* ${item.product}${item.color ? `\n🎨 *Color:* ${item.color}` : ""}\n🔢 *Cantidad:* ${item.quantity}\n💵 *Precio:* ${item.promo ? `S/ ${item.subtotalPen} (promo x${item.quantity})` : `S/ ${item.unitPricePen}${item.quantity > 1 ? ` c/u (S/ ${item.subtotalPen})` : ""}`}`);
@@ -220,9 +232,11 @@ export function provinceVoucher(order: ProvinceOrder, payment: ProvincePayment) 
     `💜 *Adelanto:* S/ ${order.advancePen} por Yape`,
     `📦 *Saldo:* S/ ${order.balancePen} — lo pagas cuando tu pedido llegue a la agencia`,
     `🚚 *Envío:* Shalom · agencia ${order.agency}`,
-    `👤 *Recibe:* ${order.customerName} · DNI ${order.customerDocument}`, "",
+    `👤 *Recibe:* ${order.customerName} · DNI ${order.customerDocument}`,
+    ...(order.shipDay ? [`📅 *Fecha de envío:* ${order.shipDay} (la que nos pediste)`] : []), "",
     `📲 Yapea el adelanto de *S/ ${order.advancePen}* ${yapeLine(payment)} y envía la *captura* por este chat 📸`,
-    "🚀 Con tu adelanto, tu pedido sale *el mismo día* y te enviamos el voucher de envío 🧾",
+    order.shipDay ? `🚀 Con tu adelanto, tu pedido queda separado y sale el *${order.shipDay}*; ese día te enviamos el voucher de envío 🧾`
+      : "🚀 Con tu adelanto, tu pedido sale *el mismo día* y te enviamos el voucher de envío 🧾",
   ].join("\n");
 }
 
