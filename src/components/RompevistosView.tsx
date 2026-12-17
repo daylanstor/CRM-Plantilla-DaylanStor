@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type DragEvent } from "react";
 import AppSidebar from "@/components/AppSidebar";
 import { RV_FIELDS, RV_MEDIA_LIMITS, RV_STAGES, delayLabel, durationLabel, fillRompevisto, isVideoUrl, rvSendMode, sizeLabel, withVideoLink, type RvCoverage, type RvTrigger } from "@/lib/rompevistos-rules";
 import { sendJson } from "@/lib/api-client";
@@ -35,6 +35,7 @@ export default function RompevistosView() {
   const [media, setMedia] = useState<string[]>([]);
   const [uploads, setUploads] = useState<Upload[]>([]);
   const [uploading, setUploading] = useState<string | null>(null);
+  const [dragOver, setDragOver] = useState<string | null>(null); // "page" o la tarjeta sobre la que se arrastra
   const [canEdit, setCanEdit] = useState(false);
   const [filter, setFilter] = useState<"ALL" | RvTrigger>("ALL");
   const [folders, setFolders] = useState(false);
@@ -53,6 +54,12 @@ export default function RompevistosView() {
     setTags(data.tags ?? []); setProducts(data.products ?? []); setMedia(data.media ?? []); setUploads(data.uploads ?? []); setCanEdit(Boolean(data.canEdit));
   };
   useEffect(() => { void load(); }, []);
+  // Si sueltan un archivo fuera de la zona, que el navegador no lo abra (se perdería lo no guardado).
+  useEffect(() => {
+    const block = (event: globalThis.DragEvent) => { if (event.dataTransfer?.types.includes("Files")) event.preventDefault(); };
+    window.addEventListener("dragover", block); window.addEventListener("drop", block);
+    return () => { window.removeEventListener("dragover", block); window.removeEventListener("drop", block); };
+  }, []);
 
   const strip = ({ key: _k, impressions: _i, reactivations: _r, conversions: _c, ...rest }: Item) => rest;
   const dirty = JSON.stringify(items.map(strip)) !== saved;
@@ -69,8 +76,8 @@ export default function RompevistosView() {
   const uploadMedia = async (item: Item, file: File) => {
     setError(""); setNotice("");
     const isVideo = file.type.startsWith("video/");
-    if (isVideo && file.size > RV_MEDIA_LIMITS.longVideo) { setError("El video pesa más de 100 MB: recórtalo o expórtalo en menor calidad."); return; }
-    if (!isVideo && file.size > RV_MEDIA_LIMITS.image) { setError("La foto pesa más de 5 MB: redúcela y vuelve a subirla."); return; }
+    if (isVideo && file.size > RV_MEDIA_LIMITS.longVideo) { setError("El video pesa más de 100 MB: recórtalo o expórtalo en menor calidad."); return false; }
+    if (!isVideo && file.size > RV_MEDIA_LIMITS.image) { setError("La foto pesa más de 5 MB: redúcela y vuelve a subirla."); return false; }
     setUploading(item.key);
     try {
       const form = new FormData();
@@ -82,8 +89,32 @@ export default function RompevistosView() {
       setUploads((list) => [data as Upload, ...list]);
       change(item.key, { mediaUrl: data.url });
       setNotice(`Archivo subido ✓ Toca «Guardar cambios» para dejarlo en «${item.name}».`);
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "No se pudo subir el archivo."); }
+      return true;
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "No se pudo subir el archivo."); return false; }
     finally { setUploading(null); }
+  };
+  // Arrastrar y soltar: sobre una tarjeta reemplaza su archivo; en cualquier otra parte de la pantalla
+  // crea un rompevistos nuevo (apagado) por cada foto o video soltado.
+  const mediaFiles = (list: FileList | null) => [...(list ?? [])].filter((f) => /^(image\/(jpeg|png)|video\/)/.test(f.type));
+  const hasFiles = (e: DragEvent) => canEdit && [...e.dataTransfer.types].includes("Files");
+  const dropOnPage = async (e: DragEvent) => {
+    e.preventDefault(); setDragOver(null);
+    if (!canEdit || uploading) return;
+    const files = mediaFiles(e.dataTransfer.files);
+    if (!files.length) { setError("Suelta fotos JPG o PNG, o videos MP4."); return; }
+    for (const file of files) {
+      const item = { ...blank(items.length + 1), name: file.name.replace(/\.[^.]+$/, "").slice(0, 60) || "Rompevistos", folder: folders ? openFolder : null };
+      setItems((list) => [...list, item]);
+      // Si el archivo no sirve, no se deja una tarjeta vacía; se detiene para que el aviso de error se lea.
+      if (!(await uploadMedia(item, file))) { setItems((list) => list.filter((i) => i.key !== item.key)); return; }
+    }
+    if (files.length > 1) setNotice(`${files.length} archivos subidos ✓ Escribe el mensaje de cada uno y toca «Guardar cambios».`);
+  };
+  const dropOnCard = async (e: DragEvent, item: Item) => {
+    e.preventDefault(); e.stopPropagation(); setDragOver(null);
+    if (!canEdit || uploading) return;
+    const [file] = mediaFiles(e.dataTransfer.files);
+    if (file) await uploadMedia(item, file); else setError("Suelta una foto JPG o PNG, o un video MP4.");
   };
   const uploadOf = (url: string | null) => url ? uploads.find((u) => u.url === url) : undefined;
 
@@ -101,7 +132,11 @@ export default function RompevistosView() {
   const visible = items.filter((i) => (filter === "ALL" || i.trigger === filter) && (!folders || (openFolder === null ? true : (i.folder ?? "") === openFolder)));
   const totals = items.reduce((acc, i) => ({ impressions: acc.impressions + (i.impressions ?? 0), reactivations: acc.reactivations + (i.reactivations ?? 0), conversions: acc.conversions + (i.conversions ?? 0) }), { impressions: 0, reactivations: 0, conversions: 0 });
 
-  return <main className="app-shell"><AppSidebar /><section className="rv-page">
+  return <main className="app-shell"><AppSidebar /><section className={`rv-page ${dragOver === "page" ? "is-drop" : ""}`}
+    onDragOver={(e) => { if (!hasFiles(e)) return; e.preventDefault(); if (dragOver !== "page") setDragOver("page"); }}
+    onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragOver(null); }}
+    onDrop={(e) => { if (hasFiles(e)) void dropOnPage(e); }}>
+    {dragOver === "page" && <div className="rv-drop-veil"><span>⬇ Suelta aquí tus fotos o videos<small>Se crea un rompevistos nuevo (apagado) por cada archivo</small></span></div>}
     <header className="rv-hero">
       <div><span className="rv-kicker">Automatizaciones</span><h1>Rompevistos</h1>
         <p>Recupera la atención de tus clientes: mensajes automáticos para quien dejó de responder, para quien lleva tiempo en una etapa o a una hora programada.</p></div>
@@ -140,7 +175,10 @@ export default function RompevistosView() {
       {visible.map((item) => {
         const unit = unitOf(item.delayMinutes);
         const preview = fillRompevisto(item.message || "…", { nombre: "Rosa", producto: "el perro robot" });
-        return <article key={item.key} className={`rv-card ${item.active ? "is-on" : ""}`}>
+        return <article key={item.key} className={`rv-card ${item.active ? "is-on" : ""} ${dragOver === item.key ? "is-drop" : ""}`}
+          onDragOver={(e) => { if (!hasFiles(e)) return; e.preventDefault(); e.stopPropagation(); if (dragOver !== item.key) setDragOver(item.key); }}
+          onDrop={(e) => { if (hasFiles(e)) void dropOnCard(e, item); }}>
+          {dragOver === item.key && <div className="rv-card-drop">⬇ Suelta para usarlo en «{item.name}»</div>}
           <div className="rv-card-head">
             <span className="rv-grip">⋮⋮</span>
             <input className="rv-name" value={item.name} maxLength={60} disabled={!canEdit} onChange={(e) => change(item.key, { name: e.target.value })} />
@@ -178,7 +216,7 @@ export default function RompevistosView() {
               {media.length > 0 && <optgroup label="De mis productos">{media.map((m) => <option key={m} value={m}>{isVideoUrl(m) ? "🎬 " : "🖼 "}{m.split("/").pop()}</option>)}</optgroup>}
             </select></label>
             {canEdit && <label className={`rv-upload ${uploading === item.key ? "is-busy" : ""}`}>
-              {uploading === item.key ? "Subiendo… no cierres la página" : "⬆ Subir foto o video desde mi equipo"}
+              {uploading === item.key ? "Subiendo… no cierres la página" : "⬆ Subir foto o video · o arrástralo a esta tarjeta"}
               <input type="file" accept="image/jpeg,image/png,video/mp4" disabled={uploading !== null} onChange={(e) => { const file = e.target.files?.[0]; if (file) void uploadMedia(item, file); e.target.value = ""; }} />
             </label>}
             {(() => { const u = uploadOf(item.mediaUrl); if (!u) return null;

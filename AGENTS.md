@@ -71,6 +71,7 @@ CRM comercial para WhatsApp con agente de IA. Next.js 15, PostgreSQL, YCloud (Wh
 - Si hay un rompevistos `SEEN` activo, `processFollowups()` (seguimiento fijo) se pausa.
 - Colores propios solo en esa sección (`src/app/rompevistos/rompevistos.css`).
 - **Fotos y videos propios (2026-12-16):** botón «Subir foto o video» en cada tarjeta (`POST /api/rompevistos/media`, solo ADMIN). Se guardan en la tabla `rompevistos_media` (migración 047, `bytea`, sin S3) y se sirven públicos en `/rv-media/<uuid>.<ext>` (con Range para reproducir y adelantar). JPG/PNG hasta 5 MB; MP4 hasta 16 MB sale como video dentro del chat; de 16 a 100 MB (video largo) sale como texto + enlace al video (`rvSendMode`, `withVideoLink`). Los .MOV de iPhone se rechazan pidiendo exportar a MP4.
+- **Arrastrar y soltar:** soltar un archivo sobre una tarjeta reemplaza su foto/video; soltarlo en cualquier otra parte de la página crea un rompevistos nuevo (apagado, nombre = nombre del archivo) por cada archivo. Si un archivo falla no queda tarjeta vacía. Fuera de la zona, el navegador no abre el archivo.
 
 ## IA en chats sin dato de anuncio
 - La IA solo atiende chats META_AD (`AI_ONLY_META_ADS`), salvo: (1) el primer mensaje de un contacto nuevo llega como `unsupported` (WhatsApp error 131060, sin referral); (2) la IA ya respondió antes en ese chat; (3) el asesor toca "IA activa" (responde lo pendiente de las últimas 23,5 h).
