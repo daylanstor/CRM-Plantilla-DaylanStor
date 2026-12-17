@@ -59,7 +59,7 @@ export async function POST(request: Request) {
     const sandbox: SandboxHistory = {
       history: history.map((m) => ({ direction: m.role === "client" ? "INBOUND" : "OUTBOUND", sender: m.role === "ai" ? "AI" : null,
         body: m.kind === "text" ? m.text : `${m.kind === "video" ? "Video" : "Imagen"} de ${m.text}`, contentType: m.kind ?? "text" })),
-      memories,
+      memories, orderDone,
     };
     const reply = await createGeminiReply({ customerMessage: text, conversationId: SANDBOX_ID, firstReply: !history.some((m) => m.role === "ai"), sandbox });
     tokens += reply.inputTokens + reply.outputTokens;

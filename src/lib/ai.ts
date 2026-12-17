@@ -87,7 +87,7 @@ async function transcribeAudio(model: string, audio: Awaited<ReturnType<typeof d
 }
 
 // sandbox: chat de prueba del CRM (Probar IA). Trae el historial y la memoria desde el navegador y no lee ni escribe la conversación.
-export type SandboxHistory = { history: Array<{ direction: "INBOUND" | "OUTBOUND"; sender: "AI" | "HUMAN" | null; body: string; contentType: string }>; memories: Array<{ kind: string; subject: string }> };
+export type SandboxHistory = { history: Array<{ direction: "INBOUND" | "OUTBOUND"; sender: "AI" | "HUMAN" | null; body: string; contentType: string }>; memories: Array<{ kind: string; subject: string }>; orderDone?: boolean };
 export async function createGeminiReply(input: { customerMessage: string; conversationId: string; media?: MediaInput[]; firstReply: boolean; serviceCaseOpen?: boolean; sandbox?: SandboxHistory }): Promise<AgentReply> {
   if (!aiProvider()) throw new Error("La IA no está configurada: falta GOOGLE_AI_API_KEY u OPENROUTER_API_KEY.");
   const model = process.env.GOOGLE_AI_MODEL;
@@ -302,6 +302,10 @@ export async function createGeminiReply(input: { customerMessage: string; conver
   const willAttachImage = willAttachColors || (!willAttachVideo && Boolean(detectedProduct?.mediaUrl) && !catalogRequest && !declinesProduct && !businessQuestion &&
     (requestedProductAsset(currentMessage, lastAssistantMessage) || Boolean(explicit && isProductInquiry(currentMessage))));
   const attachment = willAttachVideo ? "el video" : willAttachColors ? "la imagen de colores" : "la imagen";
+  // Pedido ya registrado (voucher enviado): la IA cierra corto y sin preguntas que abran dudas (solo otras tiendas; juguetes igual).
+  const orderPlaced = input.sandbox ? input.sandbox.orderDone === true
+    : (await db()`SELECT 1 FROM sales_orders WHERE conversation_id=${input.conversationId} AND status<>'CANCELLED' LIMIT 1`).length > 0;
+  const postSale = orderPlaced && !promosAllowed(niche);
   // Cierre de compra. Juguetes: color y cantidad. Otras tiendas (jabón…): promo o cantidad, sin colores ni "qué producto".
   const toyStore = promosAllowed(niche);
   const itemFields = toyStore ? "color, cantidad" : "cuántos lleva (1, 2 o 3, según las promos de la ficha)";
@@ -311,7 +315,12 @@ export async function createGeminiReply(input: { customerMessage: string; conver
   const prompt = `Eres el asistente de IA de ${brand} por WhatsApp. Responde solo en español peruano, amable, breve y natural.
 
 REGLAS OBLIGATORIAS:
-- Usa únicamente la base de conocimiento proporcionada. El historial solo aporta contexto, no hechos comerciales.
+${postSale ? `- VENTA YA CERRADA: el pedido de este cliente ya está registrado y recibió su voucher. Ahora tu trabajo es CERRAR, no vender ni preguntar:
+  · Responde en 1 o 2 líneas, cálido y seguro. NO termines con preguntas ("¿alguna duda?", "¿en qué más te ayudo?", "¿algo más?"): eso abre dudas.
+  · No vuelvas a pedir datos que ya dio ni repitas el voucher. Si falta el adelanto, recuérdalo una sola vez en la misma frase (sin repetir el número de Yape si ya lo tiene).
+  · Si agradece o dice "ok": despídete en una línea (ej. "¡Gracias a ti, Rosa! 💛 Apenas nos mandes tu captura, alistamos tu envío 📦").
+  · Si duda de la seriedad ("¿es verdad?", "¿no me estarás mintiendo?"): tranquilízalo con hechos de la base, sin prometer nada que no esté ahí: le enviamos el voucher de envío de Shalom con su código, y el saldo lo paga recién cuando el paquete llega a su agencia. NUNCA digas "garantizamos" ni "te lo garantizo".
+` : ""}- Usa únicamente la base de conocimiento proporcionada. El historial solo aporta contexto, no hechos comerciales.
 - El MENSAJE ACTUAL manda. Si cambia de tema o de producto, ignora el tema anterior. La memoria solo ayuda a resolver referencias implícitas ("ese", "verla", "cómo es"); nunca invalida una pregunta explícita nueva.
 - ${input.firstReply ? `En esta primera respuesta preséntate claramente como asistente de IA de ${brand}; luego atiende el mensaje del cliente.` : 'Ya te presentaste como asistente de IA. No repitas la presentación ni el saludo.'}
 - Los mensajes del cliente llegaron juntos: interprétalos como una sola solicitud, incluso si son frases incompletas. Responde una sola vez al conjunto. No repitas respuestas previas ni hagas preguntas ya contestadas.
@@ -388,6 +397,10 @@ ${currentMessage}`;
   if ((willAttachImage || willAttachVideo) && promosAllowed(niche)) {
     answer = answer.replace(/\s*¿[^¿?]{0,180}\?[^\p{L}\p{N}¿?]*$/u, "").trim();
     if (/,\s*$/.test(answer)) answer = answer.replace(/(^|[.!…\n]|\p{Extended_Pictographic})[^.!…\n\p{Extended_Pictographic}]*,\s*$/u, "$1").trim();
+  }
+  else if (postSale) {
+    // Venta cerrada: se quitan preguntas de relleno al final ("¿Tienes alguna otra duda?", "¿En qué más puedo ayudarte?").
+    answer = answer.replace(/\s*¿[^¿?]{0,120}(duda|ayudar|algo más|consulta|otra cosa|pregunta)[^¿?]{0,60}\?[^\p{L}\p{N}¿?]*$/iu, "").trim();
   }
   else answer = finishWithQuestion(answer, purchaseIntent ? "¿Eres de Lima o de provincia? 😊" : catalogRequest ? "¿Cuál de estos productos te interesa conocer?"
     : detectedProduct ? (promosAllowed(niche) ? "¿Qué detalle te gustaría conocer?" : /s[uú]per promo/i.test(context) ? "¿Con cuántos te animas? 😊" : "¿Te cuento la súper promo que tenemos activa? 🔥") : "¿En qué más puedo ayudarte?");
