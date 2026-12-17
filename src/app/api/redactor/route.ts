@@ -29,13 +29,20 @@ export async function POST(request: Request) {
   const custom = (Array.isArray(body?.angles) ? body.angles : []).map((a) => String(a ?? "").trim().slice(0, 80)).filter(Boolean).slice(0, 3);
   const angles = [...custom, ...DEFAULT_AD_ANGLES].slice(0, 3);
   try {
-    const { data } = await geminiJson(adVariantsPrompt({ product: { title: String(product.title), content: String(product.content ?? "") },
-      guides: guides.map((g) => ({ title: String(g.title), content: String(g.content ?? "") })), notes: String(body?.notes ?? "").trim().slice(0, 500), avoid, angles }),
-      { maxOutputTokens: 2000, temperature: 0.85 });
-    const variants = parseAdVariants(data, String(product.title));
-    if (!variants.length) throw new Error("La IA no devolvió textos. Vuelve a intentar.");
+    const prompt = adVariantsPrompt({ product: { title: String(product.title), content: String(product.content ?? "") },
+      guides: guides.map((g) => ({ title: String(g.title), content: String(g.content ?? "") })), notes: String(body?.notes ?? "").trim().slice(0, 500), avoid, angles });
+    // A veces la IA corta la respuesta o no devuelve JSON: se reintenta una vez antes de avisar.
+    let variants: ReturnType<typeof parseAdVariants> = [];
+    let lastError: unknown = null;
+    for (let attempt = 0; attempt < 2 && variants.length < 2; attempt++) {
+      try { variants = parseAdVariants((await geminiJson(prompt, { maxOutputTokens: 4096, temperature: attempt ? 0.7 : 0.85 })).data, String(product.title)); }
+      catch (e) { lastError = e; }
+    }
+    if (!variants.length) throw lastError instanceof Error ? lastError : new Error("La IA no devolvió textos. Vuelve a intentar.");
+    console.log("[redactor]", JSON.stringify({ product: String(product.title).slice(0, 40), variants: variants.length }));
     return NextResponse.json({ variants, product: String(product.title), usedGuides: guides.map((g) => String(g.title)) });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message.slice(0, 200) : "La IA no respondió." }, { status: 502 });
+    console.error("[redactor]", e instanceof Error ? e.message.slice(0, 200) : "error");
+    return NextResponse.json({ error: e instanceof Error ? e.message.slice(0, 200) : "La IA no respondió." }, { status: 500 });
   }
 }

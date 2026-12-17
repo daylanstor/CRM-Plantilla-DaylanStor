@@ -37,7 +37,7 @@ export default function RedactorView() {
       const response = await fetch("/api/redactor", { method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ product, notes, angles: angles.map((a) => a.trim()).filter(Boolean) }) });
       const body = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(body?.error || "La IA no respondió.");
+      if (!response.ok) throw new Error(body?.error || "La IA no respondió. Espera unos segundos y vuelve a intentar.");
       setVariants(body.variants);
       const next = [{ product, at: new Date().toISOString(), variants: body.variants as Variant[] }, ...history].slice(0, 8);
       setHistory(next); localStorage.setItem(HISTORY, JSON.stringify(next));
