@@ -80,4 +80,7 @@ test("redactor: el pedido lleva los datos reales y los 3 ángulos; la respuesta 
   assert.equal(out[0].headline.length, 60);
   assert.equal(out[0].prefill, "Hola, quiero más información de Jabón Teosheli");
   assert.deepEqual(r.parseAdVariants(null, "x"), []);
+  const text = "¿Piel opaca? Escríbenos por WhatsApp y te contamos 💛";
+  assert.equal(r.parseAdVariants([{ angle: "A", headline: "t", primaryText: text }], "x").length, 1);
+  assert.equal(r.parseAdVariants({ versiones: [{ titulo: "t", texto: text }] }, "x")[0].headline, "t");
 });

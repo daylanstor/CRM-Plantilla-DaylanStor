@@ -299,12 +299,15 @@ export function adVariantsPrompt(input: { product: { title: string; content: str
 }
 export const DEFAULT_AD_ANGLES = ["Dolor: el problema que resuelve", "Oferta: precio y promos de la ficha", "Deseo: cómo se ve o se siente el resultado"];
 export function parseAdVariants(data: unknown, productTitle: string): AdVariant[] {
-  const raw = Array.isArray((data as { variants?: unknown })?.variants) ? (data as { variants: unknown[] }).variants : [];
+  // La IA a veces devuelve la lista sola o con otro nombre ("versiones", "ads"): se acepta la primera lista que venga.
+  const obj = data && typeof data === "object" ? data as Record<string, unknown> : {};
+  const raw: unknown[] = Array.isArray(data) ? data : Array.isArray(obj.variants) ? obj.variants as unknown[]
+    : (Object.values(obj).find((v) => Array.isArray(v)) as unknown[] | undefined) ?? (obj.primaryText ? [obj] : []);
   const clip = (v: unknown, max: number) => String(v ?? "").replace(/\r/g, "").trim().slice(0, max);
   return raw.map((v) => v as Record<string, unknown>).map((v) => ({
     angle: clip(v.angle, 40) || "Versión",
-    headline: clip(v.headline, CAMPAIGN_LIMITS.maxTitle),
-    primaryText: clip(v.primaryText, CAMPAIGN_LIMITS.maxText),
+    headline: clip(v.headline ?? v.title ?? v.titulo, CAMPAIGN_LIMITS.maxTitle),
+    primaryText: clip(v.primaryText ?? v.primary_text ?? v.text ?? v.texto, CAMPAIGN_LIMITS.maxText),
     prefill: clip(v.prefill, MARKETERO.maxPrefill) || `Hola, quiero más información de ${productTitle}`.slice(0, MARKETERO.maxPrefill),
   })).filter((v) => v.primaryText.length >= 20).slice(0, 3);
 }
