@@ -1,4 +1,5 @@
 "use client";
+import { useEffect } from "react";
 import AppSidebar from "@/components/AppSidebar";
 import { Help, Hero, Kpi, ago, chatHref, money, useJson } from "@/components/secciones/kit";
 import PushToggle from "@/components/PushToggle";
@@ -16,6 +17,12 @@ function Block({ title, hint, list, empty, right }: { title: string; hint: strin
 }
 
 export default function MiDiaView() {
+  // La app instalada antes abría aquí: al lanzarla (sin venir de otra pantalla) se va al Inicio, una vez por sesión.
+  useEffect(() => {
+    const standalone = window.matchMedia("(display-mode: standalone)").matches || (navigator as unknown as { standalone?: boolean }).standalone === true;
+    if (standalone && !document.referrer && !sessionStorage.getItem("app-launched")) { sessionStorage.setItem("app-launched", "1"); window.location.replace("/dashboard"); }
+    sessionStorage.setItem("app-launched", "1");
+  }, []);
   const { data, error, loading } = useJson<Data>("/api/mi-dia");
   const hour = new Date().toLocaleString("es-PE", { hour: "numeric", hour12: false, timeZone: "America/Lima" });
   const greeting = Number(hour) < 12 ? "Buenos días" : Number(hour) < 19 ? "Buenas tardes" : "Buenas noches";

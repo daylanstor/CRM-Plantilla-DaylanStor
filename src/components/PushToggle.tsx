@@ -14,8 +14,10 @@ export default function PushToggle({ compact = false }: { compact?: boolean }) {
   const [state, setState] = useState<State>("loading");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
+  const [hidden, setHidden] = useState(false);
 
   useEffect(() => {
+    if (compact && Number(localStorage.getItem("push-banner-hidden") ?? 0) > Date.now()) setHidden(true);
     void (async () => {
       const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
       const standalone = window.matchMedia("(display-mode: standalone)").matches || (navigator as unknown as { standalone?: boolean }).standalone === true;
@@ -61,7 +63,8 @@ export default function PushToggle({ compact = false }: { compact?: boolean }) {
     setBusy(false); setMsg(r?.ok ? "Prueba enviada: debería llegarte en unos segundos." : "No llegó: vuelve a activar las notificaciones.");
   }
 
-  if (state === "loading" || (compact && state === "on")) return null;
+  if (state === "loading" || (compact && (state === "on" || hidden))) return null;
+  const hide = () => { localStorage.setItem("push-banner-hidden", String(Date.now() + 7 * 86_400_000)); setHidden(true); };
   const text: Record<Exclude<State, "loading">, string> = {
     unsupported: "Este navegador no permite notificaciones. Abre el CRM en Chrome (Android) o instálalo en tu iPhone.",
     "ios-install": "En iPhone: toca Compartir ⬆ → “Agregar a inicio”, abre el CRM desde ese ícono y vuelve aquí para activarlas.",
@@ -71,7 +74,7 @@ export default function PushToggle({ compact = false }: { compact?: boolean }) {
   };
   return <div className="push-toggle" role="region" aria-label="Notificaciones" style={{ display: "grid", gap: 8, padding: compact ? "12px 14px" : 0, borderRadius: 14,
     background: compact ? "var(--surface, #fff)" : undefined, border: compact ? "1px solid rgba(15,27,45,.1)" : undefined, margin: compact ? "0 0 14px" : 0 }}>
-    {compact && <b>🔔 Notificaciones en tu celular</b>}
+    {compact && <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}><b>🔔 Notificaciones en tu celular</b><button type="button" onClick={hide} aria-label="Ocultar por 7 días" style={{ border: 0, background: "transparent", fontSize: 13, fontWeight: 700, color: "inherit", opacity: .6, cursor: "pointer" }}>Ahora no ✕</button></div>}
     <span style={{ fontSize: ".92rem", opacity: .85 }}>{text[state]}</span>
     <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
       {state === "off" && <button className="primary-button" disabled={busy} onClick={() => void enable()}>{busy ? "Activando…" : "🔔 Activar notificaciones"}</button>}

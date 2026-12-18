@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { BRAND } from "@/lib/brand";
 import { formatMoney } from "@/lib/money";
+import PushToggle from "@/components/PushToggle";
 
 // Inicio en el celular (pantallas chicas, ver mobile.css). En orden de lectura:
 // 1) Hoy: lo vendido y la comparación con ayer. 2) Lo urgente, con un toque para ir. 3) Resultados de 7 o 30 días.
@@ -93,6 +94,7 @@ export default function MobileHome() {
       <a href="/settings" className="mh-avatar" aria-label="Configuración">{name.slice(0, 1).toUpperCase()}</a>
     </header>
 
+    <PushToggle compact />
     <article className="mh-hero" aria-label="Ventas de hoy">
       <span className="mh-label">Vendido hoy</span>
       <b className="mh-big">{day ? money(day.sales.todayRevenue) : "…"}</b>
