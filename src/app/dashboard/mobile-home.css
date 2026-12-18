@@ -1,0 +1,75 @@
+/* Inicio móvil (celular y app instalada). En computadora no se muestra y el panel completo sigue igual. */
+.m-desktop-panel{display:contents}
+@media (max-width:800px){
+  body:not(.m-show-full) .m-desktop-panel{display:none}
+  .m-home.mh{display:block;padding:18px 16px 12px;color:#0d1b2a}
+  .mh h2{margin:0;font-size:17px;letter-spacing:-.01em;color:#0d1b2a}
+  .mh-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:14px}
+  .mh-date{margin:0 0 2px;color:#64748b;font-size:13px;text-transform:capitalize}
+  .mh-head h1{margin:0;font-size:25px;line-height:1.12;letter-spacing:-.02em;color:#0d1b2a}
+  .mh-avatar{flex:none;display:grid;place-items:center;width:42px;height:42px;border-radius:50%;background:#0d1b2a;color:#fff;font-weight:750;text-decoration:none}
+
+  .mh-hero{position:relative;overflow:hidden;padding:18px 18px 16px;border-radius:24px;color:#fff;margin-bottom:12px;
+    background:radial-gradient(120% 140% at 100% 0%,#14b8a6 0%,#0f766e 35%,#0d1b2a 80%);box-shadow:0 14px 34px #0d1b2a33}
+  .mh-label{display:block;font-size:13px;font-weight:650;opacity:.8;text-transform:uppercase;letter-spacing:.06em}
+  .mh-big{display:block;margin:4px 0 8px;font-size:40px;line-height:1;letter-spacing:-.03em;font-weight:800}
+  .mh-hero-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:13.5px}
+  .mh-hero-row>span{opacity:.85}
+  .mh-hero .mh-delta{padding:3px 9px;border-radius:99px;background:#ffffff26;color:#fff}
+
+  .mh-card{background:rgba(255,255,255,.82);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid #ffffffc0;
+    border-radius:22px;padding:14px 14px 8px;margin-bottom:12px;box-shadow:0 6px 20px #0d1b2a12}
+  .mh-card-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+  .mh-card-head small{color:#64748b;font-size:12.5px}
+  .mh-count{min-width:24px;height:24px;padding:0 7px;border-radius:99px;background:#ef4444;color:#fff;font-size:12.5px;line-height:24px;text-align:center}
+  .mh-row{display:flex;align-items:center;gap:12px;padding:11px 2px;border-top:1px solid #0d1b2a0d;color:#0d1b2a;text-decoration:none;-webkit-tap-highlight-color:transparent}
+  .mh-row:first-of-type{border-top:0}
+  .mh-row:active{transform:scale(.98)}
+  .mh-row i{display:grid;place-items:center;width:38px;height:38px;border-radius:12px;font-style:normal;font-size:18px;background:#f1f5f9}
+  .mh-row.red i{background:#fee2e2}.mh-row.amber i{background:#fef3c7}.mh-row.teal i{background:#ccfbf1}.mh-row.violet i{background:#ede9fe}
+  .mh-row span{flex:1;font-size:15px;line-height:1.25}
+  .mh-row span b{font-size:17px}
+  .mh-row em{font-style:normal;font-size:22px;color:#94a3b8}
+  .mh-empty{margin:4px 0 8px;color:#64748b;font-size:14px}
+
+  .mh-section-head{display:flex;align-items:center;justify-content:space-between;margin:18px 2px 10px}
+  .mh-seg{display:flex;padding:3px;border-radius:99px;background:#0d1b2a12}
+  .mh-seg button{border:0;padding:6px 12px;border-radius:99px;background:transparent;color:#475569;font:inherit;font-size:13px;font-weight:700}
+  .mh-seg button.on{background:#0d1b2a;color:#fff}
+  .mh-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px;transition:opacity .2s}
+  .mh-grid.loading{opacity:.55}
+  .mh-grid article{padding:13px 14px;border-radius:20px;background:rgba(255,255,255,.82);border:1px solid #ffffffc0;box-shadow:0 6px 20px #0d1b2a10;min-width:0}
+  .mh-grid article.wide{grid-column:1/-1}
+  .mh-grid span{display:block;color:#64748b;font-size:12.5px;line-height:1.2}
+  .mh-grid b{display:block;margin:5px 0 3px;font-size:23px;letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .mh-delta{font-size:12px;font-weight:700;color:#64748b}
+  .mh-delta.up{color:#059669}.mh-delta.down{color:#dc2626}
+  .mh-hero .mh-delta.up,.mh-hero .mh-delta.down{color:#fff}
+  .mh-ads{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:4px}
+  .mh-ads b{font-size:18px;margin:2px 0 0}
+  .mh-ads small{color:#64748b;font-size:11.5px}
+
+  .mh-bars{display:flex;align-items:flex-end;gap:8px;height:130px;padding:6px 2px 4px}
+  .mh-bars.thin{gap:3px}
+  .mh-bar{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:5px}
+  .mh-bar i{width:100%;max-width:34px;border-radius:8px 8px 4px 4px;background:linear-gradient(180deg,#14b8a6,#0f766e)}
+  .mh-bar i.zero{background:#e2e8f0}
+  .mh-bars.thin .mh-bar i{border-radius:3px}
+  .mh-bar small{color:#64748b;font-size:11.5px;font-weight:650}
+
+  .mh-product{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid #0d1b2a0d}
+  .mh-product:first-of-type{border-top:0}
+  .mh-product i{display:grid;place-items:center;width:26px;height:26px;border-radius:8px;background:#0d1b2a;color:#fff;font-style:normal;font-size:12px;font-weight:800}
+  .mh-product span{flex:1;min-width:0;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .mh-product b{font-size:14.5px}
+  .mh-product small{min-width:64px;text-align:right;color:#64748b;font-size:12.5px}
+
+  .mh-shortcuts{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px}
+  .mh-shortcuts a{display:flex;flex-direction:column;align-items:center;gap:6px;padding:14px 6px;border-radius:20px;background:rgba(255,255,255,.82);
+    border:1px solid #ffffffc0;box-shadow:0 6px 20px #0d1b2a10;color:#0d1b2a;text-decoration:none;font-size:13px;font-weight:700;-webkit-tap-highlight-color:transparent}
+  .mh-shortcuts a:active{transform:scale(.96)}
+  .mh-shortcuts i{font-style:normal;font-size:22px}
+  .mh-full{display:block;width:100%;margin:4px 0 8px;padding:13px;border:1px dashed #0d1b2a33;border-radius:16px;background:transparent;color:#475569;font:inherit;font-size:13.5px;font-weight:700}
+}
+@media (max-width:800px) and (prefers-reduced-transparency:reduce){.mh-card,.mh-grid article,.mh-shortcuts a{background:#fff;backdrop-filter:none;-webkit-backdrop-filter:none}}
+@media (max-width:800px) and (prefers-reduced-motion:reduce){.mh-row:active,.mh-shortcuts a:active{transform:none}.mh-grid{transition:none}}
