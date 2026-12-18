@@ -9,6 +9,28 @@ type Review = { id: string; date: string; problem: string; example: string | nul
 type Bubble = { who: "me" | "ai" | "info"; text: string; proposal?: Proposal; done?: boolean };
 
 const KEY = "crm-asistente-v1";
+const VOICE_KEY = "crm-asistente-voz";
+
+// Voz: el navegador (Chrome, Edge, Android, iPhone con Safari) pasa lo que dices a texto. No se graba ni se guarda el audio.
+type Recognizer = { lang: string; interimResults: boolean; continuous: boolean; start(): void; stop(): void;
+  onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null; onend: (() => void) | null; onerror: ((e: { error: string }) => void) | null };
+function makeRecognizer(): Recognizer | null {
+  if (typeof window === "undefined") return null;
+  const w = window as unknown as { SpeechRecognition?: new () => Recognizer; webkitSpeechRecognition?: new () => Recognizer };
+  const Ctor = w.SpeechRecognition ?? w.webkitSpeechRecognition;
+  return Ctor ? new Ctor() : null;
+}
+function speak(text: string) {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+  const clean = text.replace(/\[PROPUESTA\][\s\S]*/, "").replace(/[*_#>`]/g, "").replace(/\p{Extended_Pictographic}/gu, "").trim();
+  if (!clean) return;
+  window.speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(clean.slice(0, 600));
+  u.lang = "es-PE";
+  const voice = window.speechSynthesis.getVoices().find((v) => v.lang.toLowerCase().startsWith("es"));
+  if (voice) u.voice = voice;
+  window.speechSynthesis.speak(u);
+}
 const IDEAS = ["¿Cómo voy hoy?", "¿Cómo van mis anuncios esta semana?", "Escribe 3 anuncios para el jabón", "Prueba el bot: cliente de Cusco que quiere 1 jabón"];
 const STEP_LABEL: Record<string, string> = { resumen_dia: "revisé el día", buscar_chats: "busqué chats", leer_chat: "leí un chat", ver_pedidos: "vi pedidos",
   ver_anuncios: "revisé anuncios", ver_fichas: "vi las fichas", leer_ficha: "leí una ficha", escribir_anuncios: "escribí anuncios", probar_bot: "probé el bot" };
@@ -20,6 +42,10 @@ export default function AssistantLauncher() {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const list = useRef<HTMLDivElement>(null);
+  const recognizer = useRef<Recognizer | null>(null);
+  const [listening, setListening] = useState(false);
+  const [voiceOk, setVoiceOk] = useState(false);
+  const [readAloud, setReadAloud] = useState(false);
   const [reviews, setReviews] = useState<Review[]>([]);
   const [lastRun, setLastRun] = useState<{ date: string; chats: number; proposals: number } | null>(null);
   const [reviewing, setReviewing] = useState(false);
@@ -29,6 +55,8 @@ export default function AssistantLauncher() {
   useEffect(() => {
     try { const saved = JSON.parse(sessionStorage.getItem(KEY) ?? "null"); if (saved?.turns && saved?.bubbles) { setTurns(saved.turns); setBubbles(saved.bubbles); } } catch { /* nada guardado */ }
     loadReviews();
+    setVoiceOk(Boolean(makeRecognizer()));
+    setReadAloud(localStorage.getItem(VOICE_KEY) === "1");
     if (new URLSearchParams(window.location.search).get("asistente") === "1") setOpen(true);
     const timer = window.setInterval(loadReviews, 10 * 60_000);
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
@@ -53,6 +81,7 @@ export default function AssistantLauncher() {
       setBubbles((b) => [...b,
         ...(steps.length ? [{ who: "info" as const, text: [...new Set(steps.map((s) => STEP_LABEL[s] ?? s))].join(" · ") }] : []),
         data.proposal ? { who: "ai", text: data.proposal.intro, proposal: data.proposal } : { who: "ai", text: said?.text ?? "Listo." }]);
+      if (readAloud) speak(data.proposal ? `${data.proposal.intro} Revisa el cambio y toca Aprobar.` : said?.text ?? "Listo.");
     } catch (e) {
       setBubbles((b) => [...b, { who: "info", text: `⚠️ ${e instanceof Error ? e.message : "Error"}` }]);
     } finally { setBusy(false); }
@@ -90,6 +119,37 @@ export default function AssistantLauncher() {
     } finally { setReviewing(false); }
   }
 
+  function toggleMic() {
+    if (listening) { recognizer.current?.stop(); return; }
+    const rec = makeRecognizer();
+    if (!rec) { setBubbles((b) => [...b, { who: "info", text: "Este navegador no reconoce voz. Usa Chrome (computadora o Android) o Safari en iPhone." }]); return; }
+    recognizer.current = rec;
+    rec.lang = "es-PE"; rec.interimResults = true; rec.continuous = false;
+    let finalText = "";
+    rec.onresult = (e) => {
+      let interim = "";
+      for (let i = 0; i < e.results.length; i++) {
+        const r = e.results[i];
+        if (r.isFinal) finalText += r[0].transcript; else interim += r[0].transcript;
+      }
+      setText((finalText + interim).trim());
+    };
+    rec.onerror = (e) => {
+      if (e.error === "not-allowed" || e.error === "service-not-allowed")
+        setBubbles((b) => [...b, { who: "info", text: "🎤 Permite el micrófono para este sitio (🔒 junto a la dirección) y vuelve a intentar." }]);
+    };
+    rec.onend = () => { setListening(false); const said = finalText.trim(); if (said) send(said); };
+    window.speechSynthesis?.cancel();
+    setListening(true);
+    rec.start();
+  }
+
+  function toggleReadAloud() {
+    const next = !readAloud;
+    setReadAloud(next); localStorage.setItem(VOICE_KEY, next ? "1" : "0");
+    if (!next) window.speechSynthesis?.cancel();
+  }
+
   function reset() { setTurns([]); setBubbles([]); sessionStorage.removeItem(KEY); }
 
   return <>
@@ -99,6 +159,7 @@ export default function AssistantLauncher() {
     {open && <div className="as-drawer" role="dialog" aria-label="Asistente del CRM">
       <header className="as-head">
         <div><b>✨ Asistente</b><small>Pídeme lo que necesites del CRM</small></div>
+        <button onClick={toggleReadAloud} title={readAloud ? "Dejar de leer en voz alta" : "Leer respuestas en voz alta"} aria-pressed={readAloud} className={readAloud ? "on" : ""}>{readAloud ? "🔊" : "🔈"}</button>
         <button onClick={reset} title="Nueva conversación">↺</button>
         <button onClick={() => setOpen(false)} aria-label="Cerrar">✕</button>
       </header>
@@ -137,8 +198,9 @@ export default function AssistantLauncher() {
         {busy && <div className="as-msg ai"><p className="as-typing">Trabajando…</p></div>}
       </div>
       <form className="as-input" onSubmit={(e) => { e.preventDefault(); send(text); }}>
-        <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder="Ej.: ¿qué chats calientes no tienen respuesta?" rows={2}
+        <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder={listening ? "Te escucho… habla ahora" : "Escribe o toca 🎤 y habla"} rows={2}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(text); } }} />
+        {voiceOk && <button type="button" className={`as-mic ${listening ? "on" : ""}`} onClick={toggleMic} disabled={busy} aria-label={listening ? "Dejar de escuchar" : "Hablar"}>{listening ? "■" : "🎤"}</button>}
         <button disabled={busy || !text.trim()}>Enviar</button>
       </form>
       <p className="as-foot">No envía mensajes a clientes ni gasta dinero. Los cambios piden tu aprobación.</p>

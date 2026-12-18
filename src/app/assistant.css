@@ -56,3 +56,8 @@
 .as-review q{display:block;margin:0 0 6px;color:#475569;font-size:12.5px;font-style:italic}
 .as-review pre{margin:0 0 8px;font:inherit;font-size:12.5px;white-space:pre-wrap;word-break:break-word;color:#134e4a;max-height:180px;overflow:auto}
 .as-actions a{flex:1;padding:9px;border-radius:99px;background:#0d1b2a0a;color:#0d1b2a;font-weight:700;font-size:14px;text-align:center;text-decoration:none}
+.as-head button.on{background:#0f766e;color:#fff}
+.as-input .as-mic{padding:0 14px;background:#0d1b2a0f;color:#0d1b2a;font-size:18px}
+.as-input .as-mic.on{background:#ef4444;color:#fff;animation:as-pulse 1.2s ease-in-out infinite}
+@keyframes as-pulse{0%,100%{box-shadow:0 0 0 0 #ef444466}50%{box-shadow:0 0 0 8px #ef444400}}
+@media(prefers-reduced-motion:reduce){.as-input .as-mic.on{animation:none}}
