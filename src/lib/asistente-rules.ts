@@ -97,3 +97,50 @@ export function applyEntryEdit(content: string, p: Proposal): string | null {
 export function maskPhones(text: string) {
   return text.replace(/\+?\d[\d\s]{7,}\d/g, (m) => { const d = m.replace(/\D/g, ""); return d.length >= 8 ? `***${d.slice(-3)}` : m; });
 }
+
+// ── Revisión nocturna: la IA revisa cómo respondió la IA vendedora y propone reglas para las fichas. ──
+
+export type ReviewGuide = { id: string; title: string; content: string };
+export type ReviewFinding = { problem: string; example: string; entryId: string; rule: string };
+
+export function reviewPrompt(input: { transcript: string; product: string | null; guides: ReviewGuide[] }) {
+  const guides = input.guides.map((g) => `### [${g.id}] ${g.title}\n${g.content.slice(0, 3500)}`).join("\n\n");
+  return `Eres el supervisor de calidad de una IA vendedora por WhatsApp de una tienda en Perú. Revisa SOLO cómo respondió la IA (no al cliente).
+Producto del chat: ${input.product ?? "no definido"}.
+
+FICHAS Y REGLAS QUE LA IA YA SIGUE:
+${guides || "(sin fichas)"}
+
+CHAT (CLIENTE / IA / TIENDA = humano):
+${input.transcript}
+
+Busca errores CLAROS de la IA que una regla nueva en la ficha evitaría: preguntas de relleno o repetidas, pedir datos que ya dio el cliente,
+no responder lo que preguntó, datos o precios que contradicen la ficha, prometer garantías o cosas no escritas, insistir de más,
+mensajes muy largos, explicar mal el pago o el envío, perder la venta por mala respuesta.
+NO cuentes como error lo que hizo la TIENDA (humano) ni lo que decidió el cliente. Si la regla ya está escrita en las fichas, no la repitas.
+Si todo estuvo bien, devuelve lista vacía. Máximo 2 hallazgos, los más importantes.
+
+Devuelve SOLO JSON: {"hallazgos":[{"problema":"qué hizo mal, en 1 frase sencilla","ejemplo":"frase corta de la IA que lo muestra","fichaId":"id de la ficha donde va la regla (de la lista)","regla":"regla nueva, clara y corta, en imperativo, para añadir a esa ficha"}]}`;
+}
+
+export function parseReview(data: unknown, validIds: string[]): ReviewFinding[] {
+  const obj = data && typeof data === "object" ? data as Record<string, unknown> : {};
+  const raw = Array.isArray(obj.hallazgos) ? obj.hallazgos : [];
+  const s = (v: unknown, max: number) => typeof v === "string" ? v.trim().slice(0, max) : "";
+  return raw.flatMap((f) => {
+    const item = f && typeof f === "object" ? f as Record<string, unknown> : {};
+    const entryId = s(item.fichaId, 40), rule = s(item.regla, 600), problem = s(item.problema, 300);
+    if (!validIds.includes(entryId) || rule.length < 15 || problem.length < 8) return [];
+    if (/garantiz/i.test(rule) && !/no\s+(digas|uses|prometas)/i.test(rule)) return [];
+    return [{ problem, example: maskPhones(s(item.ejemplo, 240)), entryId, rule }];
+  }).slice(0, 2);
+}
+
+/** Evita proponer dos veces casi lo mismo (misma ficha y reglas muy parecidas). */
+export function similarRule(a: string, b: string) {
+  const words = (t: string) => new Set(t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").match(/[a-zñ0-9]{4,}/g) ?? []);
+  const x = words(a), y = words(b);
+  if (!x.size || !y.size) return false;
+  let common = 0; for (const w of x) if (y.has(w)) common++;
+  return common / Math.min(x.size, y.size) >= 0.6;
+}

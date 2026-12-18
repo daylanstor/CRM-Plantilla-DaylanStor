@@ -41,3 +41,18 @@
 }
 @media(prefers-reduced-transparency:reduce){.as-drawer{background:#fff;backdrop-filter:none;-webkit-backdrop-filter:none}}
 @media(prefers-reduced-motion:reduce){.as-launcher,.as-empty button{transition:none;transform:none}}
+.as-launcher{position:fixed}
+.as-badge{position:absolute;top:-6px;right:-6px;min-width:22px;height:22px;padding:0 6px;display:grid;place-items:center;border-radius:99px;background:#ef4444;color:#fff;font-size:12px;border:2px solid #fff}
+.as-reviews{padding:12px;border-radius:18px;background:#fff;border:1px solid #0d1b2a12;display:flex;flex-direction:column;gap:8px}
+.as-reviews-head{display:flex;align-items:center;gap:8px}
+.as-reviews-head b{flex:1;font-size:14px}
+.as-reviews-head em{font-style:normal;margin-left:4px;padding:1px 8px;border-radius:99px;background:#ef4444;color:#fff;font-size:12px}
+.as-reviews-head button{padding:6px 12px;border:0;border-radius:99px;background:#0d1b2a0f;color:#0d1b2a;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer}
+.as-reviews-head button:disabled{opacity:.5}
+.as-reviews>small{color:#64748b;font-size:12.5px}
+.as-review{padding:10px;border-radius:14px;background:#f0fdfa;border:1px solid #99f6e4}
+.as-review p{margin:0 0 6px;font-size:13px;line-height:1.4}
+.as-review p span{color:#64748b}
+.as-review q{display:block;margin:0 0 6px;color:#475569;font-size:12.5px;font-style:italic}
+.as-review pre{margin:0 0 8px;font:inherit;font-size:12.5px;white-space:pre-wrap;word-break:break-word;color:#134e4a;max-height:180px;overflow:auto}
+.as-actions a{flex:1;padding:9px;border-radius:99px;background:#0d1b2a0a;color:#0d1b2a;font-weight:700;font-size:14px;text-align:center;text-decoration:none}

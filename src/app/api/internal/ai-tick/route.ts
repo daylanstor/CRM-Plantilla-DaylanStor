@@ -6,6 +6,7 @@ import { processRompevistos } from "@/lib/rompevistos";
 import { processLeadStages } from "@/lib/lead-stage";
 import { processBroadcasts } from "@/lib/broadcasts";
 import { processAutomations } from "@/lib/automations";
+import { processNightlyReview } from "@/lib/ai-review";
 
 export async function POST(request: Request) {
   const secret = process.env.AUTH_SECRET;
@@ -40,5 +41,10 @@ export async function POST(request: Request) {
     console.error("[automatizacion] Revisión fallida:", error instanceof Error ? error.message.slice(0, 200) : "error desconocido");
     return 0;
   });
-  return NextResponse.json({ processed, followups, rompevistos, stages, broadcasts, automations });
+  // Revisión nocturna de la IA vendedora (desde las 10 p. m.): deja propuestas para aprobar en el Asistente.
+  const review = await processNightlyReview().catch((error) => {
+    console.error("[revision-ia] Revisión fallida:", error instanceof Error ? error.message.slice(0, 200) : "error desconocido");
+    return 0;
+  });
+  return NextResponse.json({ processed, followups, rompevistos, stages, broadcasts, automations, review });
 }

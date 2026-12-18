@@ -117,3 +117,19 @@ test("asistente: herramientas, propuestas y ediciones de ficha", () => {
   assert.equal(m.describeProposal("cambiar_modo_chat", { conversationId: id, modo: "ai" })?.args.modo, "AI");
   assert.equal(m.maskPhones("llamar al +51 986 348 154"), "llamar al ***154");
 });
+
+test("asistente: revisión nocturna valida hallazgos y evita repetidos", () => {
+  const m = load("../src/lib/asistente-rules.ts");
+  const id = "482b5dae-1111-2222-3333-444455556666";
+  const data = { hallazgos: [
+    { problema: "Preguntó si tenía más dudas tras el pedido", ejemplo: "¿Tienes alguna otra duda?", fichaId: id, regla: "Después del voucher no hagas preguntas de relleno." },
+    { problema: "Ficha inventada", fichaId: "otro", regla: "Regla larga cualquiera para probar" },
+    { problema: "Prometió", fichaId: id, regla: "Di que garantizamos la entrega siempre" },
+  ] };
+  const out = m.parseReview(data, [id]);
+  assert.equal(out.length, 1);
+  assert.equal(out[0].entryId, id);
+  assert.equal(m.similarRule("Después del voucher no hagas preguntas de relleno", "Tras el voucher no hagas preguntas de relleno nunca"), true);
+  assert.equal(m.similarRule("Explica el adelanto de 30 soles", "No repitas el saludo"), false);
+  assert.match(m.reviewPrompt({ transcript: "CLIENTE: hola", product: "Jabón", guides: [{ id, title: "Estrategia", content: "x" }] }), /\[482b5dae/);
+});

@@ -8,7 +8,8 @@ import { POST as automationPost } from "@/app/api/conversations/[conversationId]
 // solo ediciones de fichas (añadir o reemplazar texto) y el modo IA/asesor de un chat.
 export async function POST(request: Request) {
   const denied = await adminOnly(request); if (denied) return denied;
-  const body = await request.json().catch(() => null) as { name?: unknown; args?: unknown } | null;
+  const body = await request.json().catch(() => null) as { name?: unknown; args?: unknown; reviewId?: unknown } | null;
+  const reviewId = typeof body?.reviewId === "string" && /^[0-9a-f-]{36}$/i.test(body.reviewId) ? body.reviewId : null;
   const name = String(body?.name ?? "");
   const args = body?.args && typeof body.args === "object" && !Array.isArray(body.args) ? body.args as Record<string, unknown> : {};
   const proposal = describeProposal(name, args, null);
@@ -33,6 +34,7 @@ export async function POST(request: Request) {
   const rows = await db()`UPDATE knowledge_entries SET content=${next}, version=version+1, updated_at=now()
     WHERE id=${id} AND version=${entry.version} RETURNING id`;
   if (!rows.length) return NextResponse.json({ error: "La ficha cambió mientras tanto. Vuelve a intentarlo." }, { status: 409 });
+  if (reviewId) await db()`UPDATE assistant_reviews SET status='APPROVED', decided_at=now() WHERE id=${reviewId} AND status='PENDING'`;
   console.log("[asistente] aprobado", JSON.stringify({ name, entry: String(entry.title).slice(0, 50) }));
   return NextResponse.json({ ok: true, message: `Listo: «${entry.title}» actualizada.` });
 }
