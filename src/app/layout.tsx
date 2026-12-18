@@ -6,6 +6,7 @@ import "./mobile.css";
 import "./probar-ia/simulator.css";
 import "./themes.css";
 import "./cristal.css";
+import "./assistant.css";
 import ThemeLayer, { THEME_BOOT } from "@/components/ThemeLayer";
 import { BRAND } from "@/lib/brand";
 

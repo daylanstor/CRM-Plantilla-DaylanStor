@@ -1,5 +1,6 @@
 "use client";
 import BotTestLauncher from "@/components/BotTestLauncher";
+import AssistantLauncher from "@/components/AssistantLauncher";
 import { ThemePicker } from "@/components/ThemeLayer";
 import SaleChime from "@/components/SaleChime";
 import { useEffect, useState } from "react";
@@ -9,7 +10,7 @@ import { NAV_AFTER_CHATS, NAV_GROUPS, NAV_SETTINGS, NAV_TOP, type NavItem } from
 import { sendJson } from "@/lib/api-client";
 
 // Menú lateral agrupado. Los enlaces viven en src/lib/nav.ts (un solo lugar para computadora y celular).
-type Counts = { conversations: number; attention: number; sales: number; metaAds: number; pendingOrders: number; overdueTasks: number; whatsappHandoff: number; userName?: string };
+type Counts = { role?: string; conversations: number; attention: number; sales: number; metaAds: number; pendingOrders: number; overdueTasks: number; whatsappHandoff: number; userName?: string };
 type Item = NavItem;
 
 const chatViews = [
@@ -51,6 +52,7 @@ export default function AppSidebar() {
 
   return <>
   <BotTestLauncher />
+  {counts?.role === "ADMIN" && <AssistantLauncher />}
   <SaleChime />
   {/* Celular: barra inferior tipo app (Inicio · Chats · Menú · Pedidos · Productos) y menú completo en hoja. */}
   <nav className="m-tabbar" aria-label="Navegación del celular">

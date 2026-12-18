@@ -98,3 +98,22 @@ test("whatsapp: clientes con @usuario (sin número) se reciben y se les responde
   assert.equal(inboundName({ username: "@greciatina190" }), "@greciatina190");
   assert.equal(inboundName(undefined), undefined);
 });
+
+test("asistente: herramientas, propuestas y ediciones de ficha", () => {
+  const m = load("../src/lib/asistente-rules.ts");
+  const step = m.parseAgentStep({ decir: "", herramienta: { nombre: "ver_pedidos", args: { estado: "hoy" } } });
+  assert.equal(step.call?.name, "ver_pedidos");
+  assert.equal(m.parseAgentStep({ decir: "hola", herramienta: { nombre: "borrar_todo", args: {} } }).call, null);
+  assert.equal(m.isWriteTool("agregar_a_ficha"), true);
+  assert.equal(m.isWriteTool("leer_chat"), false);
+  const id = "8e2a8354-1111-2222-3333-444455556666";
+  assert.equal(m.describeProposal("agregar_a_ficha", { id: "x", texto: "hola" }), null);
+  const add = m.describeProposal("agregar_a_ficha", { id, texto: "Nueva regla" }, "Jabón");
+  assert.equal(m.applyEntryEdit("Línea 1\n", add), "Línea 1\n\nNueva regla");
+  const rep = m.describeProposal("reemplazar_en_ficha", { id, buscar: "S/ 9", reemplazar: "S/ 10" }, "Jabón");
+  assert.equal(m.applyEntryEdit("Envío S/ 9 en Lima", rep), "Envío S/ 10 en Lima");
+  assert.equal(m.applyEntryEdit("S/ 9 y S/ 9", rep), null);
+  assert.equal(m.applyEntryEdit("nada", rep), null);
+  assert.equal(m.describeProposal("cambiar_modo_chat", { conversationId: id, modo: "ai" })?.args.modo, "AI");
+  assert.equal(m.maskPhones("llamar al +51 986 348 154"), "llamar al ***154");
+});
