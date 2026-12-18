@@ -81,3 +81,12 @@
 @keyframes as-wave{0%,100%{height:10px}50%{height:30px}}
 @keyframes as-blink{0%,100%{opacity:.25}50%{opacity:1}}
 @media(prefers-reduced-motion:reduce){.as-orb i{animation:none!important}}
+/* Celular: botones flotantes solo con ícono para no tapar el contenido. */
+@media(max-width:800px){
+  .as-launcher{bottom:150px;right:12px;padding:4px}
+  .as-launcher .as-launcher-icon{width:44px;height:44px;font-size:20px}
+  .as-launcher-label{display:none}
+  .bot-launcher{padding:4px!important}
+  .bot-launcher .bot-launcher-label{display:none}
+  .bot-launcher .bot-launcher-avatar{width:44px!important;height:44px!important}
+}

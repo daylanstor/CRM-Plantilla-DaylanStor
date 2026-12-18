@@ -251,7 +251,7 @@ export default function AssistantLauncher() {
 
   return <>
     {!open && <button className="as-launcher" onClick={() => setOpen(true)} aria-label="Abrir asistente del CRM">
-      <span className="as-launcher-icon">✨</span><span>Asistente</span>{reviews.length > 0 && <b className="as-badge">{reviews.length}</b>}
+      <span className="as-launcher-icon">✨</span><span className="as-launcher-label">Asistente</span>{reviews.length > 0 && <b className="as-badge">{reviews.length}</b>}
     </button>}
     {open && <div className="as-drawer" role="dialog" aria-label="Asistente del CRM">
       <header className="as-head">
