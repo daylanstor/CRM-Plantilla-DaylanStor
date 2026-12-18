@@ -61,3 +61,23 @@
 .as-input .as-mic.on{background:#ef4444;color:#fff;animation:as-pulse 1.2s ease-in-out infinite}
 @keyframes as-pulse{0%,100%{box-shadow:0 0 0 0 #ef444466}50%{box-shadow:0 0 0 8px #ef444400}}
 @media(prefers-reduced-motion:reduce){.as-input .as-mic.on{animation:none}}
+.as-head .as-talk{width:auto;padding:0 12px;border-radius:99px;font-size:13px;font-weight:750;background:#0f766e;color:#fff}
+.as-head .as-talk.on{background:#ef4444}
+.as-voice{display:flex;flex-direction:column;align-items:center;gap:6px;padding:16px 18px 12px;border-top:1px solid #0d1b2a14;background:linear-gradient(180deg,#f0fdfa,#ffffff);cursor:pointer;text-align:center}
+.as-voice b{font-size:15px}
+.as-voice p{margin:0;min-height:20px;max-height:66px;overflow:hidden;color:#0d1b2a;font-size:15px;line-height:1.35}
+.as-voice small{color:#64748b;font-size:11px}
+.as-orb{display:flex;gap:6px;align-items:center;height:34px}
+.as-orb i{width:10px;height:10px;border-radius:99px;background:#0f766e;transition:height .2s}
+.as-voice.listening .as-orb i{animation:as-wave 1s ease-in-out infinite;background:#ef4444}
+.as-voice.listening .as-orb i:nth-child(2){animation-delay:.15s}
+.as-voice.listening .as-orb i:nth-child(3){animation-delay:.3s}
+.as-voice.thinking .as-orb i{animation:as-blink 1.2s ease-in-out infinite}
+.as-voice.thinking .as-orb i:nth-child(2){animation-delay:.2s}
+.as-voice.thinking .as-orb i:nth-child(3){animation-delay:.4s}
+.as-voice.speaking .as-orb i{animation:as-wave .7s ease-in-out infinite}
+.as-voice.speaking .as-orb i:nth-child(2){animation-delay:.1s}
+.as-voice.speaking .as-orb i:nth-child(3){animation-delay:.2s}
+@keyframes as-wave{0%,100%{height:10px}50%{height:30px}}
+@keyframes as-blink{0%,100%{opacity:.25}50%{opacity:1}}
+@media(prefers-reduced-motion:reduce){.as-orb i{animation:none!important}}

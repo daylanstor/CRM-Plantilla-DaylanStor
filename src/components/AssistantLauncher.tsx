@@ -20,17 +20,29 @@ function makeRecognizer(): Recognizer | null {
   const Ctor = w.SpeechRecognition ?? w.webkitSpeechRecognition;
   return Ctor ? new Ctor() : null;
 }
-function speak(text: string) {
-  if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
-  const clean = text.replace(/\[PROPUESTA\][\s\S]*/, "").replace(/[*_#>`]/g, "").replace(/\p{Extended_Pictographic}/gu, "").trim();
-  if (!clean) return;
-  window.speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(clean.slice(0, 600));
-  u.lang = "es-PE";
-  const voice = window.speechSynthesis.getVoices().find((v) => v.lang.toLowerCase().startsWith("es"));
-  if (voice) u.voice = voice;
-  window.speechSynthesis.speak(u);
+/** Habla y resuelve cuando termina (o a los pocos segundos si el navegador no avisa). */
+function speak(text: string): Promise<void> {
+  return new Promise((resolve) => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return resolve();
+    const clean = text.replace(/\[PROPUESTA\][\s\S]*/, "").replace(/[*_#>`•]/g, "").replace(/\p{Extended_Pictographic}/gu, "").replace(/\s+/g, " ").trim();
+    if (!clean) return resolve();
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(clean.slice(0, 700));
+    u.lang = "es-PE"; u.rate = 1.05;
+    const voices = window.speechSynthesis.getVoices().filter((v) => v.lang.toLowerCase().startsWith("es"));
+    const voice = voices.find((v) => /natural|google|online|neural/i.test(v.name)) ?? voices[0];
+    if (voice) u.voice = voice;
+    const done = () => { window.clearTimeout(guard); resolve(); };
+    const guard = window.setTimeout(done, 4000 + clean.length * 90);
+    u.onend = done; u.onerror = done;
+    window.speechSynthesis.speak(u);
+  });
 }
+// Frases para terminar la conversación y para aprobar o rechazar un cambio por voz.
+const STOP_WORDS = /\b(gracias|listo|ya está|terminar|termina|apágate|apagar|adiós|chau|hasta luego|eso es todo)\b/i;
+const YES_WORDS = /^\s*(s[ií]|dale|ok(ey)?|apru[eé]b[ao](lo)?|aprobado|hazlo|de acuerdo|claro|correcto)\b/i;
+const NO_WORDS = /^\s*(no|nop|desc[aá]rtalo|cancela|mejor no|rechaza)\b/i;
+type Phase = "off" | "listening" | "thinking" | "speaking";
 const IDEAS = ["¿Cómo voy hoy?", "¿Cómo van mis anuncios esta semana?", "Escribe 3 anuncios para el jabón", "Prueba el bot: cliente de Cusco que quiere 1 jabón"];
 const STEP_LABEL: Record<string, string> = { resumen_dia: "revisé el día", buscar_chats: "busqué chats", leer_chat: "leí un chat", ver_pedidos: "vi pedidos",
   ver_anuncios: "revisé anuncios", ver_fichas: "vi las fichas", leer_ficha: "leí una ficha", escribir_anuncios: "escribí anuncios", probar_bot: "probé el bot" };
@@ -46,6 +58,12 @@ export default function AssistantLauncher() {
   const [listening, setListening] = useState(false);
   const [voiceOk, setVoiceOk] = useState(false);
   const [readAloud, setReadAloud] = useState(false);
+  const [phase, setPhase] = useState<Phase>("off");
+  const [live, setLive] = useState("");
+  const talkRef = useRef(false);
+  const turnsRef = useRef<Turn[]>([]);
+  const bubblesRef = useRef<Bubble[]>([]);
+  turnsRef.current = turns; bubblesRef.current = bubbles;
   const [reviews, setReviews] = useState<Review[]>([]);
   const [lastRun, setLastRun] = useState<{ date: string; chats: number; proposals: number } | null>(null);
   const [reviewing, setReviewing] = useState(false);
@@ -63,40 +81,118 @@ export default function AssistantLauncher() {
     window.addEventListener("keydown", onKey);
     return () => { window.removeEventListener("keydown", onKey); window.clearInterval(timer); };
   }, []);
-  useEffect(() => { if (open) loadReviews(); }, [open]);
+  useEffect(() => { if (open) loadReviews(); else stopTalk(); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { sessionStorage.setItem(KEY, JSON.stringify({ turns: turns.slice(-30), bubbles: bubbles.slice(-40) })); list.current?.scrollTo({ top: 1e9, behavior: "smooth" }); }, [turns, bubbles]);
 
-  async function send(value: string) {
+  async function send(value: string): Promise<string> {
     const ask = value.trim();
-    if (!ask || busy) return;
-    const nextTurns: Turn[] = [...turns, { role: "user", text: ask }];
+    if (!ask || (busy && !talkRef.current)) return "";
+    const nextTurns: Turn[] = [...turnsRef.current, { role: "user", text: ask }];
+    turnsRef.current = nextTurns;
     setTurns(nextTurns); setBubbles((b) => [...b, { who: "me", text: ask }]); setText(""); setBusy(true);
     try {
       const res = await fetch("/api/asistente", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ turns: nextTurns }) });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error ?? "No respondió.");
-      setTurns([...nextTurns, ...(data.turns ?? [])]);
+      turnsRef.current = [...nextTurns, ...(data.turns ?? [])];
+      setTurns(turnsRef.current);
       const steps: string[] = data.steps ?? [];
       const said = [...(data.turns ?? [])].reverse().find((t: Turn) => t.role === "assistant");
       setBubbles((b) => [...b,
         ...(steps.length ? [{ who: "info" as const, text: [...new Set(steps.map((s) => STEP_LABEL[s] ?? s))].join(" · ") }] : []),
         data.proposal ? { who: "ai", text: data.proposal.intro, proposal: data.proposal } : { who: "ai", text: said?.text ?? "Listo." }]);
-      if (readAloud) speak(data.proposal ? `${data.proposal.intro} Revisa el cambio y toca Aprobar.` : said?.text ?? "Listo.");
+      const reply = data.proposal ? `${data.proposal.intro} ¿Lo apruebo? Dime sí o no.` : said?.text ?? "Listo.";
+      if (readAloud && !talkRef.current) void speak(reply);
+      return reply;
     } catch (e) {
       setBubbles((b) => [...b, { who: "info", text: `⚠️ ${e instanceof Error ? e.message : "Error"}` }]);
+      return "Tuve un problema para responder. Inténtalo otra vez.";
     } finally { setBusy(false); }
   }
 
-  async function decide(index: number, approve: boolean) {
-    const bubble = bubbles[index];
-    if (!bubble?.proposal || bubble.done) return;
+  async function decide(index: number, approve: boolean): Promise<string> {
+    const bubble = bubblesRef.current[index];
+    if (!bubble?.proposal || bubble.done) return "";
     setBubbles((b) => b.map((x, i) => i === index ? { ...x, done: true } : x));
-    if (!approve) { setTurns((t) => [...t, { role: "user", text: "No apruebo ese cambio." }]); setBubbles((b) => [...b, { who: "info", text: "Cambio descartado." }]); return; }
+    if (!approve) { turnsRef.current = [...turnsRef.current, { role: "user", text: "No apruebo ese cambio." }]; setTurns(turnsRef.current); setBubbles((b) => [...b, { who: "info", text: "Cambio descartado." }]); return "Listo, no hago ese cambio."; }
     const res = await fetch("/api/asistente/aprobar", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: bubble.proposal.name, args: bubble.proposal.args }) });
     const data = await res.json().catch(() => ({}));
     const msg = res.ok ? `✅ ${data.message}` : `⚠️ ${data.error ?? "No se pudo aplicar."}`;
-    setTurns((t) => [...t, { role: "tool", text: `Aprobación del dueño → ${msg}` }]);
+    turnsRef.current = [...turnsRef.current, { role: "tool", text: `Aprobación del dueño → ${msg}` }];
+    setTurns(turnsRef.current);
     setBubbles((b) => [...b, { who: "info", text: msg }]);
+    return res.ok ? `Hecho. ${data.message}` : `No pude aplicarlo: ${data.error ?? "error"}`;
+  }
+
+  /** Escucha una frase. Devuelve el texto, "" si no oyó nada, o null si el micrófono no está disponible. */
+  function listenOnce(): Promise<string | null> {
+    return new Promise((resolve) => {
+      const rec = makeRecognizer();
+      if (!rec) return resolve(null);
+      recognizer.current = rec;
+      rec.lang = "es-PE"; rec.interimResults = true; rec.continuous = false;
+      let finalText = "", fatal = false;
+      rec.onresult = (e) => {
+        let interim = "";
+        for (let i = 0; i < e.results.length; i++) {
+          const r = e.results[i];
+          if (r.isFinal) finalText += r[0].transcript; else interim += r[0].transcript;
+        }
+        setLive((finalText + interim).trim());
+      };
+      rec.onerror = (e) => {
+        if (e.error === "not-allowed" || e.error === "service-not-allowed" || e.error === "audio-capture") {
+          fatal = true;
+          setBubbles((b) => [...b, { who: "info", text: "🎤 Permite el micrófono para este sitio (🔒 junto a la dirección) y vuelve a intentar." }]);
+        }
+      };
+      rec.onend = () => resolve(fatal ? null : finalText.trim());
+      setLive(""); setPhase("listening");
+      try { rec.start(); } catch { resolve(null); }
+    });
+  }
+
+  /** Modo conversación (manos libres): escucha → responde con voz → vuelve a escuchar, hasta "gracias" o "listo". */
+  async function startTalk() {
+    if (talkRef.current) return stopTalk();
+    talkRef.current = true;
+    setPhase("speaking");
+    await speak("Hola, te escucho.");
+    let misses = 0;
+    while (talkRef.current) {
+      const heard = await listenOnce();
+      if (!talkRef.current) break;
+      if (heard === null) break;
+      if (!heard) {
+        if (++misses >= 3) { setPhase("speaking"); await speak("Me quedo en pausa. Toca conversar cuando me necesites."); break; }
+        continue;
+      }
+      misses = 0;
+      setLive(heard);
+      let reply = "";
+      const pendingIndex = bubblesRef.current.map((b, i) => (b.proposal && !b.done ? i : -1)).reduce((a, i) => Math.max(a, i), -1);
+      if (pendingIndex >= 0 && (YES_WORDS.test(heard) || NO_WORDS.test(heard)) && heard.split(/\s+/).length <= 5) {
+        setBubbles((b) => [...b, { who: "me", text: heard }]);
+        setPhase("thinking");
+        reply = await decide(pendingIndex, YES_WORDS.test(heard));
+      } else if (STOP_WORDS.test(heard) && heard.split(/\s+/).length <= 5) {
+        setPhase("speaking"); await speak("Listo, aquí estaré cuando me necesites."); break;
+      } else {
+        setPhase("thinking");
+        reply = await send(heard);
+      }
+      if (!talkRef.current) break;
+      setPhase("speaking");
+      await speak(reply);
+    }
+    talkRef.current = false; setPhase("off"); setLive("");
+  }
+
+  function stopTalk() {
+    talkRef.current = false;
+    recognizer.current?.stop();
+    window.speechSynthesis?.cancel();
+    setPhase("off"); setLive("");
   }
 
   async function decideReview(r: Review, approve: boolean) {
@@ -120,6 +216,7 @@ export default function AssistantLauncher() {
   }
 
   function toggleMic() {
+    if (talkRef.current) return;
     if (listening) { recognizer.current?.stop(); return; }
     const rec = makeRecognizer();
     if (!rec) { setBubbles((b) => [...b, { who: "info", text: "Este navegador no reconoce voz. Usa Chrome (computadora o Android) o Safari en iPhone." }]); return; }
@@ -159,6 +256,7 @@ export default function AssistantLauncher() {
     {open && <div className="as-drawer" role="dialog" aria-label="Asistente del CRM">
       <header className="as-head">
         <div><b>✨ Asistente</b><small>Pídeme lo que necesites del CRM</small></div>
+        {voiceOk && <button onClick={startTalk} title={phase === "off" ? "Conversar por voz (manos libres)" : "Terminar conversación"} className={`as-talk ${phase !== "off" ? "on" : ""}`}>{phase === "off" ? "🎙️ Conversar" : "■ Terminar"}</button>}
         <button onClick={toggleReadAloud} title={readAloud ? "Dejar de leer en voz alta" : "Leer respuestas en voz alta"} aria-pressed={readAloud} className={readAloud ? "on" : ""}>{readAloud ? "🔊" : "🔈"}</button>
         <button onClick={reset} title="Nueva conversación">↺</button>
         <button onClick={() => setOpen(false)} aria-label="Cerrar">✕</button>
@@ -197,6 +295,12 @@ export default function AssistantLauncher() {
         </div>)}
         {busy && <div className="as-msg ai"><p className="as-typing">Trabajando…</p></div>}
       </div>
+      {phase !== "off" && <div className={`as-voice ${phase}`} onClick={stopTalk} role="status" aria-live="polite">
+        <div className="as-orb"><i /><i /><i /></div>
+        <b>{phase === "listening" ? "Te escucho…" : phase === "thinking" ? "Pensando…" : "Hablando…"}</b>
+        <p>{live || (phase === "listening" ? "Habla con normalidad. Di «gracias» o «listo» para terminar." : "")}</p>
+        <small>Toca aquí para terminar</small>
+      </div>}
       <form className="as-input" onSubmit={(e) => { e.preventDefault(); send(text); }}>
         <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder={listening ? "Te escucho… habla ahora" : "Escribe o toca 🎤 y habla"} rows={2}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(text); } }} />
