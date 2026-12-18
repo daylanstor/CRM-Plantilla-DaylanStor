@@ -85,7 +85,7 @@ export default function AssistantLauncher() {
     try {
       const res = await fetch("/api/asistente/revisiones", { method: "POST" });
       const data = await res.json().catch(() => ({}));
-      setBubbles((b) => [...b, { who: "info", text: res.ok ? `Revisé ${data.reviewed} chat(s) de hoy: ${data.proposals} mejora(s) nueva(s).` : `⚠️ ${data.error ?? "No se pudo revisar."}` }]);
+      setBubbles((b) => [...b, { who: "info", text: res.ok ? `Revisé ${data.reviewed} chat(s) de las últimas 24 h: ${data.proposals} mejora(s) nueva(s).` : `⚠️ ${data.error ?? "No se pudo revisar."}` }]);
       await loadReviews();
     } finally { setReviewing(false); }
   }
@@ -106,7 +106,7 @@ export default function AssistantLauncher() {
         <section className="as-reviews">
           <div className="as-reviews-head">
             <b>🌙 Revisión de tu IA {reviews.length > 0 && <em>{reviews.length}</em>}</b>
-            <button onClick={reviewNow} disabled={reviewing}>{reviewing ? "Revisando…" : "Revisar hoy ahora"}</button>
+            <button onClick={reviewNow} disabled={reviewing}>{reviewing ? "Revisando…" : "Revisar ahora"}</button>
           </div>
           {!reviews.length && <small>{lastRun ? `Última revisión ${lastRun.date}: ${lastRun.chats} chat(s), sin mejoras pendientes.` : "Cada noche a las 10 p. m. reviso los chats del día y te dejo mejoras aquí."}</small>}
           {reviews.map((r) => <div key={r.id} className="as-review">

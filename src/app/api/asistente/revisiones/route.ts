@@ -2,8 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/database";
 import { adminOnly } from "@/lib/auth";
 import { aiConfigured } from "@/lib/ai-provider";
-import { limaDate } from "@/lib/lima-time";
-import { runReview } from "@/lib/ai-review";
+import { runReviewLast24h } from "@/lib/ai-review";
 
 // Propuestas de la revisión nocturna de la IA (pendientes de aprobar). POST = "Revisar ahora" los chats de hoy.
 export async function GET(request: Request) {
@@ -19,7 +18,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const denied = await adminOnly(request); if (denied) return denied;
   if (!aiConfigured()) return NextResponse.json({ error: "La IA no está configurada en el CRM." }, { status: 400 });
-  const result = await runReview(limaDate());
+  const result = await runReviewLast24h();
   return NextResponse.json(result);
 }
 

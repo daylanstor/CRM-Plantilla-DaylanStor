@@ -21,20 +21,25 @@ export async function processNightlyReview() {
   const limaHour = (new Date().getUTCHours() + 19) % 24;
   if (limaHour < REVIEW_HOUR || !aiConfigured()) return 0;
   const today = limaDate();
-  const claimed = await db()`INSERT INTO assistant_review_runs (review_date) VALUES (${today}::date) ON CONFLICT DO NOTHING RETURNING review_date`;
+  const claimed = await db()`INSERT INTO assistant_review_runs (review_date, nightly_at) VALUES (${today}::date, now())
+    ON CONFLICT (review_date) DO UPDATE SET nightly_at = now() WHERE assistant_review_runs.nightly_at IS NULL RETURNING review_date`;
   if (!claimed.length) return 0;
-  const result = await runReview(today);
+  const start = limaStart(today);
+  const result = await runReview(today, start, new Date(Date.parse(start) + 86_400_000).toISOString());
   if (result.proposals) await sendPush("ADVISOR", { title: "✨ Revisión de tu IA", body: `${result.proposals} mejora(s) para aprobar en el Asistente.`, url: "/?asistente=1", tag: "asistente-review" });
   return result.proposals;
 }
 
-/** Revisa los chats del día indicado. Se puede llamar a mano ("Revisar ahora") desde el Asistente. */
-export async function runReview(date: string) {
+/** Revisa los chats entre "from" y "to" (la nocturna: el día; "Revisar ahora": las últimas 24 h). Guarda con la fecha "date". */
+export async function runReviewLast24h() {
+  return runReview(limaDate(), new Date(Date.now() - 86_400_000).toISOString(), new Date().toISOString());
+}
+
+export async function runReview(date: string, from: string, to: string) {
   const sql = db();
-  const start = limaStart(date);
   const chats = await sql`SELECT c.id::text AS id, c.interest_product AS product, COUNT(m.id)::int AS n
-    FROM conversations c JOIN messages m ON m.conversation_id = c.id AND m.created_at >= ${start}::timestamptz AND m.created_at < ${start}::timestamptz + interval '1 day'
-    WHERE EXISTS (SELECT 1 FROM messages a WHERE a.conversation_id = c.id AND a.sender = 'AI' AND a.created_at >= ${start}::timestamptz AND a.created_at < ${start}::timestamptz + interval '1 day')
+    FROM conversations c JOIN messages m ON m.conversation_id = c.id AND m.created_at >= ${from}::timestamptz AND m.created_at < ${to}::timestamptz
+    WHERE EXISTS (SELECT 1 FROM messages a WHERE a.conversation_id = c.id AND a.sender = 'AI' AND a.created_at >= ${from}::timestamptz AND a.created_at < ${to}::timestamptz)
     GROUP BY c.id HAVING COUNT(m.id) >= 4 ORDER BY COUNT(m.id) DESC LIMIT ${MAX_CHATS}`;
   const pending = await sql`SELECT proposal FROM assistant_reviews WHERE status = 'PENDING' OR created_at > now() - interval '14 days'`;
   const known: { id: string; rule: string }[] = pending.map((p) => ({ id: String(p.proposal?.args?.id ?? ""), rule: String(p.proposal?.args?.texto ?? "") }));
@@ -48,7 +53,7 @@ export async function runReview(date: string) {
       AND niche IS NOT DISTINCT FROM ${product.niche ?? null} ORDER BY updated_at DESC LIMIT 3`;
     const guides: ReviewGuide[] = [product, ...others].map((g) => ({ id: String(g.id), title: String(g.title), content: String(g.content ?? "") }));
     const msgs = await sql`SELECT direction, sender, content_type AS tipo, left(coalesce(body,''), 500) AS texto FROM messages
-      WHERE conversation_id=${chat.id} AND created_at < ${start}::timestamptz + interval '1 day' ORDER BY created_at DESC LIMIT 40`;
+      WHERE conversation_id=${chat.id} AND created_at < ${to}::timestamptz ORDER BY created_at DESC LIMIT 40`;
     const transcript = msgs.reverse().map((m) => `${m.direction === "INBOUND" ? "CLIENTE" : m.sender === "AI" ? "IA" : "TIENDA"}: ${m.tipo !== "text" && !m.texto ? `[${m.tipo}]` : m.texto}`).join("\n");
     reviewed++;
     try {
