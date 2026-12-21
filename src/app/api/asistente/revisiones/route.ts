@@ -11,7 +11,7 @@ export async function GET(request: Request) {
       ct.display_name AS customer
     FROM assistant_reviews r LEFT JOIN conversations c ON c.id = r.conversation_id LEFT JOIN contacts ct ON ct.id = c.contact_id
     WHERE r.status='PENDING' ORDER BY r.created_at DESC LIMIT 20`;
-  const [run] = await db()`SELECT review_date::text AS date, chats, proposals FROM assistant_review_runs ORDER BY review_date DESC LIMIT 1`;
+  const [run] = await db()`SELECT review_date::text AS date, chats, proposals, skipped_toys AS "skippedToys", skipped_no_product AS "skippedNoProduct" FROM assistant_review_runs ORDER BY review_date DESC LIMIT 1`;
   return NextResponse.json({ reviews: rows, lastRun: run ?? null });
 }
 

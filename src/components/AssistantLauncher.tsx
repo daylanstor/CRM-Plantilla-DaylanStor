@@ -65,7 +65,7 @@ export default function AssistantLauncher() {
   const bubblesRef = useRef<Bubble[]>([]);
   turnsRef.current = turns; bubblesRef.current = bubbles;
   const [reviews, setReviews] = useState<Review[]>([]);
-  const [lastRun, setLastRun] = useState<{ date: string; chats: number; proposals: number } | null>(null);
+  const [lastRun, setLastRun] = useState<{ date: string; chats: number; proposals: number; skippedToys?: number; skippedNoProduct?: number } | null>(null);
   const [reviewing, setReviewing] = useState(false);
   const loadReviews = () => fetch("/api/asistente/revisiones", { cache: "no-store" }).then((r) => r.ok ? r.json() : null)
     .then((d) => { if (d) { setReviews(d.reviews ?? []); setLastRun(d.lastRun ?? null); } }).catch(() => {});
@@ -210,7 +210,7 @@ export default function AssistantLauncher() {
     try {
       const res = await fetch("/api/asistente/revisiones", { method: "POST" });
       const data = await res.json().catch(() => ({}));
-      setBubbles((b) => [...b, { who: "info", text: res.ok ? `Revisé ${data.reviewed} chat(s) de las últimas 24 h: ${data.proposals} mejora(s) nueva(s).` : `⚠️ ${data.error ?? "No se pudo revisar."}` }]);
+      setBubbles((b) => [...b, { who: "info", text: res.ok ? `Revisé ${data.reviewed} chat(s) de las últimas 24 h: ${data.proposals} mejora(s) nueva(s).${data.skippedToys ? ` (${data.skippedToys} de juguetes no se revisan.)` : ""}` : `⚠️ ${data.error ?? "No se pudo revisar."}` }]);
       await loadReviews();
     } finally { setReviewing(false); }
   }
@@ -267,7 +267,7 @@ export default function AssistantLauncher() {
             <b>🌙 Revisión de tu IA {reviews.length > 0 && <em>{reviews.length}</em>}</b>
             <button onClick={reviewNow} disabled={reviewing}>{reviewing ? "Revisando…" : "Revisar ahora"}</button>
           </div>
-          {!reviews.length && <small>{lastRun ? `Última revisión ${lastRun.date}: ${lastRun.chats} chat(s), sin mejoras pendientes.` : "Cada noche a las 10 p. m. reviso los chats del día y te dejo mejoras aquí."}</small>}
+          {!reviews.length && <small>{lastRun ? `Última revisión ${lastRun.date}: ${lastRun.chats} chat(s) revisado(s), sin mejoras pendientes.${lastRun.skippedToys ? ` ${lastRun.skippedToys} de juguetes no se revisan (su vendedor queda igual).` : ""}${lastRun.skippedNoProduct ? ` ${lastRun.skippedNoProduct} sin producto definido.` : ""}` : "Cada noche a las 10 p. m. reviso los chats del día y te dejo mejoras aquí."}</small>}
           {reviews.map((r) => <div key={r.id} className="as-review">
             <p><b>{r.problem}</b>{r.customer ? <span> · chat de {r.customer}</span> : null}</p>
             {r.example && <q>{r.example}</q>}

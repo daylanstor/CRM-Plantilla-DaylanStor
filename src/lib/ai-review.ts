@@ -40,15 +40,17 @@ export async function runReview(date: string, from: string, to: string) {
   const chats = await sql`SELECT c.id::text AS id, c.interest_product AS product, COUNT(m.id)::int AS n
     FROM conversations c JOIN messages m ON m.conversation_id = c.id AND m.created_at >= ${from}::timestamptz AND m.created_at < ${to}::timestamptz
     WHERE EXISTS (SELECT 1 FROM messages a WHERE a.conversation_id = c.id AND a.sender = 'AI' AND a.created_at >= ${from}::timestamptz AND a.created_at < ${to}::timestamptz)
-    GROUP BY c.id HAVING COUNT(m.id) >= 4 ORDER BY COUNT(m.id) DESC LIMIT ${MAX_CHATS}`;
+    GROUP BY c.id HAVING COUNT(m.id) >= 4 ORDER BY COUNT(m.id) DESC LIMIT 80`;
   const pending = await sql`SELECT proposal FROM assistant_reviews WHERE status = 'PENDING' OR created_at > now() - interval '14 days'`;
   const known: { id: string; rule: string }[] = pending.map((p) => ({ id: String(p.proposal?.args?.id ?? ""), rule: String(p.proposal?.args?.texto ?? "") }));
-  let saved = 0, reviewed = 0;
+  let saved = 0, reviewed = 0, skippedToys = 0, skippedNoProduct = 0;
+  // Se miran hasta 80 chats del periodo: los de juguetes se saltan sin ocupar cupo; se revisan hasta MAX_CHATS.
   for (const chat of chats) {
-    if (saved >= MAX_PROPOSALS) break;
+    if (saved >= MAX_PROPOSALS || reviewed >= MAX_CHATS) break;
     const [product] = chat.product ? await sql`SELECT id::text AS id, title, content, niche FROM knowledge_entries
       WHERE category='PRODUCTO' AND status='APPROVED' AND title=${String(chat.product)} LIMIT 1` : [];
-    if (!product || promosAllowed(product.niche)) continue;
+    if (!product) { skippedNoProduct++; continue; }
+    if (promosAllowed(product.niche)) { skippedToys++; continue; }
     const others = await sql`SELECT id::text AS id, title, content FROM knowledge_entries WHERE status='APPROVED' AND category<>'PRODUCTO'
       AND niche IS NOT DISTINCT FROM ${product.niche ?? null} ORDER BY updated_at DESC LIMIT 3`;
     const guides: ReviewGuide[] = [product, ...others].map((g) => ({ id: String(g.id), title: String(g.title), content: String(g.content ?? "") }));
@@ -73,8 +75,10 @@ export async function runReview(date: string, from: string, to: string) {
       console.error("[revision-ia]", e instanceof Error ? e.message.slice(0, 160) : "error");
     }
   }
-  await sql`INSERT INTO assistant_review_runs (review_date, chats, proposals) VALUES (${date}::date, ${reviewed}, ${saved})
-    ON CONFLICT (review_date) DO UPDATE SET chats = assistant_review_runs.chats + ${reviewed}, proposals = assistant_review_runs.proposals + ${saved}`;
-  console.log("[revision-ia]", JSON.stringify({ date, reviewed, saved }));
-  return { reviewed, proposals: saved };
+  await sql`INSERT INTO assistant_review_runs (review_date, chats, proposals, skipped_toys, skipped_no_product)
+    VALUES (${date}::date, ${reviewed}, ${saved}, ${skippedToys}, ${skippedNoProduct})
+    ON CONFLICT (review_date) DO UPDATE SET chats = assistant_review_runs.chats + ${reviewed}, proposals = assistant_review_runs.proposals + ${saved},
+      skipped_toys = ${skippedToys}, skipped_no_product = ${skippedNoProduct}`;
+  console.log("[revision-ia]", JSON.stringify({ date, reviewed, saved, skippedToys, skippedNoProduct }));
+  return { reviewed, proposals: saved, skippedToys, skippedNoProduct };
 }
