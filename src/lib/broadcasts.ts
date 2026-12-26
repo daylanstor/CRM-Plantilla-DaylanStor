@@ -2,6 +2,7 @@ import { db } from "@/lib/database";
 import { decideFreeSend } from "@/lib/whatsapp-pricing";
 import { checkFreeSend } from "@/lib/free-send";
 import { persistOutboundMessage } from "@/lib/conversations";
+import { lineForRecipient } from "@/lib/wa-lines";
 import { isYcloudTemplateApproved, sendYcloudImage, sendYcloudTemplate, sendYcloudText, sendYcloudVideo } from "@/lib/ycloud";
 import { isQuietHourLima, shortProductName } from "@/lib/followup-steps";
 import { fillRompevisto, isVideoUrl } from "@/lib/rompevistos-rules";
@@ -118,8 +119,9 @@ export async function processBroadcasts() {
           await persistOutboundMessage({ conversationId, ycloudMessageId: message.id, body, sender: "HUMAN", payload: message.payload });
         }
       } else {
-        const key = `${b.templateName}/${b.templateLanguage}`;
-        if (!approved.has(key)) approved.set(key, await isYcloudTemplateApproved(String(b.templateName), String(b.templateLanguage)));
+        const line = await lineForRecipient(phone);
+        const key = `${line?.phone ?? ""}/${b.templateName}/${b.templateLanguage}`;
+        if (!approved.has(key)) approved.set(key, await isYcloudTemplateApproved(String(b.templateName), String(b.templateLanguage), phone));
         if (!approved.get(key)) { await mark("FAILED", "Meta no tiene aprobada la plantilla."); continue; }
         const param = b.templateParam === "NOMBRE" ? (name || "cliente") : b.templateParam === "PRODUCTO" ? (product || "nuestros productos") : null;
         const message = await sendYcloudTemplate({ to: phone, name: String(b.templateName), language: String(b.templateLanguage),

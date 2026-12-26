@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useState } from "react";
 import AppSidebar from "@/components/AppSidebar";
 import { sendJson } from "@/lib/api-client";
 import PushToggle from "@/components/PushToggle";
+import WhatsappLinesPanel from "@/components/WhatsappLinesPanel";
 
 type TgLink = { chatId: string; telegramName: string | null; userName: string; createdAt: string };
 type User = { id: string; name: string; email: string; role: "ADMIN" | "ADVISOR"; active: boolean; createdAt: string };
@@ -27,6 +28,7 @@ export default function SettingsWorkspace() {
   async function logout() { await sendJson("/api/auth/logout"); window.location.assign("/login"); }
   return <main className="app-shell"><AppSidebar/><section className="crm-page settings-page"><header className="module-head"><div><p>ADMINISTRACIÓN</p><h1>Configuración</h1><span>Cuenta, conexiones y acceso del equipo al CRM.</span></div><button className="primary-button" onClick={() => void logout()}>Cerrar sesión</button></header>
     {settings && <section className="settings-grid"><article className="settings-card"><p>USUARIO ACTIVO</p><h2>{settings.user.name}</h2><span>{settings.user.email}</span><b>{settings.user.role === "ADMIN" ? "Administrador" : "Asesor"}</b></article><article className="settings-card"><p>CONEXIONES</p>{Object.entries(settings.connections).map(([key, online]) => <div className="connection-row" key={key}><span>{labels[key]}</span><b className={online ? "ok" : "pending"}>{online ? "Configurado" : "Pendiente"}</b></div>)}</article></section>}
+    {isAdmin && <WhatsappLinesPanel />}
     <section className="settings-users"><header><div><p>CELULAR</p><h2>🔔 Notificaciones</h2><span>Actívalas en cada celular o computadora donde quieras recibir avisos.</span></div></header><PushToggle /></section>
     {tg && <section className="settings-users"><header><div><p>TELEGRAM</p><h2>✈️ Confirmar Yapes desde Telegram</h2><span>Cuando un cliente de provincia manda su captura, te llega a Telegram con botones: “✅ Llegó” o “❌ No llegó”. Después escribes la guía de Shalom, revisas el mensaje y lo envías al cliente.</span></div></header>
       {!tg.ready ? <p className="send-error">Falta el token del bot: crea el bot con @BotFather en Telegram y pega el token en EasyPanel → Environment como <b>TELEGRAM_BOT_TOKEN</b>.</p> : <>

@@ -3,6 +3,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { markWebhookFailed, markWebhookProcessed, persistBusinessAppMessage, persistInboundMessage, persistOutboundStatus, recordWhatsappPricing, registerWebhookEvent } from "@/lib/conversations";
 import { isAiTestPhone, isExplicitTestPhone } from "@/lib/ai";
 import { showYcloudTyping } from "@/lib/ycloud";
+import { lineForSignature, listLines } from "@/lib/wa-lines";
+import { linePhone } from "@/lib/wa-lines-rules";
 import { checkFreeSend } from "@/lib/free-send";
 import { notify } from "@/lib/push";
 import { inboundName, inboundSender } from "@/lib/wa-recipient";
@@ -16,10 +18,11 @@ function validSignature(rawBody: string, header: string, secret: string) {
 
 export async function POST(request: NextRequest) {
   const rawBody = await request.text();
-  const secret = process.env.YCLOUD_WEBHOOK_SECRET;
-  if (!secret) return NextResponse.json({ error: "Webhook no configurado" }, { status: 503 });
+  // Cada cuenta de YCloud firma con su propio secreto: se prueba el de cada número conectado.
+  if (!(await listLines()).some((line) => line.webhookSecret)) return NextResponse.json({ error: "Webhook no configurado" }, { status: 503 });
   const signature = request.headers.get("ycloud-signature");
-  if (!signature || !validSignature(rawBody, signature, secret)) return NextResponse.json({ error: "Firma inválida" }, { status: 401 });
+  const line = signature ? await lineForSignature((secret) => validSignature(rawBody, signature, secret)) : null;
+  if (!line) return NextResponse.json({ error: "Firma inválida" }, { status: 401 });
   let eventId: string | undefined;
   try {
     const payload = JSON.parse(rawBody) as Record<string, any> & { id?: string; type?: string };
@@ -41,7 +44,9 @@ export async function POST(request: NextRequest) {
           : locationUrl ? `📍 Ubicación: ${[location.name, location.address].filter(Boolean).join(" · ").slice(0, 200) || "compartida"} ${locationUrl}`
           : media?.caption || `[${message.type === "image" ? "Imagen recibida" : message.type === "audio" ? "Audio recibido" : `${message.type ?? "Archivo"} recibido`}]`;
         if (!text) throw new Error("El mensaje entrante no contiene contenido legible.");
-        const saved = await persistInboundMessage({ id: message.id, from: sender, name: inboundName(message.customerProfile), text, contentType: message.type ?? "unknown", mediaUrl: media?.link ?? null, referral: message.referral, sentAt: message.sendTime, payload }, isAiTestPhone(message.from),
+        // Número del negocio al que escribió (para responder desde ese mismo número).
+        const businessPhone = linePhone(message.to) || line.phone;
+        const saved = await persistInboundMessage({ id: message.id, from: sender, name: inboundName(message.customerProfile), text, contentType: message.type ?? "unknown", mediaUrl: media?.link ?? null, referral: message.referral, to: businessPhone, sentAt: message.sendTime, payload }, isAiTestPhone(message.from),
           // La IA solo atiende chats que llegaron por un anuncio de Meta (el número de prueba explícito siempre, para probar).
           { requireAdSource: process.env.AI_ONLY_META_ADS !== "false" && !isExplicitTestPhone(sender) });
         // Aviso al celular: chat nuevo, o mensaje en un chat que atiende una persona (la IA no responde ahí).
@@ -54,7 +59,7 @@ export async function POST(request: NextRequest) {
         // Si la respuesta no saldría por tener costo, no se muestra "escribiendo…" para no crear expectativa.
         if (saved.aiWillReply) void (async () => {
           const cost = process.env.ONLY_FREE_MESSAGES === "false" ? { free: true } : await checkFreeSend(saved.conversationId, "service").catch(() => ({ free: false }));
-          if (cost.free) await showYcloudTyping(message.id);
+          if (cost.free) await showYcloudTyping(message.id, businessPhone);
         })();
       }
     }

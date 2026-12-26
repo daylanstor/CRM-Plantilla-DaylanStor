@@ -36,12 +36,12 @@ async function claimJob(): Promise<ClaimedJob | null> {
 
 async function stillCurrent(job: ClaimedJob) {
   const rows = await db()`SELECT job.generation, job.status, conversation.automation_mode AS mode,
-    contact.whatsapp_phone AS phone FROM ai_response_jobs job
+    contact.whatsapp_phone AS phone, conversation.business_phone AS "businessPhone" FROM ai_response_jobs job
     JOIN conversations conversation ON conversation.id=job.conversation_id
     JOIN contacts contact ON contact.id=conversation.contact_id WHERE job.conversation_id=${job.conversationId}`;
   return rows[0] && Number(rows[0].generation) === job.generation && rows[0].status === "PROCESSING" &&
     ["AI", "ESCALATED"].includes(String(rows[0].mode)) && isAiTestPhone(String(rows[0].phone))
-      ? { phone: String(rows[0].phone), mode: String(rows[0].mode) } : null;
+      ? { phone: String(rows[0].phone), mode: String(rows[0].mode), businessPhone: rows[0].businessPhone ? String(rows[0].businessPhone) : null } : null;
 }
 
 // Espera (como máximo maxMs) a que WhatsApp confirme la entrega o el fallo de un mensaje enviado.
@@ -131,7 +131,7 @@ export async function processNextAiJob() {
       }
     }
     // "Escribiendo…" en el WhatsApp del cliente hasta que salga la respuesta.
-    if (latest.ycloudId) stopTyping = keepYcloudTyping(String(latest.ycloudId));
+    if (latest.ycloudId) stopTyping = keepYcloudTyping(String(latest.ycloudId), current.businessPhone);
     // Un mensaje "no soportado" (p. ej. botones de anuncios nuevos) no trae texto: se trata como un saludo.
     const batch = inbound.map((item) => String(item.contentType) === "unsupported" ? UNSUPPORTED_TEXT : String(item.body ?? "")).join("\n");
     const catalogTitles = current.mode === "ESCALATED" ? await db()`SELECT title FROM knowledge_entries WHERE status='APPROVED' AND category='PRODUCTO'` : [];

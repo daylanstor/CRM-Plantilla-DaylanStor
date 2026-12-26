@@ -61,7 +61,7 @@ export async function processFollowups() {
     // Promociones: solo salen si Meta ya aprobó esa plantilla (se consulta a YCloud) y no se apagaron con
     // FOLLOWUP_PROMOS_ENABLED=false. Si aún no está aprobada, se salta sin consumir el paso.
     if (next.template && (process.env.FOLLOWUP_PROMOS_ENABLED === "false"
-      || !(await isYcloudTemplateApproved(next.template, process.env.FOLLOWUP_TEMPLATE_LANGUAGE || "es")))) continue;
+      || !(await isYcloudTemplateApproved(next.template, process.env.FOLLOWUP_TEMPLATE_LANGUAGE || "es", String(row.phone))))) continue;
     // Solo si es gratis (ventana de anuncio o dentro de las 24 h con mensajes gratis disponibles); si no, se espera.
     if (process.env.ONLY_FREE_MESSAGES !== "false" && !(await checkFreeSend(String(row.id), next.template ? "template" : "service")).free) continue;
     // Se reserva el paso antes de enviar para que nunca salga dos veces.

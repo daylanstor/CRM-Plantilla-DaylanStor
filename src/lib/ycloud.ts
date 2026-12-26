@@ -1,17 +1,19 @@
 import { recipientOf } from "@/lib/wa-recipient";
 import { db } from "@/lib/database";
+import { lineByPhone, lineForRecipient, type WaLine } from "@/lib/wa-lines";
 
 // WhatsApp a veces no alcanza a descargar la foto o el video desde nuestro servidor ("did not respond back in time").
 // Por eso los archivos se suben una vez a YCloud y se envían por id (válido 30 días; se renueva a los 25).
 // Si la subida falla, se envía por enlace como antes.
 const MEDIA_LIMIT = { image: 5 * 1024 * 1024, video: 16 * 1024 * 1024 };
-async function mediaRef(link: string, kind: "image" | "video"): Promise<{ id: string } | { link: string }> {
+async function mediaRef(link: string, kind: "image" | "video", line: WaLine): Promise<{ id: string } | { link: string }> {
+  // Cada cuenta de YCloud tiene sus propios archivos: la línea principal usa el enlace como clave; las demás, "número|enlace".
+  const cacheKey = line.main ? link : `${line.phone}|${link}`;
   try {
-    const cached = await db()`SELECT media_id AS "mediaId" FROM whatsapp_media_cache WHERE url=${link} AND uploaded_at > now() - interval '25 days' LIMIT 1`;
+    const cached = await db()`SELECT media_id AS "mediaId" FROM whatsapp_media_cache WHERE url=${cacheKey} AND uploaded_at > now() - interval '25 days' LIMIT 1`;
     if (cached[0]?.mediaId) return { id: String(cached[0].mediaId) };
-    const apiKey = process.env.YCLOUD_API_KEY;
-    const from = process.env.YCLOUD_WHATSAPP_NUMBER;
-    if (!apiKey || !from) return { link };
+    const apiKey = line.apiKey;
+    const from = line.phone;
     const file = await fetch(link, { signal: AbortSignal.timeout(20000) });
     const mimeType = (file.headers.get("content-type") ?? "").split(";")[0].trim();
     if (!file.ok || !mimeType.startsWith(`${kind}/`)) return { link };
@@ -26,7 +28,7 @@ async function mediaRef(link: string, kind: "image" | "video"): Promise<{ id: st
       console.error("[ycloud-media] No se pudo subir", kind, `HTTP ${upload.status}`);
       return { link };
     }
-    await db()`INSERT INTO whatsapp_media_cache(url, media_id) VALUES (${link}, ${payload.id})
+    await db()`INSERT INTO whatsapp_media_cache(url, media_id) VALUES (${cacheKey}, ${payload.id})
       ON CONFLICT (url) DO UPDATE SET media_id=EXCLUDED.media_id, uploaded_at=now()`;
     return { id: payload.id };
   } catch (error) {
@@ -36,12 +38,12 @@ async function mediaRef(link: string, kind: "image" | "video"): Promise<{ id: st
 }
 
 /** Si WhatsApp no pudo entregar un archivo enviado por id, se olvida el id para volver a subirlo. */
-export async function forgetMediaId(link: string) { await db()`DELETE FROM whatsapp_media_cache WHERE url=${link}`.catch(() => {}); }
+export async function forgetMediaId(link: string) { await db()`DELETE FROM whatsapp_media_cache WHERE url=${link} OR url LIKE ${"%|" + link}`.catch(() => {}); }
 
 export async function sendYcloudText(input: { to: string; body: string }) {
-  const apiKey = process.env.YCLOUD_API_KEY;
-  const from = process.env.YCLOUD_WHATSAPP_NUMBER;
-  if (!apiKey || !from) throw new Error("Faltan las credenciales de YCloud.");
+  const line = await lineForRecipient(input.to);
+  if (!line) throw new Error("Faltan las credenciales de YCloud.");
+  const apiKey = line.apiKey, from = `+${line.phone}`;
   const response = await fetch("https://api.ycloud.com/v2/whatsapp/messages", { method: "POST", headers: { "Content-Type": "application/json", "X-API-Key": apiKey }, body: JSON.stringify({ from, ...recipientOf(input.to), type: "text", text: { body: input.body, preview_url: true } }) });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error("YCloud rechazó el envío.");
@@ -52,9 +54,9 @@ export async function sendYcloudText(input: { to: string; body: string }) {
 
 // Plantilla aprobada por Meta con imagen en la cabecera y variables en el cuerpo (necesaria fuera de la ventana de 24 h).
 export async function sendYcloudTemplate(input: { to: string; name: string; language: string; imageLink?: string; bodyParams?: string[] }) {
-  const apiKey = process.env.YCLOUD_API_KEY;
-  const from = process.env.YCLOUD_WHATSAPP_NUMBER;
-  if (!apiKey || !from) throw new Error("Faltan las credenciales de YCloud.");
+  const line = await lineForRecipient(input.to);
+  if (!line) throw new Error("Faltan las credenciales de YCloud.");
+  const apiKey = line.apiKey, from = `+${line.phone}`;
   const components = [
     ...(input.imageLink ? [{ type: "header", parameters: [{ type: "image", image: { link: input.imageLink } }] }] : []),
     ...(input.bodyParams?.length ? [{ type: "body", parameters: input.bodyParams.map((text) => ({ type: "text", text })) }] : []),
@@ -71,30 +73,33 @@ export async function sendYcloudTemplate(input: { to: string; name: string; lang
 
 // ¿Meta ya aprobó la plantilla? Se consulta a YCloud y se guarda en memoria (aprobada: 6 h; otro estado: 15 min).
 const templateStatusCache = new Map<string, { approved: boolean; until: number }>();
-let cachedWabaId: string | null = null;
+const cachedWabaIds = new Map<string, string | null>();
 
-async function ycloudWabaId(apiKey: string) {
-  if (process.env.YCLOUD_WABA_ID) return process.env.YCLOUD_WABA_ID;
-  if (cachedWabaId) return cachedWabaId;
+async function ycloudWabaId(line: WaLine) {
+  if (line.main && process.env.YCLOUD_WABA_ID) return process.env.YCLOUD_WABA_ID;
+  if (cachedWabaIds.has(line.phone)) return cachedWabaIds.get(line.phone) ?? null;
+  const apiKey = line.apiKey;
   const response = await fetch("https://api.ycloud.com/v2/whatsapp/phoneNumbers?limit=100", { headers: { "X-API-Key": apiKey }, signal: AbortSignal.timeout(10000) });
   if (!response.ok) return null;
   const payload = await response.json().catch(() => ({}));
   const items: Array<{ phoneNumber?: string; wabaId?: string }> = Array.isArray(payload?.items) ? payload.items : [];
-  const from = (process.env.YCLOUD_WHATSAPP_NUMBER ?? "").replace(/\D/g, "");
-  const match = items.find((item) => String(item.phoneNumber ?? "").replace(/\D/g, "") === from) ?? items[0];
-  cachedWabaId = typeof match?.wabaId === "string" ? match.wabaId : null;
-  return cachedWabaId;
+  const match = items.find((item) => String(item.phoneNumber ?? "").replace(/\D/g, "") === line.phone) ?? items[0];
+  const wabaId = typeof match?.wabaId === "string" ? match.wabaId : null;
+  cachedWabaIds.set(line.phone, wabaId);
+  return wabaId;
 }
 
-export async function isYcloudTemplateApproved(name: string, language: string) {
-  const apiKey = process.env.YCLOUD_API_KEY;
-  if (!apiKey) return false;
-  const key = `${name}/${language}`;
+/** ¿Meta aprobó la plantilla en la cuenta del número que le escribe a este cliente? (sin cliente: número principal). */
+export async function isYcloudTemplateApproved(name: string, language: string, customer?: string) {
+  const line = customer ? await lineForRecipient(customer) : await lineByPhone(null);
+  if (!line) return false;
+  const apiKey = line.apiKey;
+  const key = `${line.phone}/${name}/${language}`;
   const cached = templateStatusCache.get(key);
   if (cached && cached.until > Date.now()) return cached.approved;
   let approved = false;
   try {
-    const wabaId = await ycloudWabaId(apiKey);
+    const wabaId = await ycloudWabaId(line);
     if (wabaId) {
       const response = await fetch(`https://api.ycloud.com/v2/whatsapp/templates/${encodeURIComponent(wabaId)}/${encodeURIComponent(name)}/${encodeURIComponent(language)}`,
         { headers: { "X-API-Key": apiKey }, signal: AbortSignal.timeout(10000) });
@@ -108,8 +113,8 @@ export async function isYcloudTemplateApproved(name: string, language: string) {
 
 // Marca el mensaje como leído y muestra "escribiendo…" al cliente. WhatsApp lo quita al responder o a los 25 s.
 // Es solo visual: si falla, no debe frenar la respuesta.
-export async function showYcloudTyping(inboundMessageId: string) {
-  const apiKey = process.env.YCLOUD_API_KEY;
+export async function showYcloudTyping(inboundMessageId: string, businessPhone?: string | null) {
+  const apiKey = (await lineByPhone(businessPhone))?.apiKey;
   if (!apiKey || !inboundMessageId) return false;
   try {
     const response = await fetch(`https://api.ycloud.com/v2/whatsapp/inboundMessages/${encodeURIComponent(inboundMessageId)}/typing`,
@@ -121,17 +126,17 @@ export async function showYcloudTyping(inboundMessageId: string) {
 }
 
 // Mantiene "escribiendo…" visible mientras la IA prepara y envía la respuesta (se renueva antes de los 25 s).
-export function keepYcloudTyping(inboundMessageId: string) {
-  void showYcloudTyping(inboundMessageId);
-  const timer = setInterval(() => void showYcloudTyping(inboundMessageId), 20000);
+export function keepYcloudTyping(inboundMessageId: string, businessPhone?: string | null) {
+  void showYcloudTyping(inboundMessageId, businessPhone);
+  const timer = setInterval(() => void showYcloudTyping(inboundMessageId, businessPhone), 20000);
   return () => clearInterval(timer);
 }
 
 export async function sendYcloudImage(input: { to: string; link: string; caption?: string; byLink?: boolean }) {
-  const apiKey = process.env.YCLOUD_API_KEY;
-  const from = process.env.YCLOUD_WHATSAPP_NUMBER;
-  if (!apiKey || !from) throw new Error("Faltan las credenciales de YCloud.");
-  const ref = input.byLink ? { link: input.link } : await mediaRef(input.link, "image");
+  const line = await lineForRecipient(input.to);
+  if (!line) throw new Error("Faltan las credenciales de YCloud.");
+  const apiKey = line.apiKey, from = `+${line.phone}`;
+  const ref = input.byLink ? { link: input.link } : await mediaRef(input.link, "image", line);
   const response = await fetch("https://api.ycloud.com/v2/whatsapp/messages", { method: "POST", headers: { "Content-Type": "application/json", "X-API-Key": apiKey }, body: JSON.stringify({ from, ...recipientOf(input.to), type: "image", image: { ...ref, ...(input.caption ? { caption: input.caption } : {}) } }), signal: AbortSignal.timeout(20000) });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(`YCloud rechazó la imagen (HTTP ${response.status}, código ${String(payload?.error?.code ?? "desconocido")}).`);
@@ -141,10 +146,10 @@ export async function sendYcloudImage(input: { to: string; link: string; caption
 }
 
 export async function sendYcloudVideo(input: { to: string; link: string; caption?: string; byLink?: boolean }) {
-  const apiKey = process.env.YCLOUD_API_KEY;
-  const from = process.env.YCLOUD_WHATSAPP_NUMBER;
-  if (!apiKey || !from) throw new Error("Faltan las credenciales de YCloud.");
-  const ref = input.byLink ? { link: input.link } : await mediaRef(input.link, "video");
+  const line = await lineForRecipient(input.to);
+  if (!line) throw new Error("Faltan las credenciales de YCloud.");
+  const apiKey = line.apiKey, from = `+${line.phone}`;
+  const ref = input.byLink ? { link: input.link } : await mediaRef(input.link, "video", line);
   const response = await fetch("https://api.ycloud.com/v2/whatsapp/messages", { method: "POST", headers: { "Content-Type": "application/json", "X-API-Key": apiKey }, body: JSON.stringify({ from, ...recipientOf(input.to), type: "video", video: { ...ref, ...(input.caption ? { caption: input.caption } : {}) } }), signal: AbortSignal.timeout(20000) });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(`YCloud rechazó el video (HTTP ${response.status}, código ${String(payload?.error?.code ?? "desconocido")}).`);

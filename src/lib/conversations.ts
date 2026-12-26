@@ -2,7 +2,7 @@ import { db } from "@/lib/database";
 import { aiProvider } from "@/lib/ai-provider";
 import { classifyReferral, entryExpiry } from "@/lib/whatsapp-pricing";
 
-type InboundMessage = { id: string; from: string; name?: string; text: string; contentType?: string; mediaUrl?: string | null; payload: unknown; referral?: { source_type?: unknown; source_id?: unknown; headline?: unknown } | null; sentAt?: string };
+type InboundMessage = { id: string; from: string; name?: string; text: string; contentType?: string; mediaUrl?: string | null; payload: unknown; referral?: { source_type?: unknown; source_id?: unknown; headline?: unknown } | null; sentAt?: string; to?: string | null };
 type OutboundUpdate = { id: string; status: "accepted" | "sent" | "delivered" | "read" | "failed"; payload: unknown; error?: string };
 
 const statusMap = { accepted: "ACCEPTED", sent: "SENT", delivered: "DELIVERED", read: "READ", failed: "FAILED" } as const;
@@ -53,7 +53,8 @@ export async function persistInboundMessage(message: InboundMessage, allowAiRepl
       VALUES (${conversationId}, ${message.id}, 'INBOUND', 'CUSTOMER', ${message.contentType ?? "text"}, ${message.text}, ${message.mediaUrl ?? null}, ${JSON.stringify(message.payload)}::jsonb)
       ON CONFLICT (ycloud_message_id) DO NOTHING RETURNING id`;
     if (inserted.length) {
-      await tx`UPDATE conversations SET inbox_state = 'UNREAD', last_inbound_at = now(), updated_at = now() WHERE id = ${conversationId}`;
+      await tx`UPDATE conversations SET inbox_state = 'UNREAD', last_inbound_at = now(), updated_at = now(),
+        business_phone = COALESCE(${message.to || null}, business_phone) WHERE id = ${conversationId}`;
       const referral = classifyReferral(message.referral);
       if (referral) {
         const parsed = message.sentAt ? new Date(message.sentAt) : new Date();

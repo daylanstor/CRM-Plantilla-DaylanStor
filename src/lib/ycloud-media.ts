@@ -1,5 +1,6 @@
 // Descarga segura de una foto o audio que mandó un cliente por WhatsApp (YCloud). Solo api.ycloud.com, máx. 16 MB.
 import { db } from "@/lib/database";
+import { fetchYcloudMedia, listLines } from "@/lib/wa-lines";
 
 const MAX_BYTES = 16 * 1024 * 1024;
 export type InboundMedia = { bytes: ArrayBuffer; mimeType: string; contentType: string; conversationId: string };
@@ -10,13 +11,13 @@ export async function downloadInboundMedia(messageId: string): Promise<InboundMe
     FROM messages WHERE id=${messageId} AND direction='INBOUND' AND content_type IN ('image','audio') LIMIT 1`;
   const record = rows[0];
   if (!record?.mediaUrl) return { error: "Archivo no encontrado.", status: 404 };
-  const apiKey = process.env.YCLOUD_API_KEY;
-  if (!apiKey) return { error: "Medios no configurados.", status: 503 };
+  if (!(await listLines()).length) return { error: "Medios no configurados.", status: 503 };
   try {
     const url = new URL(String(record.mediaUrl));
     if (url.protocol !== "https:" || url.hostname !== "api.ycloud.com" || !url.pathname.startsWith("/v2/whatsapp/media/download/"))
       return { error: "Origen de archivo no permitido.", status: 400 };
-    const remote = await fetch(url, { headers: { "X-API-Key": apiKey }, redirect: "manual", signal: AbortSignal.timeout(15000) });
+    const remote = await fetchYcloudMedia(url, String(record.conversationId));
+    if (!remote) return { error: "No se pudo cargar el archivo de YCloud.", status: 502 };
     const mimeType = (remote.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
     const allowed = record.contentType === "image" ? /^image\/(jpeg|png|webp|gif)$/ : /^audio\/(mpeg|mp3|ogg|opus|aac|mp4|webm|amr|wav|x-wav|3gpp)$/;
     if (!remote.ok || !allowed.test(mimeType)) return { error: "No se pudo cargar el archivo de YCloud.", status: 502 };

@@ -1,4 +1,5 @@
 import { calendarText } from "@/lib/lima-order-rules";
+import { fetchYcloudMedia } from "@/lib/wa-lines";
 import { db } from "@/lib/database";
 import { aiProvider, generateContent } from "@/lib/ai-provider";
 import { BRAND, DELIVERY_ZONES } from "@/lib/brand";
@@ -34,13 +35,12 @@ function cleanBlocks(value: unknown) {
   return raw.map((item) => String(item).trim()).filter(Boolean).slice(0, 3).map((item) => item.slice(0, 900));
 }
 
-async function downloadMedia(media: MediaInput) {
-  const apiKey = process.env.YCLOUD_API_KEY;
+async function downloadMedia(media: MediaInput, conversationId?: string | null) {
   const url = new URL(media.url);
-  if (!apiKey || url.protocol !== "https:" || url.hostname !== "api.ycloud.com" || !url.pathname.startsWith("/v2/whatsapp/media/download/"))
+  if (url.protocol !== "https:" || url.hostname !== "api.ycloud.com" || !url.pathname.startsWith("/v2/whatsapp/media/download/"))
     throw new Error("URL de audio o imagen no permitida.");
-  const response = await fetch(url, { headers: { "X-API-Key": apiKey }, redirect: "manual", signal: AbortSignal.timeout(15000) });
-  if (!response.ok) throw new Error(`No se pudo descargar el ${media.type} recibido (${response.status}).`);
+  const response = await fetchYcloudMedia(url, conversationId);
+  if (!response?.ok) throw new Error(`No se pudo descargar el ${media.type} recibido (${response?.status ?? "sin clave"}).`);
   if (Number(response.headers.get("content-length") ?? 0) > 12 * 1024 * 1024) throw new Error("Audio o imagen demasiado grande para procesar.");
   const bytes = Buffer.from(await response.arrayBuffer());
   if (!bytes.length || bytes.length > 12 * 1024 * 1024) throw new Error("Audio o imagen vacía o demasiado grande para procesar.");
@@ -102,7 +102,7 @@ export async function createGeminiReply(input: { customerMessage: string; conver
       : db()`SELECT kind, subject, last_seen_at AS "lastSeenAt" FROM contact_memories
       WHERE contact_id=(SELECT contact_id FROM conversations WHERE id=${input.conversationId})
       ORDER BY last_seen_at DESC LIMIT 8`,
-    Promise.allSettled((input.media ?? []).map(downloadMedia)),
+    Promise.allSettled((input.media ?? []).map((media) => downloadMedia(media, input.sandbox ? null : input.conversationId))),
   ]);
   const mediaParts = mediaResults.filter((part): part is PromiseFulfilledResult<Awaited<ReturnType<typeof downloadMedia>>> => part.status === "fulfilled").map((part) => part.value);
   const missingMedia = mediaResults.some((part) => part.status === "rejected");

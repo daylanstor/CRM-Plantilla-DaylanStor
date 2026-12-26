@@ -133,3 +133,22 @@ test("asistente: revisión nocturna valida hallazgos y evita repetidos", () => {
   assert.equal(m.similarRule("Explica el adelanto de 30 soles", "No repitas el saludo"), false);
   assert.match(m.reviewPrompt({ transcript: "CLIENTE: hola", product: "Jabón", guides: [{ id, title: "Estrategia", content: "x" }] }), /\[482b5dae/);
 });
+
+test("números de WhatsApp: elige la línea del chat y valida lo que se agrega", () => {
+  const w = load("../src/lib/wa-lines-rules.ts");
+  const lines = [{ phone: "51925392227", apiKey: "A", main: true }, { phone: "51911111111", apiKey: "B" }, { phone: "51922222222", apiKey: "B" }];
+  assert.equal(w.pickLine(lines, "+51 911 111 111").phone, "51911111111");
+  assert.equal(w.pickLine(lines, null).phone, "51925392227");
+  assert.equal(w.pickLine(lines, "51999999999").phone, "51925392227");
+  assert.equal(w.pickLine([], "1"), null);
+  assert.deepEqual(w.lineTryOrder(lines, "51922222222").map((l) => l.phone), ["51922222222", "51925392227"]);
+  const choices = w.toNumberChoices({ items: [{ phoneNumber: "+51 911 111 111", verifiedName: "Juguetes", status: "CONNECTED", qualityRating: "GREEN", wabaId: "W1" }, { phoneNumber: "" }] });
+  assert.deepEqual(choices, [{ phone: "51911111111", name: "Juguetes", status: "CONNECTED", quality: "GREEN", wabaId: "W1" }]);
+  assert.deepEqual(w.toNumberChoices(null), []);
+  assert.equal(w.lineTag("Jabón", "51925392227"), "Jabón · …2227");
+  assert.equal(w.validateNewLines({ apiKey: "corta", label: "x", phones: ["51911111111"] }), "Pega la API key completa de esa cuenta de YCloud.");
+  assert.equal(w.validateNewLines({ apiKey: "a".repeat(32), label: "", phones: ["51911111111"] }), "Ponle un nombre corto a la línea (por ejemplo: Juguetes).");
+  assert.equal(w.validateNewLines({ apiKey: "a".repeat(32), label: "Juguetes", phones: [] }), "Elige al menos un número.");
+  assert.equal(w.validateNewLines({ apiKey: "a".repeat(32), label: "Juguetes", phones: ["51911111111"] }), null);
+  assert.ok(w.LINE_WEBHOOK_EVENTS.includes("whatsapp.inbound_message.received"));
+});
