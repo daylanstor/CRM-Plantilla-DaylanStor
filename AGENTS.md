@@ -133,7 +133,7 @@ Cada una va aparte, con la estructura de Rompevistos (`src/app/secciones/section
 - Subir campaña trabaja por cuenta: selector arriba (`?cuenta=act_…`, recordado en localStorage), `meta_campaigns.ad_account_id` (NULL = principal), filtro de repetidos por cuenta.
 
 ## Auditoría de estructura (dic 2026)
-- **Menú:** un solo lugar, `src/lib/nav.ts` (grupos Ventas y envíos · Catálogo y tienda · Vendedor IA y mensajes · Anuncios Meta · Clientes y resultados). La barra lateral y la hoja del celular se dibujan desde ahí; `tests/money-login.test.mjs` revisa que cada enlace tenga su página.
+- **Menú:** un solo lugar, `src/lib/nav.ts` (grupos Ventas y envíos · Catálogo y tienda · Vendedor IA y mensajes · Anuncios Meta · Anuncios TikTok · Clientes y resultados). La barra lateral y la hoja del celular se dibujan desde ahí; `tests/money-login.test.mjs` revisa que cada enlace tenga su página.
 - **Dinero:** `formatMoney(valor, { currency, decimals })` en `src/lib/money.ts`. No crear formateadores nuevos en las vistas.
 - **Permisos:** `adminOnly(request)` en `src/lib/auth.ts` para acciones que cambian lo que vende el bot o gastan dinero. La base de conocimiento (crear, editar, subir imágenes) es solo de administradores.
 - **Login:** `src/lib/login-guard.ts` bloquea 15 min tras 5 intentos fallidos por IP y correo.
@@ -161,3 +161,12 @@ Cada una va aparte, con la estructura de Rompevistos (`src/app/secciones/section
 - Claves VAPID: se generan solas en `push_keys` (migración 046). No van en EasyPanel ni se muestran.
 - Eventos: chat nuevo y mensaje en chat atendido por persona (webhook ycloud), pedido nuevo (lima-order), pedido de asesor y comprobante de pago (ai-queue).
 - `public/sw.js` es público en el middleware. El botón está en Mi día (compacto) y en Configuración (`PushToggle`). En iPhone solo funciona con el CRM agregado a inicio.
+
+## TikTok (26/12/2026)
+- Página `/tiktok` (`TikTokView`), API `/api/tiktok` (solo ADMIN), libs `tiktok-ads.ts` (Marketing API v1.3, endpoints `smart_plus/*`) y `tiktok-rules.ts` (reglas puras, test `tests/tiktok.test.mjs`). Migración 053: `tiktok_campaigns`, `tiktok_videos`, `tiktok_settings`.
+- El usuario solo pone videos, la foto y (si quiere) cambia el mensaje. Lo demás copia la campaña modelo "pestañas etiketa": LEAD_GENERATION → grupo CONVERSATION a WhatsApp, presupuesto diario en el grupo, Perú 18+, segmentación automática, solo TikTok, comentarios sí, descargar/compartir no → un anuncio con todos los videos, tarjeta de visualización y SHOP_NOW.
+- El modelo se lee de TikTok en cada creación (`readTemplate`, caché 10 min): de ahí salen WhatsApp, conjunto de eventos, público y cuenta de TikTok. Si no se encuentra, se usan los valores fijos de `adgroupBody` y el WhatsApp de "Valores por defecto".
+- Flujo: `start` (foto) → `video` (uno por llamada) → `finish` (crea todo en DISABLE). `finish` se puede reintentar: usa `request_id` y los ids guardados para no duplicar. Activar exige `acceptSpend:true` y `confirmDaily` igual al presupuesto.
+- Foto: el navegador la deja en 750 × 421 px (medida que exige TikTok) y menos de 2 MB. Los videos salen como "solo anuncio" (no aparecen en el perfil).
+- Variables: `TIKTOK_ACCESS_TOKEN`, `TIKTOK_ADVERTISER_ID`, opcional `TIKTOK_TEMPLATE_CAMPAIGN_ID`.
+- Ojo: con `AI_ONLY_META_ADS` activo, la IA no contesta sola los chats que llegan de TikTok.

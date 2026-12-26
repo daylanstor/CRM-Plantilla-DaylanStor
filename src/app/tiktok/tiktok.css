@@ -1,0 +1,11 @@
+/* TikTok: usa los pasos de "Subir campaña"; aquí solo lo propio (foto 750 × 421 y lista de valores por defecto). */
+.tt-card{width:100%;max-width:375px;aspect-ratio:750/421;object-fit:cover;border-radius:12px;border:1px solid #e2e8f0;display:block}
+.tt-defaults{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px;padding:0;list-style:none}
+.tt-defaults li{background:#f1f5f9;border-radius:99px;padding:5px 11px;font-size:12.5px;font-weight:600;color:#334155}
+.tt-count{font-size:12px;color:#64748b;font-weight:500;text-align:right}
+.tt-count.over{color:#b91c1c}
+.tt-check{display:flex;gap:8px;align-items:center;font-size:13px;font-weight:600;color:#334155;margin:10px 0}
+.sc-drop:focus-within{outline:3px solid #16a34a;outline-offset:2px}
+.sc-drop.tt input{display:block;position:absolute;width:1px;height:1px;opacity:0}
+.sc-drop.tt{position:relative}
+.sc-step>div{min-width:0}

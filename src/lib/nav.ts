@@ -48,6 +48,9 @@ export const NAV_GROUPS: NavGroup[] = [
     { href: "/redactor", icon: "✍", label: "Redactor de anuncios" },
     { href: "/cuentas-meta", icon: "🗂", label: "Cuentas publicitarias" },
   ] },
+  { title: "ANUNCIOS TIKTOK", items: [
+    { href: "/tiktok", icon: "♪", label: "Subir a TikTok" },
+  ] },
   { title: "RESULTADOS Y MÉTRICAS", items: [
     { href: "/reportes", icon: "▥", label: "Reportes" },
     { href: "/meta-del-mes", icon: "◎", label: "Meta del mes" },
