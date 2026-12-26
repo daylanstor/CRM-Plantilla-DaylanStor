@@ -8,13 +8,14 @@ export type NavGroup = { title: string; items: NavItem[] };
 export const NAV_TOP: NavItem[] = [
   { href: "/dashboard", icon: "⌂", label: "Inicio" },
   { href: "/mi-dia", icon: "☀", label: "Mi día" },
-  { href: "/equipo-ia", icon: "🤖", label: "Equipo IA" },
 ];
 export const NAV_AFTER_CHATS: NavItem[] = [
   { href: "/tasks", icon: "✓", label: "Seguimientos", badge: "overdueTasks", alert: true },
   { href: "/mi-whatsapp", icon: "✆", label: "Atender en mi WhatsApp", badge: "whatsappHandoff", alert: true },
 ];
 
+// Cada grupo junta lo que se parece: así cada cosa tiene un solo lugar.
+// ("Chats de anuncios" ya está en Conversaciones → Anuncios Meta; todas las métricas van en Resultados.)
 export const NAV_GROUPS: NavGroup[] = [
   { title: "VENTAS Y ENVÍOS", items: [
     { href: "/pedidos", icon: "▤", label: "Pedidos", badge: "pendingOrders", alert: true },
@@ -22,32 +23,36 @@ export const NAV_GROUPS: NavGroup[] = [
     { href: "/reparto", icon: "🛵", label: "Hoja de reparto" },
     { href: "/envios-shalom", icon: "🚚", label: "Envíos Shalom" },
   ] },
-  { title: "CATÁLOGO Y TIENDA", items: [
+  { title: "PRODUCTOS Y TIENDA", items: [
     { href: "/catalogo", icon: "◫", label: "Productos" },
     { href: "/inventario", icon: "▣", label: "Inventario" },
     { href: "/mi-tienda", icon: "🛍", label: "Tienda online" },
   ] },
-  { title: "VENDEDOR IA Y MENSAJES", items: [
-    { href: "/knowledge", icon: "✧", label: "Vendedor IA" },
-    { href: "/probar-ia", icon: "💬", label: "Probar IA" },
-    { href: "/rompevistos", icon: "↻", label: "Rompevistos" },
-    { href: "/difusiones", icon: "📣", label: "Difusiones" },
-    { href: "/automatizaciones", icon: "⚡", label: "Automatizaciones" },
-    { href: "/insights", icon: "↗", label: "Métricas IA" },
-  ] },
-  { title: "ANUNCIOS META", items: [
-    { href: "/meta-ads", icon: "▦", label: "Métricas Meta" },
-    { href: "/campaigns", icon: "✦", label: "Campañas Meta" },
-    { href: "/redactor", icon: "✍", label: "Redactor de anuncios" },
-    { href: "/subir-campana", icon: "🚀", label: "Subir campaña" },
-    { href: "/cuentas-meta", icon: "🗂", label: "Cuentas publicitarias" },
-    { href: "/?vista=meta", icon: "💬", label: "Chats de anuncios", badge: "metaAds" },
-  ] },
-  { title: "CLIENTES Y RESULTADOS", items: [
+  { title: "CLIENTES", items: [
     { href: "/contacts", icon: "◉", label: "Contactos" },
     { href: "/opportunities", icon: "◇", label: "Oportunidades" },
-    { href: "/meta-del-mes", icon: "◎", label: "Meta del mes" },
+  ] },
+  { title: "VENDEDOR IA", items: [
+    { href: "/knowledge", icon: "✧", label: "Vendedor IA" },
+    { href: "/probar-ia", icon: "💬", label: "Probar IA" },
+    { href: "/equipo-ia", icon: "🤖", label: "Equipo IA" },
+  ] },
+  { title: "MENSAJES AUTOMÁTICOS", items: [
+    { href: "/automatizaciones", icon: "⚡", label: "Automatizaciones" },
+    { href: "/rompevistos", icon: "↻", label: "Rompevistos" },
+    { href: "/difusiones", icon: "📣", label: "Difusiones" },
+  ] },
+  { title: "ANUNCIOS META", items: [
+    { href: "/campaigns", icon: "✦", label: "Campañas Meta" },
+    { href: "/subir-campana", icon: "🚀", label: "Subir campaña" },
+    { href: "/redactor", icon: "✍", label: "Redactor de anuncios" },
+    { href: "/cuentas-meta", icon: "🗂", label: "Cuentas publicitarias" },
+  ] },
+  { title: "RESULTADOS Y MÉTRICAS", items: [
     { href: "/reportes", icon: "▥", label: "Reportes" },
+    { href: "/meta-del-mes", icon: "◎", label: "Meta del mes" },
+    { href: "/meta-ads", icon: "▦", label: "Métricas Meta" },
+    { href: "/insights", icon: "↗", label: "Análisis IA" },
   ] },
 ];
 export const NAV_SETTINGS: NavItem = { href: "/settings", icon: "⚙", label: "Configuración" };
