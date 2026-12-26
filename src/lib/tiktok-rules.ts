@@ -115,19 +115,42 @@ export function adgroupBody(input: { advertiserId: string; campaignId: string; n
     comment_disabled: t.comment_disabled ?? false, share_disabled: t.share_disabled ?? true, video_download_disabled: t.video_download_disabled ?? true,
   });
 }
+/** Video del anuncio: subido desde el CRM (videoId + coverId) o una publicación ya hecha en tu cuenta de TikTok (itemId). */
+export type AdVideo = { videoId?: string | null; coverId?: string | null; itemId?: string | null; identityId?: string | null; name: string };
+/** Las publicaciones de tu cuenta solo se pueden usar con tu propia cuenta de TikTok (no con un nombre personalizado). */
+export const canUsePosts = (identity: Identity | null) => !!identity && ["TT_USER", "BC_AUTH_TT", "AUTH_CODE"].includes(identity.type);
 export function adBody(input: { advertiserId: string; adgroupId: string; name: string; message: string; cardId: string; cta?: string | null;
-  identity: Identity; videos: { videoId: string; coverId: string; name: string }[] }) {
+  identity: Identity; videos: AdVideo[] }) {
   const custom = input.identity.type === "CUSTOMIZED_USER";
   const who = { identity_type: input.identity.type, identity_id: input.identity.id, ...(input.identity.bcId ? { identity_authorized_bc_id: input.identity.bcId } : {}) };
+  const posts = input.videos.filter((v) => v.itemId), uploads = input.videos.filter((v) => !v.itemId);
+  if (posts.length && !canUsePosts(input.identity)) throw new Error("Para usar videos de tu cuenta, vincula tu cuenta de TikTok a la cuenta publicitaria en TikTok Ads Manager.");
+  if (posts.some((v) => v.identityId && v.identityId !== input.identity.id)) throw new Error("Algunos videos elegidos son de otra cuenta de TikTok. Quítalos y vuelve a elegirlos.");
+  if (!custom && uploads.length && input.identity.type === "AUTH_CODE") throw new Error("Con esta cuenta de TikTok solo se pueden usar videos ya publicados: quita los subidos.");
   return {
     advertiser_id: input.advertiserId, adgroup_id: input.adgroupId, ad_name: input.name, operation_status: "DISABLE",
-    creative_list: input.videos.map((v) => ({ creative_info: { ad_format: "SINGLE_VIDEO", video_info: { video_id: v.videoId, file_name: v.name }, image_info: [{ web_uri: v.coverId }], ...(custom ? {} : who) } })),
+    creative_list: input.videos.map((v) => ({ creative_info: v.itemId
+      ? { ad_format: "SINGLE_VIDEO", tiktok_item_id: v.itemId, ...who }
+      : { ad_format: "SINGLE_VIDEO", video_info: { video_id: v.videoId, file_name: v.name }, image_info: [{ web_uri: v.coverId }], ...(custom ? {} : who) } })),
     ad_text_list: [{ ad_text: input.message }],
     call_to_action_list: [{ call_to_action: input.cta || "SHOP_NOW" }],
     interactive_add_on_list: [{ card_id: input.cardId }],
-    // Solo anuncio: los videos subidos desde el CRM no aparecen en el perfil de TikTok.
-    ad_configuration: custom ? { identity_type: input.identity.type, identity_id: input.identity.id } : { dark_post_status: "ON" },
+    // Solo anuncio: los videos subidos desde el CRM no aparecen en el perfil. Las publicaciones elegidas ya están en tu perfil.
+    ...(custom ? { ad_configuration: { identity_type: input.identity.type, identity_id: input.identity.id } } : uploads.length ? { ad_configuration: { dark_post_status: "ON" } } : {}),
   };
+}
+
+export type TikTokPost = { itemId: string; text: string; thumb: string | null; seconds: number | null; preview: string | null };
+const httpsUrl = (v: unknown) => (/^https:\/\/[^\s"'<>]{4,1500}$/.test(String(v ?? "")) ? String(v) : null);
+/** Publicaciones de tu cuenta de TikTok (respuesta de identity/video/get) en forma simple para elegirlas. */
+export function toPosts(list: unknown): TikTokPost[] {
+  return (Array.isArray(list) ? list : []).flatMap((raw) => {
+    const p = (raw ?? {}) as Raw, info = (p.video_info ?? {}) as Raw;
+    const itemId = String(p.item_id ?? "");
+    if (!/^\d{5,30}$/.test(itemId)) return [];
+    const seconds = Number(info.duration);
+    return [{ itemId, text: text(p.text, 150), thumb: httpsUrl(info.poster_url ?? info.cover_url ?? p.thumbnail_url), seconds: seconds > 0 ? Math.round(seconds) : null, preview: httpsUrl(info.preview_url) }];
+  });
 }
 
 /** Mensaje de TikTok entendible para el dueño. */

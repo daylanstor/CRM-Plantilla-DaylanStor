@@ -1,7 +1,7 @@
 // Conexión con TikTok (Marketing API v1.3, campañas Smart+). Todo se crea apagado (DISABLE): no gasta hasta activarlo en el CRM.
 // Necesita TIKTOK_ACCESS_TOKEN y TIKTOK_ADVERTISER_ID. Opcional: TIKTOK_TEMPLATE_CAMPAIGN_ID (campaña que sirve de modelo).
 import { createHash } from "node:crypto";
-import { adBody, adgroupBody, campaignBody, pickIdentity, pickTemplate, templateIdentities, tiktokErrorText, type Identity, type Template, type TikTokDefaults } from "@/lib/tiktok-rules";
+import { adBody, adgroupBody, campaignBody, canUsePosts, pickIdentity, pickTemplate, templateIdentities, tiktokErrorText, toPosts, type AdVideo, type Identity, type Template, type TikTokDefaults } from "@/lib/tiktok-rules";
 
 export function tiktokCredentials() {
   const token = (process.env.TIKTOK_ACCESS_TOKEN ?? "").trim(), advertiserId = (process.env.TIKTOK_ADVERTISER_ID ?? "").trim();
@@ -73,6 +73,15 @@ async function chooseIdentity(creds: TikTokCreds, template: Template | null): Pr
   return identity;
 }
 
+/** Videos ya publicados en tu cuenta de TikTok (la vinculada a la cuenta publicitaria), de 20 en 20. */
+export async function listTikTokPosts(creds: TikTokCreds, templateName: string, cursor?: string) {
+  const identity = await chooseIdentity(creds, await readTemplate(creds, templateName));
+  if (!canUsePosts(identity)) throw new Error("Tu cuenta publicitaria sale con un nombre personalizado, no con tu cuenta de TikTok. Vincula tu cuenta de TikTok en TikTok Ads Manager para ver tus videos.");
+  const data = await get(creds, "identity/video/get/", { advertiser_id: creds.advertiserId, identity_type: identity.type, identity_id: identity.id,
+    ...(identity.bcId ? { identity_authorized_bc_id: identity.bcId } : {}), count: 20, ...(cursor ? { cursor } : {}) });
+  return { identityId: identity.id, posts: toPosts(data?.video_list), cursor: data?.cursor != null ? String(data.cursor) : null, hasMore: !!data?.has_more };
+}
+
 /** Sube la foto y crea con ella la tarjeta de visualización. */
 export async function uploadCard(creds: TikTokCreds, bytes: Uint8Array<ArrayBuffer>, type: string) {
   const data = await upload(creds, "file/image/ad/upload/", { image_signature: createHash("md5").update(bytes).digest("hex") }, "image_file",
@@ -106,7 +115,7 @@ export async function uploadTikTokVideo(creds: TikTokCreds, file: File, bytes: A
 export type TikTokIds = { campaignId: string | null; adgroupId: string | null; adId: string | null };
 /** Campaña → grupo → anuncio con todos los videos. Si se corta a la mitad, al reintentar continúa donde quedó. */
 export async function buildCampaign(creds: TikTokCreds, input: { name: string; message: string; dailyBudget: number; requestId: string; cardId: string;
-  videos: { videoId: string; coverId: string; name: string }[] }, defaults: TikTokDefaults, ids: TikTokIds, onStep: (ids: TikTokIds) => Promise<unknown>) {
+  videos: AdVideo[] }, defaults: TikTokDefaults, ids: TikTokIds, onStep: (ids: TikTokIds) => Promise<unknown>) {
   const template = await readTemplate(creds, defaults.templateName);
   const identity = await chooseIdentity(creds, template);
   // Se arma antes de crear nada: si falta el WhatsApp, no queda una campaña vacía en TikTok.

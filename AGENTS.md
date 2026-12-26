@@ -170,3 +170,4 @@ Cada una va aparte, con la estructura de Rompevistos (`src/app/secciones/section
 - Foto: el navegador la deja en 750 × 421 px (medida que exige TikTok) y menos de 2 MB. Los videos salen como "solo anuncio" (no aparecen en el perfil).
 - Variables: `TIKTOK_ACCESS_TOKEN`, `TIKTOK_ADVERTISER_ID`, opcional `TIKTOK_TEMPLATE_CAMPAIGN_ID`.
 - Ojo: con `AI_ONLY_META_ADS` activo, la IA no contesta sola los chats que llegan de TikTok.
+- Videos de tu cuenta (Spark): "♪ Elegir de mi cuenta de TikTok" lista `identity/video/get` de la cuenta vinculada (`listTikTokPosts`, GET `/api/tiktok?posts=1&cursor=`); acción `post` guarda `item_id` + `identity_id` en `tiktok_videos` (migración 054, `video_id` NULL). `adBody` usa `tiktok_item_id` con la misma identidad; `dark_post_status` solo si hay videos subidos. Con nombre personalizado (CUSTOMIZED_USER) no se pueden usar publicaciones.

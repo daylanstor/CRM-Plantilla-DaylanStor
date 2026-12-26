@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/database";
 import { getSession } from "@/lib/auth";
 import { checkCard, imageSize, parseDefaults, parseNewCampaign, TIKTOK_DEFAULTS, TIKTOK_LIMITS, type TikTokDefaults } from "@/lib/tiktok-rules";
-import { buildCampaign, readTemplate, setTikTokStatus, tiktokAccount, tiktokCredentials, uploadCard, uploadTikTokVideo, type TikTokIds } from "@/lib/tiktok-ads";
+import { buildCampaign, listTikTokPosts, readTemplate, setTikTokStatus, tiktokAccount, tiktokCredentials, uploadCard, uploadTikTokVideo, type TikTokIds } from "@/lib/tiktok-ads";
 
 // Sección TikTok: se suben los videos y la foto; lo demás sale por defecto. Solo administradores.
 // Pasos desde la pantalla: start (foto) → video (uno por uno) → finish (crea todo apagado). Activar exige confirmar el presupuesto diario.
@@ -12,6 +12,7 @@ export const maxDuration = 300;
 const fail = (error: string, status = 400) => NextResponse.json({ error }, { status });
 const message = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
 const uuid = (v: unknown) => (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(v ?? "")) ? String(v) : null);
+const postThumb = (v: unknown) => (/^https:\/\/[^\s"'<>]{4,1500}$/.test(String(v ?? "")) ? String(v) : null);
 const smallJpeg = (v: unknown) => (/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(String(v ?? "")) && String(v).length < 60_000 ? String(v) : null);
 const audit = (action: string, details: unknown, actor: string) =>
   db()`INSERT INTO crm_audit_log(action,details,actor_name) VALUES (${action},${JSON.stringify(details)}::text::jsonb,${actor})`;
@@ -31,6 +32,13 @@ async function loadDefaults(): Promise<TikTokDefaults> {
 export async function GET(request: NextRequest) {
   const { error } = await guard(request); if (error) return error;
   const creds = tiktokCredentials();
+  // Videos ya publicados en tu cuenta de TikTok, para elegirlos en vez de subirlos.
+  if (request.nextUrl.searchParams.get("posts")) {
+    if (!creds.ok) return fail(`Falta configurar en EasyPanel: ${creds.missing.join(", ")}.`);
+    const cursor = request.nextUrl.searchParams.get("cursor") ?? undefined;
+    try { return NextResponse.json(await listTikTokPosts(creds, (await loadDefaults()).templateName, cursor && /^\d{1,20}$/.test(cursor) ? cursor : undefined)); }
+    catch (e) { return fail(message(e, "No se pudieron leer tus videos de TikTok."), 502); }
+  }
   const [defaults, campaigns] = await Promise.all([
     loadDefaults(),
     db()`SELECT c.id::text AS id, c.name, c.daily_budget::float AS "dailyBudget", c.currency, c.message, c.status, c.error, c.card_thumb AS "cardThumb", c.tt_campaign_id AS "campaignId",
@@ -117,9 +125,24 @@ export async function POST(request: NextRequest) {
     } catch (e) { return fail(message(e, "No se pudo subir el video a TikTok."), 502); }
   }
 
+  // 2b) Un video ya publicado en tu cuenta de TikTok (no se sube nada: se usa la publicación).
+  if (action === "post") {
+    if (row.status !== "CREATING" && row.status !== "ERROR") return fail("Esta campaña ya está creada.", 409);
+    if (row.a) return fail("El anuncio ya existe en TikTok.", 409);
+    const itemId = String(body.itemId ?? ""), identityId = String(body.identityId ?? "");
+    if (!/^\d{5,30}$/.test(itemId) || !/^[\w-]{3,80}$/.test(identityId)) return fail("Video de TikTok no válido.");
+    const known = await db()`SELECT sha FROM tiktok_videos WHERE campaign_id = ${row.id}::uuid`;
+    if (known.some((v) => v.sha === `post:${itemId}`)) return NextResponse.json({ ok: true, repeated: true });
+    if (known.length >= TIKTOK_LIMITS.maxVideos) return fail(`Máximo ${TIKTOK_LIMITS.maxVideos} videos por campaña.`);
+    const label = String(body.name ?? "").replace(/\s+/g, " ").trim().slice(0, 100) || `Video ${itemId}`;
+    await db()`INSERT INTO tiktok_videos (campaign_id, name, sha, item_id, identity_id, thumb) VALUES (${row.id}::uuid, ${label}, ${`post:${itemId}`}, ${itemId}, ${identityId}, ${postThumb(body.thumb)})
+      ON CONFLICT (campaign_id, sha) DO NOTHING`;
+    return NextResponse.json({ ok: true });
+  }
+
   // 3) Crear campaña, grupo y anuncio (apagados). Sirve también para reintentar.
   if (action === "finish") {
-    const videos = await db()`SELECT video_id AS "videoId", cover_id AS "coverId", name FROM tiktok_videos WHERE campaign_id = ${row.id}::uuid ORDER BY created_at`;
+    const videos = await db()`SELECT video_id AS "videoId", cover_id AS "coverId", item_id AS "itemId", identity_id AS "identityId", name FROM tiktok_videos WHERE campaign_id = ${row.id}::uuid ORDER BY created_at`;
     if (!videos.length) return fail("Sube al menos un video.");
     // Un solo intento a la vez; si el servidor se cayó a la mitad, se puede retomar a los 10 minutos.
     const claimed = await db()`UPDATE tiktok_campaigns SET status = 'BUILDING', error = NULL, updated_at = now()
@@ -130,7 +153,7 @@ export async function POST(request: NextRequest) {
     let problem: string | null = null;
     try {
       await buildCampaign(creds, { name: row.name, message: row.message, dailyBudget: row.dailyBudget, requestId: row.requestId, cardId: row.cardId,
-        videos: videos.map((v) => ({ videoId: String(v.videoId), coverId: String(v.coverId), name: String(v.name) })) }, await loadDefaults(), ids, save);
+        videos: videos.map((v) => ({ videoId: v.videoId ? String(v.videoId) : null, coverId: v.coverId ? String(v.coverId) : null, itemId: v.itemId ? String(v.itemId) : null, identityId: v.identityId ? String(v.identityId) : null, name: String(v.name) })) }, await loadDefaults(), ids, save);
     } catch (e) { problem = message(e, "No se pudo crear en TikTok."); }
     await db()`UPDATE tiktok_campaigns SET status = ${problem ? "ERROR" : "PAUSED"}, error = ${problem}, updated_at = now() WHERE id = ${row.id}::uuid`;
     await audit("TIKTOK_CAMPAIGN_CREATE", { id: row.id, name: row.name, dailyBudget: row.dailyBudget, videos: videos.length, ...ids, error: problem }, user.name);

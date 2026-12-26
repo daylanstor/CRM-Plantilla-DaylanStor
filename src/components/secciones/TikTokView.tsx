@@ -6,14 +6,17 @@ import { sendForm, sendJson } from "@/lib/api-client";
 import { analyzeMedia } from "@/lib/media-fingerprint";
 import { formatMoney } from "@/lib/money";
 import { makeCard } from "@/lib/tiktok-card";
-import type { TikTokDefaults } from "@/lib/tiktok-rules";
+import type { TikTokDefaults, TikTokPost } from "@/lib/tiktok-rules";
 
 // TikTok: solo pones los videos y la foto. El mensaje viene escrito y lo demás copia tu campaña modelo.
 type Campaign = { id: string; name: string; dailyBudget: number; currency: string | null; message: string; status: "CREATING" | "BUILDING" | "PAUSED" | "ACTIVE" | "ERROR"; error: string | null;
   cardThumb: string | null; campaignId: string | null; createdAt: string; videos: number; thumb: string | null };
 type Data = { configured: boolean; missing: string[]; account: { name: string; currency: string } | null; connectionError: string | null; template: { name: string; phone: string } | null;
   defaults: TikTokDefaults; limits: { maxVideos: number; maxVideoMb: number; maxMessage: number }; campaigns: Campaign[] };
-type Item = { key: string; file: File; thumb: string | null; state: "ready" | "uploading" | "ok" | "error"; error?: string };
+type Item = { key: string; file?: File; post?: TikTokPost & { identityId: string }; thumb: string | null; state: "ready" | "uploading" | "ok" | "error"; error?: string };
+type Gallery = { open: boolean; loading: boolean; error: string; identityId: string; posts: TikTokPost[]; cursor: string | null; hasMore: boolean };
+const itemName = (i: Item) => i.file?.name ?? (i.post?.text || "Video de tu cuenta");
+const clock = (s: number | null) => (s ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : "");
 type Card = { source: File; file: File; preview: string; thumb: string };
 const STATUS: Record<Campaign["status"], [string, string]> = { CREATING: ["Sin terminar", "warn"], BUILDING: ["Creando…", "warn"], PAUSED: ["Apagada · no gasta", "paused"], ACTIVE: ["Activa", "on"], ERROR: ["Con error", "bad"] };
 
@@ -31,6 +34,7 @@ export default function TikTokView() {
   const [notice, setNotice] = useState("");
   const [over, setOver] = useState("");
   const cardJob = useRef(0);
+  const [gallery, setGallery] = useState<Gallery>({ open: false, loading: false, error: "", identityId: "", posts: [], cursor: null, hasMore: false });
 
   useEffect(() => { if (data && !defaults) setDefaults(data.defaults); }, [data, defaults]);
   useEffect(() => {
@@ -63,13 +67,31 @@ export default function TikTokView() {
     }
     if (problems.length) setError(problems.join(" "));
     setItems((list) => [...list, ...fresh]);
-    if (!name && fresh[0]) setName(fresh[0].file.name.replace(/\.[^.]+$/, "").slice(0, 80));
+    if (!name && fresh[0]) setName(fresh[0].file!.name.replace(/\.[^.]+$/, "").slice(0, 80));
     void (async () => {
       for (const item of fresh) {
-        const thumb = await analyzeMedia(item.file).then((a) => a.thumb).catch(() => null);
+        const thumb = await analyzeMedia(item.file!).then((a) => a.thumb).catch(() => null);
         setItems((list) => list.map((i) => (i.key === item.key ? { ...i, thumb } : i)));
       }
     })();
+  }
+  async function loadPosts(more = false) {
+    setGallery((g) => ({ ...g, open: true, loading: true, error: "" }));
+    const cursor = more && gallery.cursor ? `&cursor=${encodeURIComponent(gallery.cursor)}` : "";
+    const res = await fetch(`/api/tiktok?posts=1${cursor}`, { cache: "no-store" }).catch(() => null);
+    const body = res ? await res.json().catch(() => null) : null;
+    if (!res?.ok || !body) { setGallery((g) => ({ ...g, loading: false, error: body?.error ?? "No se pudieron leer tus videos de TikTok." })); return; }
+    setGallery((g) => ({ open: true, loading: false, error: "", identityId: String(body.identityId ?? ""), cursor: body.cursor ?? null, hasMore: !!body.hasMore,
+      posts: more ? [...g.posts, ...((body.posts ?? []) as TikTokPost[]).filter((p) => !g.posts.some((x) => x.itemId === p.itemId))] : (body.posts ?? []) }));
+  }
+  function togglePost(p: TikTokPost) {
+    if (locked) return;
+    setError("");
+    const key = `post:${p.itemId}`;
+    if (items.some((i) => i.key === key)) { setItems((l) => l.filter((i) => i.key !== key)); return; }
+    if (items.length >= limits.maxVideos) { setError(`Máximo ${limits.maxVideos} videos.`); return; }
+    setItems((l) => [...l, { key, post: { ...p, identityId: gallery.identityId }, thumb: p.thumb, state: "ready" }]);
+    if (!name && p.text) setName(p.text.slice(0, 80));
   }
   async function pickCard(file: File | undefined, showWhole = whole) {
     if (!file || locked) return;
@@ -98,12 +120,16 @@ export default function TikTokView() {
     let failed = 0;
     for (const [n, item] of items.entries()) {
       if (item.state === "ok") continue;
-      setBusy(`Subiendo video ${n + 1} de ${items.length}…`);
+      setBusy(`${item.post ? "Agregando" : "Subiendo"} video ${n + 1} de ${items.length}…`);
       const mark = (patch: Partial<Item>) => setItems((list) => list.map((i) => (i.key === item.key ? { ...i, ...patch } : i)));
       mark({ state: "uploading", error: undefined });
-      const form = new FormData();
-      form.set("action", "video"); form.set("id", id); form.set("media", item.file); if (item.thumb) form.set("thumb", item.thumb);
-      const r = await sendForm("/api/tiktok", form, { fallback: "No se pudo subir este video." });
+      let r;
+      if (item.post) r = await sendJson("/api/tiktok", { action: "post", id, itemId: item.post.itemId, identityId: item.post.identityId, name: item.post.text, thumb: item.post.thumb }, { fallback: "No se pudo agregar este video." });
+      else {
+        const form = new FormData();
+        form.set("action", "video"); form.set("id", id); form.set("media", item.file!); if (item.thumb) form.set("thumb", item.thumb);
+        r = await sendForm("/api/tiktok", form, { fallback: "No se pudo subir este video." });
+      }
       if (r.ok) mark({ state: "ok" }); else { failed++; mark({ state: "error", error: r.error ?? "" }); }
     }
     if (failed) { setBusy(""); setError(`${failed === 1 ? "Un video no subió" : `${failed} videos no subieron`}. Quítalos o toca “Reintentar”. Todavía no se creó nada en TikTok.`); void reload(); return; }
@@ -159,6 +185,7 @@ export default function TikTokView() {
       <p>Se crea una campaña con un anuncio que junta todos tus videos, la foto y el botón “Comprar ahora”, que abre tu WhatsApp.</p>
       <p>Nace apagada. Empieza a gastar solo cuando la activas y confirmas el monto diario.</p>
       <p>Los videos que subes aquí salen solo como anuncio: no aparecen en tu perfil de TikTok.</p>
+      <p>Los que eliges de tu cuenta se usan tal cual están publicados, con sus likes y comentarios, y siguen en tu perfil.</p>
     </Help>
     {loadError ? <div className="sx-error" role="alert">{loadError}</div> : null}
     {data && !data.configured ? <div className="sx-cost" role="status"><b>Falta conectar TikTok.</b> Agrega en EasyPanel: {data.missing.join(" y ")}. Mientras tanto puedes preparar los valores por defecto.</div> : null}
@@ -167,13 +194,26 @@ export default function TikTokView() {
 
     <div className="sc-flow" style={{ marginTop: 16 }}>
       <section className="sc-step c3"><span className="sc-num">1</span><div>
-        <h3>Videos</h3><span className="sc-hint">Hasta {limits.maxVideos}, verticales (9:16), de hasta {limits.maxVideoMb} MB cada uno.</span>
+        <h3>Videos</h3><span className="sc-hint">Sube videos o elige los que ya publicaste en tu cuenta. Hasta {limits.maxVideos}, verticales (9:16), de hasta {limits.maxVideoMb} MB cada uno.</span>
         <label className={`sc-drop tt ${over === "v" ? "over" : ""}`} {...drop("v", addVideos)}><b>Elige o arrastra tus videos</b><small>MP4 o MOV</small>
           <input type="file" accept="video/*" multiple disabled={!!busy} onChange={(e) => { if (e.target.files) addVideos(e.target.files); e.target.value = ""; }} /></label>
+        <button type="button" className="sx-ghost tt-mine" disabled={locked || gallery.loading || (data ? !data.configured : true)} onClick={() => gallery.open && gallery.posts.length ? setGallery((g) => ({ ...g, open: !g.open })) : void loadPosts()}>
+          {gallery.loading ? "Cargando tus videos…" : gallery.open ? "Ocultar mis videos de TikTok" : "♪ Elegir de mi cuenta de TikTok"}</button>
+        {gallery.error ? <div className="sx-error">{gallery.error}</div> : null}
+        {gallery.open && !gallery.loading && !gallery.error && !gallery.posts.length ? <p className="sc-hint">No encontré videos publicados en tu cuenta de TikTok.</p> : null}
+        {gallery.open && gallery.posts.length ? <div className="tt-posts">
+          {gallery.posts.map((p) => { const on = items.some((i) => i.key === `post:${p.itemId}`); return <button key={p.itemId} type="button" className={`tt-post ${on ? "on" : ""}`} aria-pressed={on} disabled={locked} onClick={() => togglePost(p)}>
+            {p.thumb ? <img src={p.thumb} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <span className="ph">🎬</span>}
+            {p.seconds ? <span className="dur">{clock(p.seconds)}</span> : null}
+            <span className="chk">{on ? "✓" : ""}</span>
+            <small>{p.text || "Sin descripción"}</small>
+          </button>; })}
+        </div> : null}
+        {gallery.open && gallery.hasMore ? <button type="button" className="sx-ghost" disabled={gallery.loading} onClick={() => void loadPosts(true)}>{gallery.loading ? "Cargando…" : "Ver más videos"}</button> : null}
         {items.map((i) => <div key={i.key} className={`sc-mkitem ${i.state}`}>
           {i.thumb ? <img src={i.thumb} alt="" /> : <span className="ph">🎬</span>}
-          <span className="nm"><b>{i.file.name}</b>{i.state === "error" ? <small className="bad">{i.error}</small> : i.state === "ok" ? <small className="ok">Subido</small> : i.state === "uploading" ? <small>Subiendo…</small> : <small>{(i.file.size / 1048576).toFixed(1)} MB</small>}</span>
-          {i.state !== "ok" ? <span className="ops"><button type="button" disabled={!!busy} aria-label={`Quitar ${i.file.name}`} onClick={() => setItems((l) => l.filter((x) => x.key !== i.key))}>✕</button></span> : null}
+          <span className="nm"><b>{itemName(i)}</b>{i.state === "error" ? <small className="bad">{i.error}</small> : i.state === "ok" ? <small className="ok">{i.post ? "Agregado" : "Subido"}</small> : i.state === "uploading" ? <small>{i.post ? "Agregando…" : "Subiendo…"}</small> : <small>{i.post ? `De tu cuenta${i.post.seconds ? ` · ${clock(i.post.seconds)}` : ""}` : `${(i.file!.size / 1048576).toFixed(1)} MB`}</small>}</span>
+          {i.state !== "ok" ? <span className="ops"><button type="button" disabled={!!busy} aria-label={`Quitar ${itemName(i)}`} onClick={() => setItems((l) => l.filter((x) => x.key !== i.key))}>✕</button></span> : null}
         </div>)}
       </div></section>
 

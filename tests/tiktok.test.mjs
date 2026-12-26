@@ -82,3 +82,33 @@ test("tiktok: cuenta que publica los videos nuevos", () => {
   assert.equal(r.pickIdentity([own], [{ identity_type: "TT_USER", identity_id: "y", can_push_video: false }, { identity_type: "CUSTOMIZED_USER", identity_id: "c" }]).id, "c");
   assert.equal(r.pickIdentity([code], []), null);
 });
+
+test("tiktok: videos ya publicados en tu cuenta (Spark) en el anuncio", () => {
+  const me = { type: "TT_USER", id: "abc" };
+  const ad = (identity, videos) => r.adBody({ advertiserId: "1", adgroupId: "2", name: "x", message: "m", cardId: "c", identity, videos });
+  const post = { itemId: "7400000000000000001", identityId: "abc", name: "mi video" };
+  const up = { videoId: "v1", coverId: "c1", name: "subido.mp4" };
+  const onlyPosts = ad(me, [post]);
+  assert.equal(onlyPosts.creative_list[0].creative_info.tiktok_item_id, post.itemId);
+  assert.equal(onlyPosts.creative_list[0].creative_info.identity_id, "abc");
+  assert.equal(onlyPosts.creative_list[0].creative_info.video_info, undefined);
+  assert.equal(onlyPosts.ad_configuration, undefined);
+  const mixed = ad(me, [post, up]);
+  assert.equal(mixed.creative_list[1].creative_info.video_info.video_id, "v1");
+  assert.deepEqual(mixed.ad_configuration, { dark_post_status: "ON" });
+  assert.throws(() => ad({ type: "CUSTOMIZED_USER", id: "z" }, [post]), /vincula tu cuenta/i);
+  assert.throws(() => ad(me, [{ ...post, identityId: "otra" }]), /otra cuenta/);
+  assert.equal(ad({ type: "CUSTOMIZED_USER", id: "z" }, [up]).ad_configuration.identity_type, "CUSTOMIZED_USER");
+});
+
+test("tiktok: lista de videos de la cuenta", () => {
+  const list = r.toPosts([
+    { item_id: "7400000000000000001", text: "  Pestañas   magnéticas ", video_info: { poster_url: "https://p16.tiktokcdn.com/a.jpg", duration: 15.4, preview_url: "https://v.tiktokcdn.com/a.mp4" } },
+    { item_id: "x", text: "malo" },
+    { item_id: "7400000000000000002", video_info: { poster_url: "javascript:alert(1)" } },
+  ]);
+  assert.equal(list.length, 2);
+  assert.deepEqual(list[0], { itemId: "7400000000000000001", text: "Pestañas magnéticas", thumb: "https://p16.tiktokcdn.com/a.jpg", seconds: 15, preview: "https://v.tiktokcdn.com/a.mp4" });
+  assert.equal(list[1].thumb, null);
+  assert.deepEqual(r.toPosts(null), []);
+});
