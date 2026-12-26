@@ -112,3 +112,17 @@ test("tiktok: lista de videos de la cuenta", () => {
   assert.equal(list[1].thumb, null);
   assert.deepEqual(r.toPosts(null), []);
 });
+
+test("tiktok: conectar desde el CRM (app, enlace y cuenta)", () => {
+  assert.equal(r.parseApp({ appId: " 7400 0000 0000 ", secret: "abcdefABCDEF1234567890" }).appId, "740000000000");
+  assert.equal(r.parseApp({ appId: "abc", secret: "abcdefABCDEF1234567890" }).ok, false);
+  assert.equal(r.parseApp({ appId: "740000000000", secret: "corto" }).ok, false);
+  const url = new URL(r.authUrl("123456789", "st", "https://crm.test/api/tiktok/callback"));
+  assert.equal(url.origin + url.pathname, "https://business-api.tiktok.com/portal/auth");
+  assert.equal(url.searchParams.get("app_id"), "123456789");
+  assert.equal(url.searchParams.get("redirect_uri"), "https://crm.test/api/tiktok/callback");
+  assert.equal(r.pickAdvertiser(["111111", "7588349968315072529"], null, "7588349968315072529"), "7588349968315072529");
+  assert.equal(r.pickAdvertiser(["111111", "222222"], "222222", "999999"), "222222");
+  assert.equal(r.pickAdvertiser(["111111"], "999999", null), "111111");
+  assert.equal(r.pickAdvertiser([], null, null), null);
+});

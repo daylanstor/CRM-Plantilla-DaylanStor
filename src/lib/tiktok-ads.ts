@@ -1,14 +1,20 @@
 // Conexión con TikTok (Marketing API v1.3, campañas Smart+). Todo se crea apagado (DISABLE): no gasta hasta activarlo en el CRM.
 // Necesita TIKTOK_ACCESS_TOKEN y TIKTOK_ADVERTISER_ID. Opcional: TIKTOK_TEMPLATE_CAMPAIGN_ID (campaña que sirve de modelo).
 import { createHash } from "node:crypto";
+import { savedTikTokToken } from "@/lib/tiktok-auth";
 import { adBody, adgroupBody, campaignBody, canUsePosts, pickIdentity, pickTemplate, templateIdentities, tiktokErrorText, toPosts, type AdVideo, type Identity, type Template, type TikTokDefaults } from "@/lib/tiktok-rules";
 
-export function tiktokCredentials() {
-  const token = (process.env.TIKTOK_ACCESS_TOKEN ?? "").trim(), advertiserId = (process.env.TIKTOK_ADVERTISER_ID ?? "").trim();
+/** Token y cuenta: los de EasyPanel si están; si no, los que se guardaron al tocar "Conectar TikTok" en el CRM. */
+export async function tiktokCredentials() {
+  let token = (process.env.TIKTOK_ACCESS_TOKEN ?? "").trim(), advertiserId = (process.env.TIKTOK_ADVERTISER_ID ?? "").trim();
+  if (!token) {
+    const saved = await savedTikTokToken();
+    if (saved) { token = saved.token; advertiserId = saved.advertiserId ?? advertiserId; }
+  }
   const missing = [!token && "TIKTOK_ACCESS_TOKEN", !advertiserId && "TIKTOK_ADVERTISER_ID"].filter(Boolean) as string[];
   return missing.length ? { ok: false as const, missing } : { ok: true as const, token, advertiserId };
 }
-export type TikTokCreds = Extract<ReturnType<typeof tiktokCredentials>, { ok: true }>;
+export type TikTokCreds = Extract<Awaited<ReturnType<typeof tiktokCredentials>>, { ok: true }>;
 const BASE = "https://business-api.tiktok.com/open_api/v1.3/";
 
 async function read(response: Response) {
@@ -41,6 +47,13 @@ export async function tiktokAccount(creds: TikTokCreds) {
   const info = (await get(creds, "advertiser/info/", { advertiser_ids: [creds.advertiserId] }))?.list?.[0];
   if (!info) throw new Error("El token no ve esa cuenta publicitaria de TikTok.");
   return { name: String(info.name ?? ""), currency: String(info.currency ?? "") };
+}
+
+/** Nombres de las cuentas publicitarias autorizadas, para elegir cuál usar. */
+export async function tiktokAccountNames(token: string, ids: string[]) {
+  if (!ids.length) return [] as { id: string; name: string }[];
+  const list = (await get({ ok: true, token, advertiserId: ids[0] }, "advertiser/info/", { advertiser_ids: ids.slice(0, 50) }))?.list ?? [];
+  return ids.map((id) => ({ id, name: String(list.find((a: { advertiser_id?: unknown }) => String(a.advertiser_id) === id)?.name ?? "") }));
 }
 
 let templateCache: { key: string; until: number; value: Template | null } | null = null;

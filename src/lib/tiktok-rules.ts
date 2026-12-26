@@ -161,3 +161,22 @@ export function tiktokErrorText(payload: { code?: number; message?: string } | n
   if (/allowlist|whitelist/i.test(m)) return `TikTok debe habilitar esta función en tu cuenta: pídelo a su soporte. (${m})`;
   return m ? `TikTok: ${m}${payload?.code ? ` (código ${payload.code})` : ""}` : `TikTok no respondió bien (HTTP ${status}).`;
 }
+
+// ── Conectar TikTok desde el CRM (autorización de la cuenta publicitaria) ──
+export const TIKTOK_AUTH_URL = "https://business-api.tiktok.com/portal/auth";
+/** App ID (solo números) y Secret de la app de TikTok API for Business, revisados antes de guardarlos. */
+export function parseApp(raw: Raw): { ok: true; appId: string; secret: string } | { ok: false; error: string } {
+  const appId = String(raw.appId ?? "").replace(/\s/g, ""), secret = String(raw.secret ?? "").trim();
+  if (!/^\d{8,25}$/.test(appId)) return { ok: false, error: "El App ID son solo números (lo ves en tu app de TikTok API for Business)." };
+  if (!/^[A-Za-z0-9_-]{16,128}$/.test(secret)) return { ok: false, error: "Ese Secret no parece válido. Cópialo completo desde tu app de TikTok." };
+  return { ok: true, appId, secret };
+}
+export function authUrl(appId: string, state: string, redirectUri: string) {
+  const q = new URLSearchParams({ app_id: appId, state, redirect_uri: redirectUri });
+  return `${TIKTOK_AUTH_URL}?${q}`;
+}
+/** Cuenta publicitaria a usar: la que ya estaba elegida, la de EasyPanel o la primera que autorizaste. */
+export function pickAdvertiser(ids: unknown, current?: string | null, preferred?: string | null) {
+  const list = (Array.isArray(ids) ? ids : []).map(String).filter((v) => /^\d{5,30}$/.test(v));
+  return [current, preferred].find((v) => v && list.includes(v)) ?? list[0] ?? null;
+}

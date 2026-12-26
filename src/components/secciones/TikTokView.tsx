@@ -12,7 +12,9 @@ import type { TikTokDefaults, TikTokPost } from "@/lib/tiktok-rules";
 type Campaign = { id: string; name: string; dailyBudget: number; currency: string | null; message: string; status: "CREATING" | "BUILDING" | "PAUSED" | "ACTIVE" | "ERROR"; error: string | null;
   cardThumb: string | null; campaignId: string | null; createdAt: string; videos: number; thumb: string | null };
 type Data = { configured: boolean; missing: string[]; account: { name: string; currency: string } | null; connectionError: string | null; template: { name: string; phone: string } | null;
-  defaults: TikTokDefaults; limits: { maxVideos: number; maxVideoMb: number; maxMessage: number }; campaigns: Campaign[] };
+  defaults: TikTokDefaults; limits: { maxVideos: number; maxVideoMb: number; maxMessage: number }; campaigns: Campaign[]; connect: Connect };
+type Connect = { appReady: boolean; appFromEnv: boolean; appId: string | null; connected: boolean; via: "easypanel" | "crm" | null; advertisers: { id: string; name: string }[];
+  advertiserId: string | null; connectedAt: string | null; connectedBy: string | null; redirectUrl: string; baseUrlMissing: boolean };
 type Item = { key: string; file?: File; post?: TikTokPost & { identityId: string }; thumb: string | null; state: "ready" | "uploading" | "ok" | "error"; error?: string };
 type Gallery = { open: boolean; loading: boolean; error: string; identityId: string; posts: TikTokPost[]; cursor: string | null; hasMore: boolean };
 const itemName = (i: Item) => i.file?.name ?? (i.post?.text || "Video de tu cuenta");
@@ -34,6 +36,14 @@ export default function TikTokView() {
   const [notice, setNotice] = useState("");
   const [over, setOver] = useState("");
   const cardJob = useRef(0);
+  const [app, setApp] = useState({ appId: "", secret: "", editing: false });
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search).get("tiktok");
+    if (q === "ok") setNotice("Listo: TikTok quedó conectado a tu CRM.");
+    if (q === "error") setError("No se pudo conectar TikTok. Revisa los pasos y vuelve a tocar “Conectar TikTok”.");
+    if (q) window.history.replaceState(null, "", "/tiktok");
+  }, []);
   const [gallery, setGallery] = useState<Gallery>({ open: false, loading: false, error: "", identityId: "", posts: [], cursor: null, hasMore: false });
 
   useEffect(() => { if (data && !defaults) setDefaults(data.defaults); }, [data, defaults]);
@@ -160,6 +170,22 @@ export default function TikTokView() {
     }
     void reload();
   }
+  async function connectAction(action: "saveApp" | "connectUrl" | "chooseAdvertiser" | "disconnect", extra: Record<string, unknown> = {}) {
+    if (action === "disconnect" && !window.confirm("¿Desconectar TikTok del CRM? Tus campañas en TikTok no se tocan; solo dejarás de poder crearlas desde aquí.")) return;
+    setError(""); setNotice(""); setBusy(action === "connectUrl" ? "Abriendo TikTok…" : "Un momento…");
+    const r = await sendJson("/api/tiktok", { action, ...extra }, { fallback: "No se pudo hacer el cambio." });
+    if (!r.ok) { setBusy(""); setError(r.error ?? ""); return; }
+    if (action === "connectUrl") { window.location.href = String(r.data.url); return; }
+    setBusy("");
+    if (action === "saveApp") { setApp({ appId: "", secret: "", editing: false }); setNotice("Listo: app guardada. Ahora toca “Conectar TikTok”."); }
+    if (action === "chooseAdvertiser") setNotice("Listo: cuenta publicitaria cambiada.");
+    if (action === "disconnect") setNotice("TikTok quedó desconectado del CRM.");
+    void reload();
+  }
+  async function copyRedirect(url: string) {
+    try { await navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { setError("No se pudo copiar: selecciónalo y cópialo a mano."); }
+  }
+
   async function saveDefaults() {
     if (!defaults) return;
     setError(""); setNotice(""); setBusy("Guardando…");
@@ -188,7 +214,7 @@ export default function TikTokView() {
       <p>Los que eliges de tu cuenta se usan tal cual están publicados, con sus likes y comentarios, y siguen en tu perfil.</p>
     </Help>
     {loadError ? <div className="sx-error" role="alert">{loadError}</div> : null}
-    {data && !data.configured ? <div className="sx-cost" role="status"><b>Falta conectar TikTok.</b> Agrega en EasyPanel: {data.missing.join(" y ")}. Mientras tanto puedes preparar los valores por defecto.</div> : null}
+    {data?.connect ? <ConnectBox c={data.connect} account={data.account} app={app} setApp={setApp} busy={!!busy} copied={copied} onCopy={copyRedirect} onAction={connectAction} /> : null}
     {data?.connectionError ? <div className="sx-error" role="alert">{data.connectionError}</div> : null}
     {data?.account && !data.connectionError && !phone ? <div className="sx-cost" role="status">No encontré la campaña modelo “{saved?.templateName}”. Escribe tu WhatsApp en “Valores por defecto”.</div> : null}
 
@@ -269,4 +295,38 @@ export default function TikTokView() {
         </div></div>
     </article>)}
   </section></main>;
+}
+
+type ConnectProps = { c: Connect; account: Data["account"]; app: { appId: string; secret: string; editing: boolean }; setApp: (v: { appId: string; secret: string; editing: boolean }) => void;
+  busy: boolean; copied: boolean; onCopy: (url: string) => void; onAction: (action: "saveApp" | "connectUrl" | "chooseAdvertiser" | "disconnect", extra?: Record<string, unknown>) => void };
+function ConnectBox({ c, account, app, setApp, busy, copied, onCopy, onAction }: ConnectProps) {
+  if (c.connected) return <div className="tt-connected" role="status">
+    <span>✅ <b>TikTok conectado</b>{account?.name ? ` · ${account.name}` : ""}{c.via === "easypanel" ? " (desde EasyPanel)" : ""}</span>
+    {c.via === "crm" && c.advertisers.length > 1 ? <label>Cuenta publicitaria
+      <select value={c.advertiserId ?? ""} disabled={busy} onChange={(e) => onAction("chooseAdvertiser", { advertiserId: e.target.value })}>
+        {c.advertisers.map((a) => <option key={a.id} value={a.id}>{a.name ? `${a.name} · ${a.id}` : a.id}</option>)}</select></label> : null}
+    {c.via === "crm" ? <button type="button" className="sx-ghost" disabled={busy} onClick={() => onAction("disconnect")}>Desconectar</button> : null}
+  </div>;
+  const showForm = !c.appFromEnv && (!c.appReady || app.editing);
+  return <section className="tt-connect" aria-label="Conectar TikTok">
+    <h3>Conecta tu TikTok en 4 pasos</h3>
+    <ol>
+      <li>Entra a <a href="https://business-api.tiktok.com/portal" target="_blank" rel="noreferrer">TikTok API for Business</a>, regístrate como desarrollador (elige <b>Direct Advertiser</b>) y toca <b>Create app</b>.</li>
+      <li>En la app pon esta <b>Redirect URL</b> y marca los permisos <b>Ad Account Management, Ads Management, Creative Management y Reporting</b>. Envíala; TikTok la revisa en 1 a 3 días.
+        <div className="tt-copy"><code>{c.redirectUrl}</code><button type="button" className="sx-ghost" onClick={() => onCopy(c.redirectUrl)}>{copied ? "Copiado ✓" : "Copiar"}</button></div>
+        {c.baseUrlMissing ? <div className="sx-error">Falta APP_BASE_URL en EasyPanel: sin eso la dirección de arriba no sirve.</div> : null}</li>
+      <li>Cuando la aprueben, copia el <b>App ID</b> y el <b>Secret</b> de la app y pégalos aquí (se guardan cifrados).
+        {c.appFromEnv ? <div className="tt-ok">✓ La app ya está puesta en EasyPanel.</div>
+          : showForm ? <div className="tt-appform">
+            <label>App ID<input inputMode="numeric" autoComplete="off" value={app.appId} disabled={busy} onChange={(e) => setApp({ ...app, appId: e.target.value })} placeholder="7400000000000000000" /></label>
+            <label>Secret<input type="password" autoComplete="off" value={app.secret} disabled={busy} onChange={(e) => setApp({ ...app, secret: e.target.value })} /></label>
+            <button type="button" className="sx-btn" disabled={busy || !app.appId.trim() || !app.secret.trim()} onClick={() => onAction("saveApp", { appId: app.appId, secret: app.secret })}>Guardar app</button>
+            {c.appReady ? <button type="button" className="sx-ghost" disabled={busy} onClick={() => setApp({ appId: "", secret: "", editing: false })}>Cancelar</button> : null}
+          </div>
+          : <div className="tt-ok">✓ App guardada (App ID {c.appId}). <button type="button" className="sx-link" disabled={busy} onClick={() => setApp({ ...app, editing: true })}>Cambiar</button></div>}</li>
+      <li>Toca <b>Conectar TikTok</b>, elige tu cuenta publicitaria <b>daylanstor1227</b> y acepta. Vuelves solo al CRM.
+        <div><button type="button" className="sx-btn tt-go" disabled={busy || !c.appReady} onClick={() => onAction("connectUrl")}>♪ Conectar TikTok</button>
+          {!c.appReady ? <span className="sc-hint"> Primero completa el paso 3.</span> : null}</div></li>
+    </ol>
+  </section>;
 }

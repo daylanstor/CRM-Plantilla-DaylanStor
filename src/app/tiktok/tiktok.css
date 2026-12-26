@@ -19,3 +19,16 @@
 .tt-post.on{border-color:#16a34a}
 .tt-post.on .chk{background:#16a34a}
 .tt-post:focus-visible{outline:3px solid #16a34a;outline-offset:2px}
+.tt-connect{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:16px 18px;margin:14px 0}
+.tt-connect h3{margin:0 0 8px;font-size:16px}
+.tt-connect ol{margin:0;padding-left:20px;display:grid;gap:12px;font-size:14px;line-height:1.5;color:#334155}
+.tt-connect a{color:#0f766e;font-weight:600}
+.tt-copy{display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap}
+.tt-copy code{background:#f1f5f9;border-radius:8px;padding:6px 10px;font-size:12.5px;word-break:break-all}
+.tt-appform{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-top:8px}
+.tt-appform label{display:grid;gap:4px;font-size:12.5px;font-weight:600;flex:1;min-width:180px}
+.tt-ok{margin-top:6px;color:#15803d;font-weight:600}
+.tt-go{margin-top:8px}
+.tt-connected{display:flex;gap:12px;flex-wrap:wrap;align-items:center;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;padding:10px 14px;margin:14px 0;font-size:14px;color:#14532d}
+.tt-connected label{display:flex;gap:6px;align-items:center;font-size:13px;font-weight:600}
+.sx-link{background:none;border:0;padding:0;color:#0f766e;font-weight:600;text-decoration:underline;cursor:pointer}

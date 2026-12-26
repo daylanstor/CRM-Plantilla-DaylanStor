@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/database";
 import { getSession } from "@/lib/auth";
-import { checkCard, imageSize, parseDefaults, parseNewCampaign, TIKTOK_DEFAULTS, TIKTOK_LIMITS, type TikTokDefaults } from "@/lib/tiktok-rules";
-import { buildCampaign, listTikTokPosts, readTemplate, setTikTokStatus, tiktokAccount, tiktokCredentials, uploadCard, uploadTikTokVideo, type TikTokIds } from "@/lib/tiktok-ads";
+import { checkCard, imageSize, parseApp, parseDefaults, parseNewCampaign, TIKTOK_DEFAULTS, TIKTOK_LIMITS, type TikTokDefaults } from "@/lib/tiktok-rules";
+import { chooseTikTokAdvertiser, disconnectTikTok, saveTikTokApp, savedTikTokToken, tiktokConnectStatus, tiktokConnectUrl } from "@/lib/tiktok-auth";
+import { buildCampaign, listTikTokPosts, tiktokAccountNames, readTemplate, setTikTokStatus, tiktokAccount, tiktokCredentials, uploadCard, uploadTikTokVideo, type TikTokIds } from "@/lib/tiktok-ads";
 
 // Sección TikTok: se suben los videos y la foto; lo demás sale por defecto. Solo administradores.
 // Pasos desde la pantalla: start (foto) → video (uno por uno) → finish (crea todo apagado). Activar exige confirmar el presupuesto diario.
@@ -31,10 +32,10 @@ async function loadDefaults(): Promise<TikTokDefaults> {
 
 export async function GET(request: NextRequest) {
   const { error } = await guard(request); if (error) return error;
-  const creds = tiktokCredentials();
+  const creds = await tiktokCredentials();
   // Videos ya publicados en tu cuenta de TikTok, para elegirlos en vez de subirlos.
   if (request.nextUrl.searchParams.get("posts")) {
-    if (!creds.ok) return fail(`Falta configurar en EasyPanel: ${creds.missing.join(", ")}.`);
+    if (!creds.ok) return fail("Falta conectar TikTok: toca “Conectar TikTok” arriba.");
     const cursor = request.nextUrl.searchParams.get("cursor") ?? undefined;
     try { return NextResponse.json(await listTikTokPosts(creds, (await loadDefaults()).templateName, cursor && /^\d{1,20}$/.test(cursor) ? cursor : undefined)); }
     catch (e) { return fail(message(e, "No se pudieron leer tus videos de TikTok."), 502); }
@@ -55,7 +56,14 @@ export async function GET(request: NextRequest) {
       if (t) template = { name: t.campaignName, phone: String((t.adgroup.phone_info as { phone_number?: string } | undefined)?.phone_number ?? "") };
     } catch (e) { connectionError = message(e, "No se pudo leer TikTok."); }
   }
-  return NextResponse.json({ configured: creds.ok, missing: creds.ok ? [] : creds.missing, account, connectionError, template, defaults, limits: TIKTOK_LIMITS, campaigns });
+  const connect = await tiktokConnectStatus();
+  let advertisers: { id: string; name: string }[] = connect.advertiserIds.map((id) => ({ id, name: "" }));
+  if (connect.via === "crm" && advertisers.length > 1) {
+    const saved = await savedTikTokToken();
+    if (saved) advertisers = await tiktokAccountNames(saved.token, connect.advertiserIds).catch(() => advertisers);
+  }
+  return NextResponse.json({ configured: creds.ok, missing: creds.ok ? [] : creds.missing, account, connectionError, template, defaults, limits: TIKTOK_LIMITS, campaigns,
+    connect: { ...connect, advertisers } });
 }
 
 export async function POST(request: NextRequest) {
@@ -74,8 +82,31 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: true, defaults: parsed.value });
   }
 
-  const creds = tiktokCredentials();
-  if (!creds.ok) return fail(`Falta configurar en EasyPanel: ${creds.missing.join(", ")}.`);
+  // Conectar TikTok desde el CRM.
+  if (action === "saveApp") {
+    const parsed = parseApp(body);
+    if (!parsed.ok) return fail(parsed.error);
+    await saveTikTokApp(parsed.appId, parsed.secret);
+    await audit("TIKTOK_APP_SAVE", { appId: parsed.appId }, user.name);
+    return NextResponse.json({ ok: true });
+  }
+  if (action === "connectUrl") {
+    try { return NextResponse.json({ ok: true, url: await tiktokConnectUrl(user.name) }); }
+    catch (e) { return fail(message(e, "No se pudo preparar la conexión con TikTok.")); }
+  }
+  if (action === "chooseAdvertiser") {
+    try { await chooseTikTokAdvertiser(String(body.advertiserId ?? "")); } catch (e) { return fail(message(e, "No se pudo cambiar la cuenta.")); }
+    await audit("TIKTOK_ADVERTISER_CHOOSE", { advertiserId: String(body.advertiserId ?? "") }, user.name);
+    return NextResponse.json({ ok: true });
+  }
+  if (action === "disconnect") {
+    await disconnectTikTok();
+    await audit("TIKTOK_DISCONNECT", {}, user.name);
+    return NextResponse.json({ ok: true });
+  }
+
+  const creds = await tiktokCredentials();
+  if (!creds.ok) return fail("Falta conectar TikTok: toca “Conectar TikTok” arriba.");
 
   // 1) Foto: nace la campaña en el CRM y se sube la tarjeta.
   if (action === "start") {
