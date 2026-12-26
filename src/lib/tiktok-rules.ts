@@ -1,7 +1,7 @@
 // Reglas puras de la sección TikTok (sin red ni base de datos; se prueban en tests/tiktok.test.mjs).
 // La estructura copia la campaña "pestañas etiketa": Generación de clientes potenciales → Conversaciones por WhatsApp →
 // un solo anuncio con varios videos + la foto (tarjeta de visualización) + botón "Comprar ahora".
-export const TIKTOK_LIMITS = { maxVideos: 20, maxVideoMb: 200, maxCardMb: 2, cardWidth: 750, cardHeight: 421, maxMessage: 100, maxName: 100, maxDaily: 1000 };
+export const TIKTOK_LIMITS = { maxVideos: 20, maxVideoMb: 500, maxCardMb: 2, cardWidth: 750, cardHeight: 421, maxMessage: 100, maxName: 100, maxDaily: 1000 };
 export const PERU_LOCATION_ID = "3932488";
 export const WHATSAPP_PROMOTION = "LEAD_GEN_CLICK_TO_SOCIAL_MEDIA_APP_MESSAGE";
 

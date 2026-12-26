@@ -40,7 +40,7 @@ export default function TikTokView() {
     return () => window.removeEventListener("beforeunload", warn);
   }, [busy]);
 
-  const limits = data?.limits ?? { maxVideos: 20, maxVideoMb: 200, maxMessage: 100 };
+  const limits = data?.limits ?? { maxVideos: 20, maxVideoMb: 500, maxMessage: 100 };
   const saved = data?.defaults;
   const text = message ?? saved?.message ?? "";
   const length = [...text].length;

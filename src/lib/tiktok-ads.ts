@@ -88,7 +88,7 @@ export async function uploadCard(creds: TikTokCreds, bytes: Uint8Array<ArrayBuff
 export async function uploadTikTokVideo(creds: TikTokCreds, file: File, bytes: ArrayBuffer) {
   const extension = /\.(mp4|mov|mpeg|avi)$/i.exec(file.name)?.[1].toLowerCase() ?? "mp4";
   const data = await upload(creds, "file/video/ad/upload/", { video_signature: createHash("md5").update(Buffer.from(bytes)).digest("hex") }, "video_file",
-    new Blob([bytes], { type: file.type || "video/mp4" }), uniqueName(file.name, extension), 600_000);
+    file.type ? file : new Blob([bytes], { type: "video/mp4" }), uniqueName(file.name, extension), 600_000);
   const videoId = String((Array.isArray(data) ? data[0] : data)?.video_id ?? "");
   if (!videoId) throw new Error("TikTok no devolvió el video subido.");
   let coverUrl = "";
