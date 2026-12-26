@@ -4,7 +4,7 @@ import { handleTelegramUpdate, telegramReady, webhookSecret } from "@/lib/telegr
 
 // Telegram llama aquí con cada mensaje o botón. Solo se acepta si trae la clave secreta que le dimos al configurar el webhook.
 export async function POST(request: Request) {
-  if (!telegramReady() || !process.env.AUTH_SECRET) return NextResponse.json({ ok: false }, { status: 503 });
+  if (!(await telegramReady()) || !process.env.AUTH_SECRET) return NextResponse.json({ ok: false }, { status: 503 });
   const given = Buffer.from(request.headers.get("x-telegram-bot-api-secret-token") ?? "");
   const expected = Buffer.from(webhookSecret());
   if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) return NextResponse.json({ ok: false }, { status: 401 });

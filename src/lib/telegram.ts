@@ -8,19 +8,47 @@ import { markProofNotReceived, previewProvinceMessage, runProvinceStep } from "@
 import { downloadInboundMedia } from "@/lib/ycloud-media";
 import { cleanReply, packCallback, parseCallback, parseStartCode, proofCaption } from "@/lib/telegram-rules";
 import { limaDate } from "@/lib/lima-time";
+import { openSecret, sealSecret } from "@/lib/wa-lines";
 
 type Button = { text: string; callback_data?: string; url?: string };
 const keyboard = (rows: Button[][]) => ({ inline_keyboard: rows });
 
-export function telegramReady() { return Boolean(process.env.TELEGRAM_BOT_TOKEN); }
+// Token del bot: el de EasyPanel (TELEGRAM_BOT_TOKEN) o el que se pegó en Configuración (guardado cifrado). 30 s en memoria.
+let tokenCache: { at: number; token: string | null; bot: string | null } | null = null;
+async function botToken() {
+  if (process.env.TELEGRAM_BOT_TOKEN) return process.env.TELEGRAM_BOT_TOKEN;
+  if (tokenCache && Date.now() - tokenCache.at < 30_000) return tokenCache.token;
+  let token: string | null = null, bot: string | null = null;
+  try {
+    const [row] = await db()`SELECT bot_token_enc AS "enc", bot_username AS "bot" FROM telegram_config WHERE id=1`;
+    token = row?.enc ? openSecret(String(row.enc)) : null; bot = row?.bot ? String(row.bot) : null;
+  } catch { /* columna aún no creada */ }
+  tokenCache = { at: Date.now(), token, bot };
+  return token;
+}
+export async function telegramReady() { return Boolean(await botToken()); }
+export async function telegramBotName() { await botToken(); return tokenCache?.bot ?? null; }
+
+/** Valida el token con Telegram (getMe) y lo guarda cifrado. Devuelve el @usuario del bot. */
+export async function saveBotToken(raw: string) {
+  const token = raw.trim();
+  if (!/^\d{5,15}:[A-Za-z0-9_-]{30,}$/.test(token)) throw new Error("Ese no parece un token de BotFather. Debe verse así: 123456789:AAH… (cópialo completo).");
+  const response = await fetch(`https://api.telegram.org/bot${token}/getMe`, { signal: AbortSignal.timeout(15000) });
+  const data = await response.json().catch(() => null) as { ok?: boolean; result?: { username?: string } } | null;
+  if (!data?.ok || !data.result?.username) throw new Error("Telegram no aceptó ese token. Cópialo de nuevo desde @BotFather.");
+  await db()`INSERT INTO telegram_config(id, bot_token_enc, bot_username) VALUES (1, ${sealSecret(token)}, ${data.result.username})
+    ON CONFLICT (id) DO UPDATE SET bot_token_enc=EXCLUDED.bot_token_enc, bot_username=EXCLUDED.bot_username, updated_at=now()`;
+  tokenCache = null;
+  return data.result.username;
+}
 /** Clave que Telegram manda en cada aviso al webhook; sale de AUTH_SECRET (no hay que configurar nada más). */
 export function webhookSecret() {
   return crypto.createHmac("sha256", process.env.AUTH_SECRET ?? "").update("telegram-webhook").digest("hex").slice(0, 48);
 }
 
 export async function tg<T = any>(method: string, payload: Record<string, unknown> | FormData): Promise<T> {
-  const token = process.env.TELEGRAM_BOT_TOKEN;
-  if (!token) throw new Error("Falta TELEGRAM_BOT_TOKEN en EasyPanel.");
+  const token = await botToken();
+  if (!token) throw new Error("Falta el token del bot de Telegram (Configuración → Telegram).");
   const isForm = payload instanceof FormData;
   const response = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
     method: "POST", body: isForm ? payload : JSON.stringify(payload),
@@ -62,7 +90,7 @@ async function loadOrder(orderId: string) {
 /** Llamar cuando un cliente de provincia manda su captura. Envía la foto con botones a cada chat vinculado. Nunca lanza. */
 export async function notifyPaymentProof(conversationId: string) {
   try {
-    if (!telegramReady()) return;
+    if (!(await telegramReady())) return;
     const chats = await linkedChats(conversationId);
     if (!chats.length) return;
     await loadCrmUrl();

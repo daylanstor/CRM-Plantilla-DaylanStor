@@ -15,10 +15,12 @@ export default function SettingsWorkspace() {
   const [settings, setSettings] = useState<Settings | null>(null); const [users, setUsers] = useState<User[]>([]); const [notice, setNotice] = useState(""); const [error, setError] = useState("");
   const [form, setForm] = useState({ name: "", email: "", password: "", role: "ADVISOR" });
   const isAdmin = settings?.user.role === "ADMIN";
-  const [tg, setTg] = useState<{ ready: boolean; links: TgLink[] } | null>(null);
+  const [tg, setTg] = useState<{ ready: boolean; botName?: string | null; canSetToken?: boolean; links: TgLink[] } | null>(null);
+  const [tgToken, setTgToken] = useState(""); const [tgBusy, setTgBusy] = useState(false);
   const [tgLink, setTgLink] = useState("");
   const loadTg = () => fetch("/api/telegram", { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(setTg).catch(() => {});
   useEffect(() => { void loadTg(); }, []);
+  async function saveTgToken() { setError(""); setNotice(""); setTgBusy(true); const r = await sendJson("/api/telegram", { action: "token", token: tgToken }, { fallback: "No se pudo guardar el token." }); setTgBusy(false); if (!r.ok) { setError(r.error ?? ""); return; } setTgToken(""); setNotice(`✅ Bot @${r.data.botName} conectado. Ahora toca “Conectar mi Telegram”.`); void loadTg(); }
   async function connectTg() { setError(""); setTgLink(""); const r = await sendJson("/api/telegram", { action: "link" }, { fallback: "No se pudo conectar con Telegram." }); if (!r.ok) { setError(r.error ?? ""); return; } setTgLink(r.data.url); window.open(r.data.url, "_blank", "noopener"); }
   async function unlinkTg(chatId: string) { if (!window.confirm("¿Desconectar este Telegram? Dejará de recibir los avisos de Yape.")) return; const r = await sendJson("/api/telegram", { action: "unlink", chatId }); if (!r.ok) { setError(r.error ?? ""); return; } setNotice("Telegram desconectado."); void loadTg(); }
   async function load() { const response = await fetch("/api/settings", { cache: "no-store" }); if (response.ok) setSettings(await response.json()); if (isAdmin || !settings) { const list = await fetch("/api/users", { cache: "no-store" }); if (list.ok) setUsers((await list.json()).users || []); } }
@@ -31,7 +33,22 @@ export default function SettingsWorkspace() {
     {isAdmin && <WhatsappLinesPanel />}
     <section className="settings-users"><header><div><p>CELULAR</p><h2>🔔 Notificaciones</h2><span>Actívalas en cada celular o computadora donde quieras recibir avisos.</span></div></header><PushToggle /></section>
     {tg && <section className="settings-users"><header><div><p>TELEGRAM</p><h2>✈️ Confirmar Yapes desde Telegram</h2><span>Cuando un cliente de provincia manda su captura, te llega a Telegram con botones: “✅ Llegó” o “❌ No llegó”. Después escribes la guía de Shalom, revisas el mensaje y lo envías al cliente.</span></div></header>
-      {!tg.ready ? <p className="send-error">Falta el token del bot: crea el bot con @BotFather en Telegram y pega el token en EasyPanel → Environment como <b>TELEGRAM_BOT_TOKEN</b>.</p> : <>
+      {!tg.ready ? <div className="tg-steps">
+        <h3>Cómo conectarlo (5 minutos, una sola vez)</h3>
+        <ol>
+          <li>Abre <b>Telegram</b> en tu celular y busca <b>@BotFather</b> (el oficial, con ✔️ azul). Toca <b>Iniciar</b>.</li>
+          <li>Escríbele <b>/newbot</b>.</li>
+          <li>Te pide un <b>nombre</b>: escribe por ejemplo <i>Avisos DaylanStor</i>. Luego un <b>usuario</b> que termine en <b>bot</b>, por ejemplo <i>daylanstor_avisos_bot</i> (si ya existe, prueba otro).</li>
+          <li>BotFather te responde con un <b>token</b> (se ve así: <code>123456789:AAH…</code>). Cópialo completo y pégalo aquí:</li>
+        </ol>
+        {tg.canSetToken ? <div className="tg-token">
+          <input type="password" autoComplete="off" placeholder="Token del bot de Telegram" value={tgToken} onChange={e => setTgToken(e.target.value)} />
+          <button className="primary-button" disabled={tgBusy || tgToken.trim().length < 30} onClick={() => void saveTgToken()}>{tgBusy ? "Revisando…" : "Guardar token"}</button>
+        </div> : <p>Pídele a un administrador que pegue el token.</p>}
+        <p>5. Cuando se guarde, toca <b>Conectar mi Telegram</b>: se abre tu bot y pulsas <b>Iniciar</b>. Listo, desde ahí te llegan los Yapes con botones.</p>
+        <small>El token es como una contraseña del bot: no lo compartas por chat. Aquí se guarda cifrado.</small>
+      </div> : <>
+        {tg.botName && <p>🤖 Bot conectado: <b>@{tg.botName}</b></p>}
         {tg.links.length ? tg.links.map(l => <div className="connection-row" key={l.chatId}><span>✅ {l.telegramName || "Telegram"} · {l.userName}</span><button className="secondary-button" onClick={() => void unlinkTg(l.chatId)}>Desconectar</button></div>) : <p>Aún no hay ningún Telegram conectado.</p>}
         <button className="primary-button" onClick={() => void connectTg()}>✈️ {tg.links.length ? "Conectar otro Telegram" : "Conectar mi Telegram"}</button>
         {tgLink && <p>Se abrió Telegram. Si no, <a href={tgLink} target="_blank" rel="noreferrer">toca aquí</a> y pulsa <b>Iniciar</b>. El enlace vence en 30 minutos. Luego <button className="secondary-button" onClick={() => void loadTg()}>actualizar</button></p>}

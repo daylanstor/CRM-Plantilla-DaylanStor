@@ -99,3 +99,12 @@
 .wa-lines-add input[type="password"], .wa-lines-add input:not([type]) { padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(127, 127, 127, .35); background: transparent; color: inherit; font: inherit; }
 .wa-lines-choice { display: flex; gap: 10px; align-items: flex-start; font-size: .92rem; }
 .wa-lines-add button { justify-self: start; }
+
+/* Configuración → Telegram: pasos para conectar el bot */
+.tg-steps { display: grid; gap: 10px; }
+.tg-steps h3 { margin: 0; font-size: 1rem; }
+.tg-steps ol { margin: 0; padding-left: 20px; line-height: 1.6; }
+.tg-steps code { padding: 1px 6px; border-radius: 6px; background: rgba(127, 127, 127, .15); }
+.tg-steps small { opacity: .7; }
+.tg-token { display: flex; gap: 8px; flex-wrap: wrap; }
+.tg-token input { flex: 1 1 240px; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(127, 127, 127, .35); background: transparent; color: inherit; font: inherit; }
