@@ -21,6 +21,7 @@ export const NAV_GROUPS: NavGroup[] = [
     { href: "/pedidos", icon: "▤", label: "Pedidos", badge: "pendingOrders", alert: true },
     { href: "/por-cobrar", icon: "S/", label: "Por cobrar" },
     { href: "/reparto", icon: "🛵", label: "Hoja de reparto" },
+    { href: "/entregas", icon: "📲", label: "App de entregas" },
     { href: "/envios-shalom", icon: "🚚", label: "Envíos Shalom" },
   ] },
   { title: "PRODUCTOS Y TIENDA", items: [

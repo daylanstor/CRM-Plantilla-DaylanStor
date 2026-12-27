@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/database";
 import { canAccessConversation, getSession } from "@/lib/auth";
+import { notify } from "@/lib/push";
+import { formatMoney } from "@/lib/money";
 
 // Envío de un pedido de Lima contra entrega, desde la página Pedidos. No envía mensajes al cliente.
 //  dispatched → salió a reparto      failed → no se entregó (vuelve a "por despachar", guarda el motivo)
@@ -18,15 +20,17 @@ export async function POST(request: Request, { params }: Context) {
   const action = String(body?.action ?? "");
   if (!ACTIONS.has(action)) return NextResponse.json({ error: "Paso inválido." }, { status: 400 });
   const note = typeof body?.note === "string" ? body.note.trim().replace(/\s+/g, " ").slice(0, 200) : "";
-  const [order] = await db()`SELECT conversation_id::text AS "conversationId", status, payment_method AS "paymentMethod", shipped_at AS "shippedAt", items
+  const [order] = await db()`SELECT conversation_id::text AS "conversationId", status, payment_method AS "paymentMethod", shipped_at AS "shippedAt", items, total_pen::float AS total
     FROM sales_orders WHERE id=${orderId} LIMIT 1`;
   if (!order) return NextResponse.json({ error: "Pedido no encontrado." }, { status: 404 });
-  if (!await canAccessConversation(user, order.conversationId)) return NextResponse.json({ error: "No tienes acceso a este pedido." }, { status: 403 });
+  if (user.role !== "COURIER" && !await canAccessConversation(user, order.conversationId)) return NextResponse.json({ error: "No tienes acceso a este pedido." }, { status: 403 });
   if (order.paymentMethod !== "CONTRA_ENTREGA") return NextResponse.json({ error: "Este paso es solo para pedidos de Lima contra entrega." }, { status: 409 });
   if (order.status !== "PENDING") return NextResponse.json({ error: "Este pedido ya no está pendiente." }, { status: 409 });
   if (action === "failed" && !note) return NextResponse.json({ error: "Escribe por qué no se entregó." }, { status: 400 });
   if (action === "failed" && !order.shippedAt) return NextResponse.json({ error: "Primero marca que salió a reparto." }, { status: 409 });
   const conversationId = order.conversationId as string;
+  const lat = Number(body?.location?.lat), lng = Number(body?.location?.lng);
+  const location = Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : undefined;
 
   const changed = await db().begin(async (tx) => {
     if (action === "dispatched") {
@@ -48,9 +52,10 @@ export async function POST(request: Request, { params }: Context) {
       }
     }
     await tx`INSERT INTO crm_audit_log(conversation_id,action,details,actor_name)
-      VALUES (${conversationId},${`DELIVERY_${action.toUpperCase()}`},${JSON.stringify({ orderId, note: note || undefined })}::text::jsonb,${user.name})`;
+      VALUES (${conversationId},${`DELIVERY_${action.toUpperCase()}`},${JSON.stringify({ orderId, note: note || undefined, location })}::text::jsonb,${user.name})`;
     return true;
   });
   if (!changed) return NextResponse.json({ error: "El pedido cambió mientras tanto. Recarga la página." }, { status: 409 });
+  if (action === "delivered") notify("ORDER", { title: "✅ Entrega confirmada", body: `{cliente} · ${formatMoney(Number(order.total ?? 0))} cobrado por ${user.name}` }, conversationId);
   return NextResponse.json({ ok: true });
 }
