@@ -25,5 +25,7 @@ export async function GET(request: NextRequest) {
       AND (sale.delivery_date = ${date}::date OR (${date} = ${today} AND (sale.delivery_date IS NULL OR sale.delivery_date < ${today}::date)))
       AND (${mine}::uuid IS NULL OR conversation.assigned_user_id = ${mine}::uuid)
     ORDER BY sale.delivery_district NULLS LAST, sale.created_at`;
-  return NextResponse.json({ date, today, role: user.role, name: user.name, orders: rows.map((r) => ({ ...r, total: Number(r.total) })) });
+  // Clave pública de MapTiler (estilo parecido a Google Maps). Es de navegador: se limita por dominio en MapTiler.
+  const mapKey = /^[A-Za-z0-9]{10,64}$/.test(process.env.MAPTILER_KEY ?? "") ? process.env.MAPTILER_KEY! : null;
+  return NextResponse.json({ date, today, role: user.role, name: user.name, mapKey, orders: rows.map((r) => ({ ...r, total: Number(r.total) })) });
 }

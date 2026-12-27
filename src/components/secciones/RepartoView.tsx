@@ -12,7 +12,7 @@ const RepartoMap = dynamic(() => import("@/components/secciones/RepartoMap"), { 
 type Item = { name: string; quantity: number };
 type Order = { id: string; conversationId: string; items: Item[]; total: number; name: string; phone: string; district: string | null; address: string | null; reference: string | null;
   locationUrl: string | null; deliveryDay: string | null; deliveryDate: string | null; shippedAt: string | null; attempts: number; lastNote: string | null };
-type Data = { date: string; today: string; role?: string; name?: string; orders: Order[] };
+type Data = { date: string; today: string; role?: string; name?: string; mapKey?: string | null; orders: Order[] };
 type Step = "dispatched" | "delivered" | "failed";
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const longDate = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("es-PE", { weekday: "long", day: "numeric", month: "long" });
@@ -81,7 +81,7 @@ export default function RepartoView() {
     {data && !data.orders.length && <section className="sx-card"><p className="sx-empty">No hay entregas para este día.</p></section>}
     {data?.orders.length ? <section className="sx-card rp-group no-print">
       <h2>🗺 Mapa de entregas<small>{points.length} de {ordered.length} en el mapa</small></h2>
-      <RepartoMap points={points} />
+      <RepartoMap points={points} mapKey={data.mapKey} />
       {route ? <a className="sx-btn rp-route" href={route.url} target="_blank" rel="noreferrer">🧭 Abrir ruta completa en Google Maps ({route.stops} {route.stops === 1 ? "parada" : "paradas"})</a> : null}
       {route?.cut ? <small className="rp-hint">Google Maps acepta hasta 10 paradas: la ruta lleva las 10 primeras.</small> : null}
       {points.length < ordered.length ? <small className="rp-hint">Hay pedidos sin distrito reconocido: no salen en el mapa, pero sí en la lista.</small> : null}
