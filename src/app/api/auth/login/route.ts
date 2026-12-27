@@ -23,18 +23,18 @@ export async function POST(request: NextRequest) {
     const key = `${ip}|${email}`;
     const wait = guard.blockedFor(key);
     if (wait > 0) return NextResponse.json({ error: `Demasiados intentos. Espera ${Math.ceil(wait / 60000)} min y vuelve a probar.` }, { status: 429 });
-    let user: { id: string; email: string; displayName: string; role: "ADMIN" | "ADVISOR" } | null = null;
+    let user: { id: string; email: string; displayName: string; role: "ADMIN" | "ADVISOR" | "COURIER" } | null = null;
     if (equal(email, expectedEmail.toLowerCase()) && equal(password, expectedPassword)) {
       const rows = await db()`INSERT INTO users(email,display_name,role,active) VALUES (${email},'Administrador','ADMIN',true)
         ON CONFLICT(email) DO UPDATE SET role='ADMIN',active=true,updated_at=now()
         RETURNING id::text AS id,email,display_name AS "displayName",role`;
       const row = rows[0];
-      user = row ? { id: String(row.id), email: String(row.email), displayName: String(row.displayName), role: row.role === "ADVISOR" ? "ADVISOR" : "ADMIN" } : null;
+      user = row ? { id: String(row.id), email: String(row.email), displayName: String(row.displayName), role: "ADMIN" } : null;
     } else {
       const rows = await db()`SELECT id::text AS id,email,display_name AS "displayName",role,password_hash AS "passwordHash"
         FROM users WHERE email=${email} AND active=true LIMIT 1`;
       const candidate = rows[0];
-      if (candidate && await verifyPassword(password, candidate.passwordHash)) user = { id: String(candidate.id), email: String(candidate.email), displayName: String(candidate.displayName), role: candidate.role === "ADMIN" ? "ADMIN" : "ADVISOR" };
+      if (candidate && await verifyPassword(password, candidate.passwordHash)) user = { id: String(candidate.id), email: String(candidate.email), displayName: String(candidate.displayName), role: candidate.role === "ADMIN" ? "ADMIN" : candidate.role === "COURIER" ? "COURIER" : "ADVISOR" };
     }
     if (!user) { guard.fail(key); return NextResponse.json({ error: "Correo o contraseña incorrectos." }, { status: 401 }); }
     guard.succeed(key);
