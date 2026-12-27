@@ -2,18 +2,25 @@
 import { useMemo, useState } from "react";
 import AppSidebar from "@/components/AppSidebar";
 import { Help, Hero, Kpi, chatHref, money, useJson } from "@/components/secciones/kit";
+import { sendJson } from "@/lib/api-client";
+import { mapsUrl, shareText } from "@/lib/reparto-rules";
 
-// Hoja de reparto de Lima: los pedidos contra entrega de un día, agrupados por distrito, para imprimir o pasar al motorizado.
+// Hoja de reparto de Lima: los pedidos contra entrega de un día, agrupados por distrito, con mapa y botones
+// para marcar "Salió", "Entregado y cobrado" o "No se entregó" (mismos pasos que en Pedidos; no le escriben al cliente).
 type Item = { name: string; quantity: number };
 type Order = { id: string; conversationId: string; items: Item[]; total: number; name: string; phone: string; district: string | null; address: string | null; reference: string | null;
   locationUrl: string | null; deliveryDay: string | null; deliveryDate: string | null; shippedAt: string | null; attempts: number; lastNote: string | null };
 type Data = { date: string; today: string; orders: Order[] };
+type Step = "dispatched" | "delivered" | "failed";
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const longDate = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("es-PE", { weekday: "long", day: "numeric", month: "long" });
 
 export default function RepartoView() {
   const [date, setDate] = useState<string | null>(null);
-  const { data, error, loading } = useJson<Data>(`/api/reparto${date ? `?date=${date}` : ""}`);
+  const { data, error, loading, reload } = useJson<Data>(`/api/reparto${date ? `?date=${date}` : ""}`);
+  const [busy, setBusy] = useState("");
+  const [fail, setFail] = useState("");
+  const [notice, setNotice] = useState("");
   const current = data?.date ?? date ?? "";
   const groups = useMemo(() => {
     const map = new Map<string, Order[]>();
@@ -21,36 +28,67 @@ export default function RepartoView() {
     return [...map.entries()];
   }, [data]);
   const total = data?.orders.reduce((s, o) => s + o.total, 0) ?? 0;
-  const shareText = () => (data?.orders ?? []).map((o, i) => `${i + 1}. ${o.name} · ${o.phone}\n${[o.address, o.district].filter(Boolean).join(", ")}${o.reference ? `\nRef: ${o.reference}` : ""}${o.locationUrl ? `\n${o.locationUrl}` : ""}\nCobrar: ${money(o.total)}\n${(o.items || []).map((it) => `${it.quantity} × ${it.name}`).join(", ")}`).join("\n\n");
-  const copy = async () => { try { await navigator.clipboard.writeText(`Reparto ${current ? longDate(current) : ""}\n\n${shareText()}`); window.alert("Copiado. Pégalo en el WhatsApp del motorizado."); } catch { window.alert("No se pudo copiar."); } };
+  const out = data?.orders.filter((o) => o.shippedAt).length ?? 0;
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(shareText(`🛵 Reparto ${current ? longDate(current) : ""}`, data?.orders ?? [])); setNotice("Copiado. Pégalo en el WhatsApp del motorizado."); }
+    catch { setFail("No se pudo copiar."); }
+  };
+
+  async function mark(o: Order, step: Step) {
+    let note = "";
+    if (step === "delivered" && !window.confirm(`¿${o.name} recibió su pedido y pagó ${money(o.total)}?\n\nEl pedido queda como Pagado.`)) return;
+    if (step === "failed") {
+      const typed = window.prompt(`¿Por qué no se entregó el pedido de ${o.name}?\nEj.: no contestó, no estaba, cambió de fecha`);
+      if (typed === null) return;
+      note = typed.trim();
+      if (!note) { setFail("Escribe por qué no se entregó."); return; }
+    }
+    setBusy(o.id); setFail(""); setNotice("");
+    const r = await sendJson(`/api/orders/${o.id}/delivery`, { action: step, note }, { fallback: "No se pudo guardar." });
+    setBusy("");
+    if (!r.ok) { setFail(r.error ?? "No se pudo guardar."); return; }
+    setNotice({ dispatched: `Listo: el pedido de ${o.name} salió a reparto.`, delivered: `Listo: ${o.name} entregado y cobrado (${money(o.total)}).`, failed: `Anotado: el pedido de ${o.name} vuelve a “por salir”.` }[step]);
+    void reload();
+  }
 
   return <main className="app-shell"><AppSidebar /><section className="sx-page">
     <Hero kicker="🛵 HOJA DE REPARTO" title={current ? `Reparto del ${longDate(current)}` : "Hoja de reparto"} text="Los pedidos de Lima contra entrega del día, ordenados por distrito, con lo que hay que cobrar.">
       <Kpi label="entregas" value={data?.orders.length ?? "…"} />
+      <Kpi label="en reparto" value={data ? out : "…"} />
       <Kpi label="por cobrar" value={money(total)} />
-      <Kpi label="distritos" value={groups.length} />
     </Hero>
-    <Help>Hoy incluye también los pedidos atrasados y los que no tienen fecha. Imprímela o cópiala para mandarla por WhatsApp al motorizado. Cuando salga y cuando entregue, márcalo en Pedidos (“Salió a reparto” / “Entregado y cobrado”).</Help>
+    <Help>Hoy incluye también los pedidos atrasados y los que no tienen fecha. Marca cada pedido aquí mismo: <b>Salió</b> cuando el motorizado lo lleva, <b>Entregado y cobrado</b> cuando el cliente pagó (desaparece de la hoja) o <b>No se entregó</b> con el motivo (vuelve a “por salir”). Nada de esto le escribe al cliente.</Help>
     <div className="sx-toolbar no-print">
       <div className="sx-tabs"><button onClick={() => setDate(addDays(current, -1))} disabled={!current}>‹ Día anterior</button>
         <button className={current === data?.today ? "on" : ""} onClick={() => setDate(data?.today ?? null)}>Hoy</button>
         <button onClick={() => setDate(addDays(current, 1))} disabled={!current}>Día siguiente ›</button></div>
-      <div style={{ display: "flex", gap: 8 }}><button className="sx-ghost" onClick={copy} disabled={!data?.orders.length}>⧉ Copiar para WhatsApp</button><button className="sx-btn" onClick={() => window.print()} disabled={!data?.orders.length}>🖨 Imprimir</button></div>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}><button className="sx-ghost" onClick={copy} disabled={!data?.orders.length}>⧉ Copiar para WhatsApp</button><button className="sx-btn" onClick={() => window.print()} disabled={!data?.orders.length}>🖨 Imprimir</button></div>
     </div>
+    <div aria-live="polite" className="no-print">{fail ? <p className="sx-error">{fail}</p> : null}{notice ? <p className="sx-notice">{notice}</p> : null}</div>
     {error && <p className="sx-error">{error}</p>}
     {loading && !data && <p className="sx-empty">Cargando…</p>}
     {data && !data.orders.length && <section className="sx-card"><p className="sx-empty">No hay entregas para este día.</p></section>}
-    {groups.map(([district, list]) => <section key={district} className="sx-card" style={{ marginBottom: 14 }}>
+    {groups.map(([district, list]) => <section key={district} className="sx-card rp-group">
       <h2>📍 {district}<small>{list.length} · {money(list.reduce((s, o) => s + o.total, 0))}</small></h2>
-      <table className="sx-table"><thead><tr><th>Cliente</th><th>Dirección</th><th>Productos</th><th>Cobrar</th><th>Estado</th></tr></thead><tbody>
-        {list.map((o) => <tr key={o.id}>
-          <td><a href={chatHref(o.conversationId)} style={{ color: "inherit", fontWeight: 700 }}>{o.name}</a><br /><a href={`tel:${o.phone}`} style={{ color: "#15803d" }}>{o.phone}</a></td>
-          <td>{o.address || "—"}{o.reference ? <><br /><small>Ref: {o.reference}</small></> : null}{o.locationUrl ? <><br /><a href={o.locationUrl} target="_blank" rel="noreferrer" style={{ color: "#15803d" }}>📍 Ver ubicación</a></> : null}</td>
-          <td>{(o.items || []).map((it) => `${it.quantity} × ${it.name}`).join(", ")}</td>
-          <td><b>{money(o.total)}</b></td>
-          <td>{o.shippedAt ? <span className="sx-badge blue">en reparto</span> : o.deliveryDate && o.deliveryDate < data!.today ? <span className="sx-badge bad">atrasado</span> : <span className="sx-badge warn">por salir</span>}
-            {o.attempts ? <><br /><small>⚠ {o.attempts} intento(s): {o.lastNote}</small></> : null}</td>
-        </tr>)}</tbody></table>
+      <div className="rp-list">{list.map((o) => {
+        const map = mapsUrl(o);
+        const late = !o.shippedAt && !!o.deliveryDate && o.deliveryDate < data!.today;
+        return <article key={o.id} className={`rp-card ${o.shippedAt ? "out" : late ? "late" : ""}`}>
+          <header><div><a href={chatHref(o.conversationId)} className="rp-name">{o.name}</a><a href={`tel:${o.phone}`} className="rp-phone">📞 {o.phone}</a></div>
+            <div className="rp-pay"><small>Cobrar</small><b>{money(o.total)}</b></div></header>
+          <p className="rp-addr">{o.address || "Sin dirección"}{o.reference ? <small>Ref: {o.reference}</small> : null}</p>
+          <p className="rp-items">{(o.items || []).map((it) => `${it.quantity} × ${it.name}`).join(", ")}</p>
+          <div className="rp-state">{o.shippedAt ? <span className="sx-badge blue">🛵 en reparto</span> : late ? <span className="sx-badge bad">atrasado</span> : <span className="sx-badge warn">por salir</span>}
+            {o.attempts ? <small>⚠ {o.attempts} intento(s): {o.lastNote}</small> : null}</div>
+          <div className="rp-actions no-print">
+            {map ? <a className="sx-ghost rp-map" href={map.url} target="_blank" rel="noreferrer">{map.exact ? "📍 Ubicación del cliente" : "🗺 Abrir en Google Maps"}</a> : null}
+            {!o.shippedAt ? <button type="button" className="sx-ghost" disabled={!!busy} onClick={() => void mark(o, "dispatched")}>{busy === o.id ? "Guardando…" : "🛵 Salió"}</button> : null}
+            <button type="button" className="sx-btn" disabled={!!busy} onClick={() => void mark(o, "delivered")}>✓ Entregado y cobrado</button>
+            {o.shippedAt ? <button type="button" className="sx-ghost rp-bad" disabled={!!busy} onClick={() => void mark(o, "failed")}>✕ No se entregó</button> : null}
+          </div>
+          {map && !map.exact ? <small className="rp-hint no-print">Sin ubicación del cliente: el mapa busca la dirección escrita.</small> : null}
+        </article>;
+      })}</div>
     </section>)}
   </section></main>;
 }
