@@ -32,4 +32,4 @@
 .en-days { display: flex; gap: 6px; margin-bottom: 8px; }
 .en-days button { border: 1px solid #d6d3d1; background: #fff; border-radius: 10px; padding: 10px 14px; font-size: 16px; font-weight: 800; cursor: pointer; }
 .en-days .en-day { flex: 1; background: var(--coral-soft, #f3e8f2); text-transform: capitalize; }
-.en-days input { width: 44px; border: 1px solid #d6d3d1; border-radius: 10px; padding: 0; }
+.en-days input { width: 128px; padding: 0 6px; font-size: 14px; border: 1px solid #d6d3d1; border-radius: 10px; }
