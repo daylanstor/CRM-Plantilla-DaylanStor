@@ -59,3 +59,10 @@ test("reparto: texto reenviado por WhatsApp se convierte en parada", () => {
   assert.deepEqual(m, { name: "Rosa", phone: "+51900000001", locationUrl: "https://maps.google.com/?q=-11.87,-77.13" });
   assert.deepEqual(r.forwarderPhones("987654321, +51 912 345 678, 123, 987654321"), ["+51987654321", "+51912345678"]);
 });
+
+test("reparto: la plantilla llena se lee bien", () => {
+  const district = (v) => (/comas/i.test(v) ? "Comas" : null);
+  const f = r.parseForward("🛵 NUEVA ENTREGA\nNombre: Ana Ruiz\nCelular: 912345678\nDirección: Av. Belaúnde 450\nDistrito: Comas\nReferencia: \nProducto: Jabón\nCobrar: S/ 89", district);
+  assert.deepEqual(f, { name: "Ana Ruiz", phone: "+51912345678", address: "Av. Belaúnde 450", district: "Comas", items: "Jabón", total: 89 });
+  assert.equal(r.parseForward("🛵 NUEVA ENTREGA\nNombre: \nCobrar: S/ ", district).name, undefined);
+});

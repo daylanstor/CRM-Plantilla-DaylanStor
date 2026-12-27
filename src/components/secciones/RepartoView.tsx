@@ -117,6 +117,8 @@ export default function RepartoView() {
   </section></main>;
 }
 
+const FORWARD_TEMPLATE = "🛵 NUEVA ENTREGA\nNombre: \nCelular: \nDirección: \nDistrito: \nReferencia: \nProducto: \nCobrar: S/ ";
+
 // Reenviados por WhatsApp: lo que mandas desde tu celular a un número del CRM llega aquí para revisarlo y pasarlo a la ruta.
 function ForwardInbox({ inbox, date, onChange }: { inbox: Inbox; date: string; onChange: () => void }) {
   const [phones, setPhones] = useState(inbox.forwarders.map((p) => p.replace(/^\+51/, "")).join(", "));
@@ -133,13 +135,18 @@ function ForwardInbox({ inbox, date, onChange }: { inbox: Inbox; date: string; o
   }
   return <section className="sx-card rp-group no-print">
     <h2>📥 Reenviados por WhatsApp<small>{inbox.drafts.length ? `${inbox.drafts.length} por revisar` : "nada por revisar"}</small></h2>
-    <details className="rp-howto" open={!inbox.forwarders.length}><summary>¿Cómo funciona?</summary>
+    <details className="rp-howto" open={!inbox.drafts.length}><summary>📲 Pasos para mandar una entrega por WhatsApp</summary>
       <ol>
-        <li>Escribe abajo <b>tu número de celular</b> (el que reenvía) y toca Guardar.</li>
-        <li>Desde ese celular, <b>reenvía</b> a {inbox.lines.length ? <b>{inbox.lines.join(" o ")}</b> : "tu número del CRM"} los datos del cliente (nombre, celular, dirección, cuánto cobrar) y su <b>ubicación</b>.</li>
-        <li>Lo que mandes en 15 minutos se junta en una sola parada. Aparece aquí: revisa los datos y toca <b>Agregar a la ruta</b>.</li>
+        <li><b>Una sola vez:</b> escribe abajo el celular desde el que vas a mandar (ej.: 905930826) y toca <b>Guardar</b>. Debe ser distinto al número del CRM.</li>
+        <li>Desde ese celular, abre el chat con tu número del CRM{inbox.lines.length ? <> (<b>{inbox.lines.join(" o ")}</b>)</> : null}. Puedes usar el botón verde de abajo: abre WhatsApp con la plantilla ya escrita.</li>
+        <li>Llena la plantilla y envíala:
+          <pre className="rp-template">{FORWARD_TEMPLATE}</pre>
+          <button type="button" className="sx-ghost" onClick={() => void navigator.clipboard?.writeText(FORWARD_TEMPLATE).then(() => setMsg("Plantilla copiada."), () => setErr("No se pudo copiar."))}>⧉ Copiar plantilla</button>
+          {inbox.lines.map((line) => <a key={line} className="sx-btn rp-wa" href={`https://wa.me/${line.replace(/\D/g, "")}?text=${encodeURIComponent(FORWARD_TEMPLATE)}`} target="_blank" rel="noreferrer">📲 Abrir WhatsApp a {line}</a>)}</li>
+        <li>Después manda la <b>ubicación</b>: 📎 → <b>Ubicación</b> → elige el lugar del cliente, o <b>reenvía</b> el pin que te mandó el cliente. También sirve un enlace de Google Maps.</li>
+        <li>Lo que mandes en <b>15 minutos</b> se junta en una sola parada y aparece aquí abajo. Revisa los datos, elige el día y toca <b>➕ Agregar a la ruta</b>: ya sale en el mapa del motorizado.</li>
       </ol>
-      <p className="rp-hint">Lo que llega de tus números no crea chat, no lo responde la IA y no se le escribe a nadie.</p>
+      <p className="rp-hint">También puedes reenviar el mensaje del cliente tal cual (sin plantilla): el CRM busca solo el nombre, celular, dirección y monto. Revisa antes de agregar. Lo que mandas desde tus números no crea chat, la IA no lo responde y no se le escribe a nadie.</p>
     </details>
     <div className="rp-fwd"><label>Tus números que reenvían (9 dígitos, separados por coma)<input inputMode="tel" value={phones} placeholder="987654321" onChange={(e) => setPhones(e.target.value)} /></label>
       <button type="button" className="sx-btn" disabled={saving} onClick={() => void save()}>{saving ? "Guardando…" : "Guardar"}</button></div>
