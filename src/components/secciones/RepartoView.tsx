@@ -10,7 +10,7 @@ import { mapsUrl, shareText } from "@/lib/reparto-rules";
 type Item = { name: string; quantity: number };
 type Order = { id: string; conversationId: string; items: Item[]; total: number; name: string; phone: string; district: string | null; address: string | null; reference: string | null;
   locationUrl: string | null; deliveryDay: string | null; deliveryDate: string | null; shippedAt: string | null; attempts: number; lastNote: string | null };
-type Data = { date: string; today: string; orders: Order[] };
+type Data = { date: string; today: string; role?: string; name?: string; orders: Order[] };
 type Step = "dispatched" | "delivered" | "failed";
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const longDate = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("es-PE", { weekday: "long", day: "numeric", month: "long" });
@@ -51,18 +51,22 @@ export default function RepartoView() {
     void reload();
   }
 
-  return <main className="app-shell"><AppSidebar /><section className="sx-page">
+  const courier = data?.role === "COURIER";
+  async function logout() { await fetch("/api/auth/logout", { method: "POST" }).catch(() => null); window.location.href = "/login"; }
+
+  return <main className={courier ? "rp-courier" : "app-shell"}>{courier ? null : <AppSidebar />}<section className="sx-page">
+    {courier ? <div className="rp-top no-print"><b>🛵 {data?.name}</b><button type="button" className="sx-ghost" onClick={() => void logout()}>Salir</button></div> : null}
     <Hero kicker="🛵 HOJA DE REPARTO" title={current ? `Reparto del ${longDate(current)}` : "Hoja de reparto"} text="Los pedidos de Lima contra entrega del día, ordenados por distrito, con lo que hay que cobrar.">
       <Kpi label="entregas" value={data?.orders.length ?? "…"} />
       <Kpi label="en reparto" value={data ? out : "…"} />
       <Kpi label="por cobrar" value={money(total)} />
     </Hero>
-    <Help>Hoy incluye también los pedidos atrasados y los que no tienen fecha. Marca cada pedido aquí mismo: <b>Salió</b> cuando el motorizado lo lleva, <b>Entregado y cobrado</b> cuando el cliente pagó (desaparece de la hoja) o <b>No se entregó</b> con el motivo (vuelve a “por salir”). Nada de esto le escribe al cliente.</Help>
+    <Help>{courier ? "Marca cada pedido: “Salió” cuando lo llevas, “Entregado y cobrado” cuando el cliente pagó, o “No se entregó” con el motivo. Toca el mapa para llegar." : <>Hoy incluye también los pedidos atrasados y los que no tienen fecha. Marca cada pedido aquí mismo: <b>Salió</b> cuando el motorizado lo lleva, <b>Entregado y cobrado</b> cuando el cliente pagó (desaparece de la hoja) o <b>No se entregó</b> con el motivo (vuelve a “por salir”). Nada de esto le escribe al cliente.</>}</Help>
     <div className="sx-toolbar no-print">
       <div className="sx-tabs"><button onClick={() => setDate(addDays(current, -1))} disabled={!current}>‹ Día anterior</button>
         <button className={current === data?.today ? "on" : ""} onClick={() => setDate(data?.today ?? null)}>Hoy</button>
         <button onClick={() => setDate(addDays(current, 1))} disabled={!current}>Día siguiente ›</button></div>
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}><button className="sx-ghost" onClick={copy} disabled={!data?.orders.length}>⧉ Copiar para WhatsApp</button><button className="sx-btn" onClick={() => window.print()} disabled={!data?.orders.length}>🖨 Imprimir</button></div>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>{courier ? null : <><button className="sx-ghost" onClick={copy} disabled={!data?.orders.length}>⧉ Copiar para WhatsApp</button><button className="sx-btn" onClick={() => window.print()} disabled={!data?.orders.length}>🖨 Imprimir</button></>}</div>
     </div>
     <div aria-live="polite" className="no-print">{fail ? <p className="sx-error">{fail}</p> : null}{notice ? <p className="sx-notice">{notice}</p> : null}</div>
     {error && <p className="sx-error">{error}</p>}
@@ -74,7 +78,7 @@ export default function RepartoView() {
         const map = mapsUrl(o);
         const late = !o.shippedAt && !!o.deliveryDate && o.deliveryDate < data!.today;
         return <article key={o.id} className={`rp-card ${o.shippedAt ? "out" : late ? "late" : ""}`}>
-          <header><div><a href={chatHref(o.conversationId)} className="rp-name">{o.name}</a><a href={`tel:${o.phone}`} className="rp-phone">📞 {o.phone}</a></div>
+          <header><div>{courier ? <b className="rp-name">{o.name}</b> : <a href={chatHref(o.conversationId)} className="rp-name">{o.name}</a>}<a href={`tel:${o.phone}`} className="rp-phone">📞 {o.phone}</a></div>
             <div className="rp-pay"><small>Cobrar</small><b>{money(o.total)}</b></div></header>
           <p className="rp-addr">{o.address || "Sin dirección"}{o.reference ? <small>Ref: {o.reference}</small> : null}</p>
           <p className="rp-items">{(o.items || []).map((it) => `${it.quantity} × ${it.name}`).join(", ")}</p>

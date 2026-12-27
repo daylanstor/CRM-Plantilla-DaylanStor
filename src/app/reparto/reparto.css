@@ -21,3 +21,6 @@
 .rp-hint{color:#64748b;font-size:11.5px}
 @media (max-width:640px){.rp-list{grid-template-columns:1fr}}
 @media print{.no-print{display:none!important}.rp-list{grid-template-columns:1fr 1fr}.rp-card{break-inside:avoid}}
+.rp-courier{min-height:100vh;padding:12px 12px 40px;max-width:900px;margin:0 auto}
+.rp-courier .sx-page{padding:0}
+.rp-top{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;font-size:15px}

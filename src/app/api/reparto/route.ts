@@ -8,7 +8,8 @@ import { isIsoDate, limaDate } from "@/lib/lima-time";
 export async function GET(request: NextRequest) {
   const user = await getSession(request);
   if (!user) return NextResponse.json({ error: "Sesión requerida." }, { status: 401 });
-  const mine = user.role === "ADMIN" ? null : user.id;
+  // Administrador y motorizado ven todas las entregas; el asesor, solo las de sus chats.
+  const mine = user.role === "ADMIN" || user.role === "COURIER" ? null : user.id;
   const today = limaDate();
   const date = isIsoDate(request.nextUrl.searchParams.get("date")) ? request.nextUrl.searchParams.get("date")! : today;
   const rows = await db()`
@@ -24,5 +25,5 @@ export async function GET(request: NextRequest) {
       AND (sale.delivery_date = ${date}::date OR (${date} = ${today} AND (sale.delivery_date IS NULL OR sale.delivery_date < ${today}::date)))
       AND (${mine}::uuid IS NULL OR conversation.assigned_user_id = ${mine}::uuid)
     ORDER BY sale.delivery_district NULLS LAST, sale.created_at`;
-  return NextResponse.json({ date, today, orders: rows.map((r) => ({ ...r, total: Number(r.total) })) });
+  return NextResponse.json({ date, today, role: user.role, name: user.name, orders: rows.map((r) => ({ ...r, total: Number(r.total) })) });
 }

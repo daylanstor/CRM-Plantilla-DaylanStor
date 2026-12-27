@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { db } from "@/lib/database";
 import { hashPassword, validPassword } from "@/lib/user-auth";
+import { validUsername } from "@/lib/courier-access";
 
 async function admin(request: Request) { const user = await getSession(request); return user?.role === "ADMIN" ? user : null; }
 
@@ -23,19 +24,21 @@ export async function POST(request: NextRequest) {
   const body = await request.json().catch(() => null);
   const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
   const name = typeof body?.name === "string" ? body.name.trim() : "";
-  const role = body?.role === "ADMIN" ? "ADMIN" : body?.role === "ADVISOR" ? "ADVISOR" : null;
-  if (!/^\S+@\S+\.\S+$/.test(email) || !name || name.length > 100 || !role || !validPassword(body?.password)) return NextResponse.json({ error: "Completa nombre, correo, rol y una contraseña de al menos 10 caracteres." }, { status: 400 });
+  const role = body?.role === "ADMIN" ? "ADMIN" : body?.role === "ADVISOR" ? "ADVISOR" : body?.role === "COURIER" ? "COURIER" : null;
+  // El motorizado entra con un usuario (ej.: motorizado1); los demás, con correo.
+  if (role === "COURIER" && !validUsername(email)) return NextResponse.json({ error: "El usuario del motorizado: solo letras, números, punto o guion (3 a 40), sin espacios." }, { status: 400 });
+  if ((role === "COURIER" ? false : !/^\S+@\S+\.\S+$/.test(email)) || !name || name.length > 100 || !role || !validPassword(body?.password)) return NextResponse.json({ error: "Completa nombre, correo, rol y una contraseña de al menos 10 caracteres." }, { status: 400 });
   try {
     const rows = await db()`INSERT INTO users(email,display_name,role,password_hash) VALUES (${email},${name},${role},${await hashPassword(body.password)}) RETURNING id::text AS id`;
     return NextResponse.json(rows[0], { status: 201 });
-  } catch { return NextResponse.json({ error: "Ese correo ya está registrado." }, { status: 409 }); }
+  } catch { return NextResponse.json({ error: "Ese correo o usuario ya está registrado." }, { status: 409 }); }
 }
 
 export async function PATCH(request: NextRequest) {
   const operator = await admin(request); if (!operator) return NextResponse.json({ error: "Solo administradores." }, { status: 403 });
   const body = await request.json().catch(() => null); const id = typeof body?.id === "string" ? body.id : "";
   const name = typeof body?.name === "string" ? body.name.trim().slice(0, 100) : null;
-  const role = body?.role === "ADMIN" || body?.role === "ADVISOR" ? body.role : null;
+  const role = body?.role === "ADMIN" || body?.role === "ADVISOR" || body?.role === "COURIER" ? body.role : null;
   const active = typeof body?.active === "boolean" ? body.active : null;
   if (!id || (name === null && role === null && active === null && body?.password === undefined)) return NextResponse.json({ error: "No hay cambios válidos." }, { status: 400 });
   if (body?.password !== undefined && !validPassword(body.password)) return NextResponse.json({ error: "La contraseña debe tener al menos 10 caracteres." }, { status: 400 });

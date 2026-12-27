@@ -21,7 +21,7 @@ export async function POST(request: Request, { params }: Context) {
   const [order] = await db()`SELECT conversation_id::text AS "conversationId", status, payment_method AS "paymentMethod", shipped_at AS "shippedAt", items
     FROM sales_orders WHERE id=${orderId} LIMIT 1`;
   if (!order) return NextResponse.json({ error: "Pedido no encontrado." }, { status: 404 });
-  if (!await canAccessConversation(user, order.conversationId)) return NextResponse.json({ error: "No tienes acceso a este pedido." }, { status: 403 });
+  if (user.role !== "COURIER" && !await canAccessConversation(user, order.conversationId)) return NextResponse.json({ error: "No tienes acceso a este pedido." }, { status: 403 });
   if (order.paymentMethod !== "CONTRA_ENTREGA") return NextResponse.json({ error: "Este paso es solo para pedidos de Lima contra entrega." }, { status: 409 });
   if (order.status !== "PENDING") return NextResponse.json({ error: "Este pedido ya no está pendiente." }, { status: 409 });
   if (action === "failed" && !note) return NextResponse.json({ error: "Escribe por qué no se entregó." }, { status: 400 });
