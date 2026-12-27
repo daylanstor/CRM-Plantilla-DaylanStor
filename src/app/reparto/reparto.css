@@ -31,7 +31,7 @@
 .rp-legend span{display:inline-flex;gap:6px;align-items:center}
 .rp-legend button{margin-left:auto}
 .rp-pin{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;font:700 13px/1 system-ui,sans-serif;font-style:normal;color:#fff;background:#16a34a;border:3px solid #fff;box-shadow:0 1px 4px rgba(15,23,42,.45);flex:none}
-.rp-pin.zone{background:#f59e0b;border-style:dashed}
+.rp-pin.zone{background:#f59e0b}
 .rp-pin.out{background:#2563eb}
 .rp-legend .rp-pin{width:22px;height:22px;font-size:11px;border-width:2px}
 .rp-route{display:flex;justify-content:center;margin-top:10px;min-height:44px;align-items:center;text-decoration:none}

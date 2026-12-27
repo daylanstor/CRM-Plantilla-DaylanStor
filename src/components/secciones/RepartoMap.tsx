@@ -18,15 +18,20 @@ export default function RepartoMap({ points }: Props) {
 
   useEffect(() => {
     let alive = true;
+    let observer: ResizeObserver | null = null;
     void import("leaflet").then((L) => {
       if (!alive || !box.current || map.current) return;
       map.current = L.map(box.current, { zoomControl: true, attributionControl: true }).setView(LIMA_CENTER, 11);
       L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map.current);
       layer.current = L.layerGroup().addTo(map.current);
       me.current = L.layerGroup().addTo(map.current);
+      // El mapa se arma antes de que la caja tenga su tamaño final: se le avisa cada vez que cambia para que no queden partes grises.
+      const fit = () => map.current?.invalidateSize();
+      observer = new ResizeObserver(fit); observer.observe(box.current);
+      setTimeout(fit, 250);
       setReady(true);
     });
-    return () => { alive = false; map.current?.remove(); map.current = null; };
+    return () => { alive = false; observer?.disconnect(); map.current?.remove(); map.current = null; };
   }, []);
 
   useEffect(() => {
@@ -39,6 +44,7 @@ export default function RepartoMap({ points }: Props) {
         L.marker([p.lat, p.lng], { icon, title: p.label, keyboard: true }).addTo(layer.current)
           .on("click", () => document.getElementById(`rp-${p.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" }));
       }
+      map.current.invalidateSize();
       if (points.length) map.current.fitBounds(L.latLngBounds(points.map((p) => [p.lat, p.lng] as [number, number])).pad(0.25), { maxZoom: 15 });
     });
   }, [points, ready]);
