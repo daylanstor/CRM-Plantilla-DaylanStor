@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Map as LeafletMap, LayerGroup } from "leaflet";
 import { LIMA_CENTER, type MapPoint } from "@/lib/reparto-rules";
 
-// Mapa de la Hoja de reparto (Leaflet, estilo CARTO Voyager sobre OpenStreetMap). Cada entrega es un punto con su número:
+// Mapa de la Hoja de reparto (OpenStreetMap + Leaflet). Cada entrega es un punto con su número:
 // verde = ubicación que mandó el cliente; naranja punteado = zona aproximada del distrito. Tocar un punto lleva a su tarjeta.
 type Props = { points: (MapPoint & { label: string; done?: boolean })[] };
 
@@ -22,9 +22,7 @@ export default function RepartoMap({ points }: Props) {
     void import("leaflet").then((L) => {
       if (!alive || !box.current || map.current) return;
       map.current = L.map(box.current, { zoomControl: true, attributionControl: true }).setView(LIMA_CENTER, 11);
-      // Estilo "Voyager" de CARTO (colores parecidos a Google Maps), con datos de OpenStreetMap. Gratis, sin clave.
-      L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", { subdomains: "abcd", maxZoom: 20, detectRetina: true,
-        attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> © <a href="https://carto.com/attributions">CARTO</a>' }).addTo(map.current);
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map.current);
       layer.current = L.layerGroup().addTo(map.current);
       me.current = L.layerGroup().addTo(map.current);
       // El mapa se arma antes de que la caja tenga su tamaño final: se le avisa cada vez que cambia para que no queden partes grises.
