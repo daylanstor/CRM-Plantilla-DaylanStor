@@ -24,3 +24,16 @@
 .rp-courier{min-height:100vh;padding:12px 12px 40px;max-width:900px;margin:0 auto}
 .rp-courier .sx-page{padding:0}
 .rp-top{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;font-size:15px}
+.rp-mapwrap{margin-top:10px}
+.rp-map{height:min(62vh,520px);min-height:320px;border-radius:12px;overflow:hidden;border:1px solid #e2e8f0;background:#e5e7eb;z-index:0}
+.rp-map-loading{display:flex;align-items:center;justify-content:center;color:#64748b}
+.rp-legend{display:flex;flex-wrap:wrap;gap:12px;align-items:center;font-size:12.5px;color:#475569;margin-top:8px}
+.rp-legend span{display:inline-flex;gap:6px;align-items:center}
+.rp-legend button{margin-left:auto}
+.rp-pin{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;font:700 13px/1 system-ui,sans-serif;font-style:normal;color:#fff;background:#16a34a;border:3px solid #fff;box-shadow:0 1px 4px rgba(15,23,42,.45);flex:none}
+.rp-pin.zone{background:#f59e0b;border-style:dashed}
+.rp-pin.out{background:#2563eb}
+.rp-legend .rp-pin{width:22px;height:22px;font-size:11px;border-width:2px}
+.rp-route{display:flex;justify-content:center;margin-top:10px;min-height:44px;align-items:center;text-decoration:none}
+.rp-card header{align-items:center}
+.rp-who{flex:1;min-width:0}

@@ -3,7 +3,9 @@ import { useMemo, useState } from "react";
 import AppSidebar from "@/components/AppSidebar";
 import { Help, Hero, Kpi, chatHref, money, useJson } from "@/components/secciones/kit";
 import { sendJson } from "@/lib/api-client";
-import { mapsUrl, shareText } from "@/lib/reparto-rules";
+import dynamic from "next/dynamic";
+import { mapPoints, mapsUrl, routeUrl, shareText } from "@/lib/reparto-rules";
+const RepartoMap = dynamic(() => import("@/components/secciones/RepartoMap"), { ssr: false, loading: () => <div className="rp-map rp-map-loading">Cargando mapa…</div> });
 
 // Hoja de reparto de Lima: los pedidos contra entrega de un día, agrupados por distrito, con mapa y botones
 // para marcar "Salió", "Entregado y cobrado" o "No se entregó" (mismos pasos que en Pedidos; no le escriben al cliente).
@@ -27,6 +29,11 @@ export default function RepartoView() {
     for (const o of data?.orders ?? []) { const k = o.district || "Sin distrito"; map.set(k, [...(map.get(k) ?? []), o]); }
     return [...map.entries()];
   }, [data]);
+  // Mismo orden que las tarjetas (por distrito), para que el número del mapa coincida con el de la tarjeta.
+  const ordered = useMemo(() => groups.flatMap(([, list]) => list), [groups]);
+  const number = useMemo(() => new Map(ordered.map((o, i) => [o.id, i + 1])), [ordered]);
+  const points = useMemo(() => mapPoints(ordered).map((p) => { const o = ordered[p.n - 1]; return { ...p, label: `${p.n}. ${o.name} · ${o.district ?? ""}`, done: !!o.shippedAt }; }), [ordered]);
+  const route = useMemo(() => routeUrl(ordered), [ordered]);
   const total = data?.orders.reduce((s, o) => s + o.total, 0) ?? 0;
   const out = data?.orders.filter((o) => o.shippedAt).length ?? 0;
   const copy = async () => {
@@ -72,13 +79,20 @@ export default function RepartoView() {
     {error && <p className="sx-error">{error}</p>}
     {loading && !data && <p className="sx-empty">Cargando…</p>}
     {data && !data.orders.length && <section className="sx-card"><p className="sx-empty">No hay entregas para este día.</p></section>}
+    {data?.orders.length ? <section className="sx-card rp-group no-print">
+      <h2>🗺 Mapa de entregas<small>{points.length} de {ordered.length} en el mapa</small></h2>
+      <RepartoMap points={points} />
+      {route ? <a className="sx-btn rp-route" href={route.url} target="_blank" rel="noreferrer">🧭 Abrir ruta completa en Google Maps ({route.stops} {route.stops === 1 ? "parada" : "paradas"})</a> : null}
+      {route?.cut ? <small className="rp-hint">Google Maps acepta hasta 10 paradas: la ruta lleva las 10 primeras.</small> : null}
+      {points.length < ordered.length ? <small className="rp-hint">Hay pedidos sin distrito reconocido: no salen en el mapa, pero sí en la lista.</small> : null}
+    </section> : null}
     {groups.map(([district, list]) => <section key={district} className="sx-card rp-group">
       <h2>📍 {district}<small>{list.length} · {money(list.reduce((s, o) => s + o.total, 0))}</small></h2>
       <div className="rp-list">{list.map((o) => {
         const map = mapsUrl(o);
         const late = !o.shippedAt && !!o.deliveryDate && o.deliveryDate < data!.today;
-        return <article key={o.id} className={`rp-card ${o.shippedAt ? "out" : late ? "late" : ""}`}>
-          <header><div>{courier ? <b className="rp-name">{o.name}</b> : <a href={chatHref(o.conversationId)} className="rp-name">{o.name}</a>}<a href={`tel:${o.phone}`} className="rp-phone">📞 {o.phone}</a></div>
+        return <article key={o.id} id={`rp-${o.id}`} className={`rp-card ${o.shippedAt ? "out" : late ? "late" : ""}`}>
+          <header><span className={`rp-pin ${o.locationUrl ? "exact" : "zone"}`} aria-label={`Punto ${number.get(o.id)} del mapa`}>{number.get(o.id)}</span><div className="rp-who">{courier ? <b className="rp-name">{o.name}</b> : <a href={chatHref(o.conversationId)} className="rp-name">{o.name}</a>}<a href={`tel:${o.phone}`} className="rp-phone">📞 {o.phone}</a></div>
             <div className="rp-pay"><small>Cobrar</small><b>{money(o.total)}</b></div></header>
           <p className="rp-addr">{o.address || "Sin dirección"}{o.reference ? <small>Ref: {o.reference}</small> : null}</p>
           <p className="rp-items">{(o.items || []).map((it) => `${it.quantity} × ${it.name}`).join(", ")}</p>
