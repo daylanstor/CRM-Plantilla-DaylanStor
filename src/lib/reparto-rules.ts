@@ -73,3 +73,53 @@ export function routeUrl(orders: Pick<RepartoOrder, "address" | "district" | "lo
   if (stops.length > 1) q.set("waypoints", stops.slice(0, -1).join("|"));
   return { url: `https://www.google.com/maps/dir/?${q}`, stops: stops.length, cut: orders.length > 10 };
 }
+
+// ── Paradas reenviadas por WhatsApp ──
+export type ForwardFields = { name?: string; phone?: string; address?: string; district?: string; reference?: string; total?: number; items?: string; locationUrl?: string };
+const MAPS_LINK = /https?:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps|maps\.google\.[a-z.]+|(?:www\.)?google\.[a-z.]+\/maps)[^\s<>"']*/i;
+const ADDRESS_WORD = /(^|\s)(av\.?|avenida|jr\.?|jir[oó]n|calle|ca\.|mz\.?|manzana|lote|lt\.?|psje\.?|pasaje|urb\.?|urbanizaci[oó]n|asoc\.?|aa\.?\s?hh\.?|asentamiento|sector|block|dpto\.?|departamento|n[°º]|#)(\s|\d|$)/i;
+const LABEL = /^\s*[*_]*\s*(nombre|cliente|celular|cel|tel[eé]fono|n[uú]mero|whatsapp|direcci[oó]n|dir|distrito|referencia|ref|producto|productos|pedido|cobrar|total|monto|precio)\s*[*_]*\s*[:：-]\s*(.+)$/i;
+const clean = (v: string) => v.replace(/[*_~]/g, "").replace(/\s+/g, " ").trim();
+export const peruMobile = (v: string) => { const d = v.replace(/\D/g, "").replace(/^51(?=9\d{8}$)/, ""); return /^9\d{8}$/.test(d) ? `+51${d}` : null; };
+const money = (v: string) => { const n = Number(v.replace(",", ".")); return Number.isFinite(n) && n > 0 && n < 100000 ? Math.round(n * 100) / 100 : undefined; };
+
+/** Saca de un texto reenviado lo que sirve para la parada. `district` recibe un texto y devuelve el distrito oficial o null. */
+export function parseForward(raw: string, district: (v: string) => string | null): ForwardFields {
+  const out: ForwardFields = {};
+  const text = String(raw ?? "").slice(0, 4000);
+  const link = text.match(MAPS_LINK)?.[0]; if (link) out.locationUrl = link.replace(/[).,]+$/, "");
+  const lines = text.split(/\r?\n/).map((l) => l.replace(MAPS_LINK, "").trim()).filter(Boolean);
+  const free: string[] = [];
+  for (const line of lines) {
+    const m = line.match(LABEL);
+    if (!m) { free.push(clean(line)); continue; }
+    const key = m[1].toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""), value = clean(m[2]);
+    if (!value) continue;
+    if (["nombre", "cliente"].includes(key)) out.name ??= value.slice(0, 80);
+    else if (["celular", "cel", "telefono", "numero", "whatsapp"].includes(key)) out.phone ??= peruMobile(value) ?? undefined;
+    else if (["direccion", "dir"].includes(key)) out.address ??= value.slice(0, 200);
+    else if (key === "distrito") out.district ??= district(value) ?? value.slice(0, 60);
+    else if (["referencia", "ref"].includes(key)) out.reference ??= value.slice(0, 200);
+    else if (["producto", "productos", "pedido"].includes(key)) out.items ??= value.slice(0, 200);
+    else { const n = value.match(/(\d+(?:[.,]\d{1,2})?)/); if (n) out.total ??= money(n[1]); }
+  }
+  if (!out.phone) { const p = text.match(/(?:\+?51[\s-]?)?9\d{2}[\s-]?\d{3}[\s-]?\d{3}/); if (p) out.phone = peruMobile(p[0]) ?? undefined; }
+  if (out.total === undefined) { const t = text.match(/(?:s\/\.?|soles|cobrar|total|monto)\s*:?\s*(\d+(?:[.,]\d{1,2})?)/i); if (t) out.total = money(t[1]); }
+  if (!out.address) out.address = free.find((l) => ADDRESS_WORD.test(l))?.slice(0, 200);
+  if (!out.reference) { const r = free.find((l) => /^ref(erencia)?\b/i.test(l)); if (r) out.reference = r.replace(/^ref(erencia)?\.?\s*:?\s*/i, "").slice(0, 200); }
+  if (!out.district) {
+    const found = [out.address ?? "", ...free].map((l) => district(l)).filter((d): d is string => !!d);
+    out.district = found.find((d) => d !== "Cercado de Lima") ?? (/cercado/i.test(text) ? found[0] : undefined);
+  }
+  if (!out.name) out.name = free.find((l) => /^[A-Za-zÁÉÍÓÚÑáéíóúñü'. ]{3,60}$/.test(l) && l.split(" ").length <= 5 && !ADDRESS_WORD.test(l) && !district(l))?.slice(0, 80);
+  return Object.fromEntries(Object.entries(out).filter(([, v]) => v !== undefined && v !== "")) as ForwardFields;
+}
+
+/** Junta lo nuevo con lo que ya tenía la parada: no pisa lo que ya estaba. */
+export function mergeForward(prev: ForwardFields, next: ForwardFields): ForwardFields {
+  const merged: ForwardFields = { ...next, ...Object.fromEntries(Object.entries(prev).filter(([, v]) => v !== undefined && v !== null && v !== "")) };
+  // Una ubicación exacta (con coordenadas) reemplaza a un enlace sin coordenadas.
+  if (next.locationUrl && linkCoords(next.locationUrl) && !linkCoords(prev.locationUrl ?? null)) merged.locationUrl = next.locationUrl;
+  return merged;
+}
+export const forwarderPhones = (list: unknown) => [...new Set((Array.isArray(list) ? list : String(list ?? "").split(/[,;\n]/)).map((v) => peruMobile(String(v))).filter((v): v is string => !!v))].slice(0, 10);

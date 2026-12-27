@@ -8,6 +8,7 @@ import { linePhone } from "@/lib/wa-lines-rules";
 import { checkFreeSend } from "@/lib/free-send";
 import { notify } from "@/lib/push";
 import { inboundName, inboundSender } from "@/lib/wa-recipient";
+import { isForwarder, saveForward } from "@/lib/reparto-forward";
 
 function validSignature(rawBody: string, header: string, secret: string) {
   const match = /t=(\d+),s=([a-f0-9]+)/i.exec(header);
@@ -34,7 +35,9 @@ export async function POST(request: NextRequest) {
       const message = payload.whatsappInboundMessage;
       // Clientes con @usuario llegan sin número: se usa su ID de usuario de WhatsApp (fromUserId).
       const sender = message ? inboundSender(message) : null;
-      if (message?.id && sender) {
+      // Reenvíos para la Hoja de reparto desde tus números autorizados: se guardan como parada, sin chat ni IA.
+      if (message?.id && sender && await isForwarder(sender)) await saveForward(sender, message);
+      else if (message?.id && sender) {
         const media = ["image", "audio", "video", "document", "sticker"].includes(message.type) ? message[message.type] : null;
         // Ubicación de WhatsApp: se guarda como texto con enlace de Google Maps para el asesor y el motorizado.
         const location = message.type === "location" ? message.location : null;

@@ -10,9 +10,12 @@ const RepartoMap = dynamic(() => import("@/components/secciones/RepartoMap"), { 
 // Hoja de reparto de Lima: los pedidos contra entrega de un día, agrupados por distrito, con mapa y botones
 // para marcar "Salió", "Entregado y cobrado" o "No se entregó" (mismos pasos que en Pedidos; no le escriben al cliente).
 type Item = { name: string; quantity: number };
-type Order = { id: string; conversationId: string; items: Item[]; total: number; name: string; phone: string; district: string | null; address: string | null; reference: string | null;
+type Order = { id: string; kind?: "order" | "stop"; conversationId: string | null; items: Item[]; total: number; name: string; phone: string; district: string | null; address: string | null; reference: string | null;
   locationUrl: string | null; deliveryDay: string | null; deliveryDate: string | null; shippedAt: string | null; attempts: number; lastNote: string | null };
-type Data = { date: string; today: string; role?: string; name?: string; mapKey?: string | null; orders: Order[] };
+type Draft = { id: string; name: string | null; phone: string | null; district: string | null; address: string | null; reference: string | null; locationUrl: string | null;
+  total: number; items: string | null; texts: string[]; forwardedBy: string | null; lastMessageAt: string };
+type Inbox = { drafts: Draft[]; forwarders: string[]; lines: string[] };
+type Data = { date: string; today: string; role?: string; name?: string; mapKey?: string | null; orders: Order[]; inbox?: Inbox | null };
 type Step = "dispatched" | "delivered" | "failed";
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const longDate = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("es-PE", { weekday: "long", day: "numeric", month: "long" });
@@ -51,7 +54,9 @@ export default function RepartoView() {
       if (!note) { setFail("Escribe por qué no se entregó."); return; }
     }
     setBusy(o.id); setFail(""); setNotice("");
-    const r = await sendJson(`/api/orders/${o.id}/delivery`, { action: step, note }, { fallback: "No se pudo guardar." });
+    const r = o.kind === "stop"
+      ? await sendJson("/api/reparto", { action: step, id: o.id, note }, { fallback: "No se pudo guardar." })
+      : await sendJson(`/api/orders/${o.id}/delivery`, { action: step, note }, { fallback: "No se pudo guardar." });
     setBusy("");
     if (!r.ok) { setFail(r.error ?? "No se pudo guardar."); return; }
     setNotice({ dispatched: `Listo: el pedido de ${o.name} salió a reparto.`, delivered: `Listo: ${o.name} entregado y cobrado (${money(o.total)}).`, failed: `Anotado: el pedido de ${o.name} vuelve a “por salir”.` }[step]);
@@ -79,6 +84,7 @@ export default function RepartoView() {
     {error && <p className="sx-error">{error}</p>}
     {loading && !data && <p className="sx-empty">Cargando…</p>}
     {data && !data.orders.length && <section className="sx-card"><p className="sx-empty">No hay entregas para este día.</p></section>}
+    {data?.inbox ? <ForwardInbox inbox={data.inbox} date={current} onChange={() => void reload()} /> : null}
     {data?.orders.length ? <section className="sx-card rp-group no-print">
       <h2>🗺 Mapa de entregas<small>{points.length} de {ordered.length} en el mapa</small></h2>
       <RepartoMap points={points} mapKey={data.mapKey} />
@@ -92,7 +98,7 @@ export default function RepartoView() {
         const map = mapsUrl(o);
         const late = !o.shippedAt && !!o.deliveryDate && o.deliveryDate < data!.today;
         return <article key={o.id} id={`rp-${o.id}`} className={`rp-card ${o.shippedAt ? "out" : late ? "late" : ""}`}>
-          <header><span className={`rp-pin ${o.locationUrl ? "exact" : "zone"}`} aria-label={`Punto ${number.get(o.id)} del mapa`}>{number.get(o.id)}</span><div className="rp-who">{courier ? <b className="rp-name">{o.name}</b> : <a href={chatHref(o.conversationId)} className="rp-name">{o.name}</a>}<a href={`tel:${o.phone}`} className="rp-phone">📞 {o.phone}</a></div>
+          <header><span className={`rp-pin ${o.locationUrl ? "exact" : "zone"}`} aria-label={`Punto ${number.get(o.id)} del mapa`}>{number.get(o.id)}</span><div className="rp-who">{courier || !o.conversationId ? <b className="rp-name">{o.name}{o.kind === "stop" && !courier ? <small className="rp-tag">reenviado</small> : null}</b> : <a href={chatHref(o.conversationId)} className="rp-name">{o.name}</a>}{o.phone ? <a href={`tel:${o.phone}`} className="rp-phone">📞 {o.phone}</a> : null}</div>
             <div className="rp-pay"><small>Cobrar</small><b>{money(o.total)}</b></div></header>
           <p className="rp-addr">{o.address || "Sin dirección"}{o.reference ? <small>Ref: {o.reference}</small> : null}</p>
           <p className="rp-items">{(o.items || []).map((it) => `${it.quantity} × ${it.name}`).join(", ")}</p>
@@ -109,4 +115,71 @@ export default function RepartoView() {
       })}</div>
     </section>)}
   </section></main>;
+}
+
+// Reenviados por WhatsApp: lo que mandas desde tu celular a un número del CRM llega aquí para revisarlo y pasarlo a la ruta.
+function ForwardInbox({ inbox, date, onChange }: { inbox: Inbox; date: string; onChange: () => void }) {
+  const [phones, setPhones] = useState(inbox.forwarders.map((p) => p.replace(/^\+51/, "")).join(", "));
+  const [msg, setMsg] = useState(""); const [err, setErr] = useState(""); const [saving, setSaving] = useState(false);
+  async function save() {
+    setSaving(true); setErr(""); setMsg("");
+    const r = await sendJson("/api/reparto", { action: "saveForwarders", phones }, { fallback: "No se pudo guardar." });
+    setSaving(false);
+    if (!r.ok) { setErr(r.error ?? ""); return; }
+    const list = (r.data.forwarders ?? []) as string[];
+    setPhones(list.map((p) => p.replace(/^\+51/, "")).join(", "));
+    setMsg(list.length ? `Listo: ${list.length === 1 ? "tu número quedó autorizado" : `${list.length} números autorizados`}.` : "Sin números: no se reciben reenvíos.");
+    onChange();
+  }
+  return <section className="sx-card rp-group no-print">
+    <h2>📥 Reenviados por WhatsApp<small>{inbox.drafts.length ? `${inbox.drafts.length} por revisar` : "nada por revisar"}</small></h2>
+    <details className="rp-howto" open={!inbox.forwarders.length}><summary>¿Cómo funciona?</summary>
+      <ol>
+        <li>Escribe abajo <b>tu número de celular</b> (el que reenvía) y toca Guardar.</li>
+        <li>Desde ese celular, <b>reenvía</b> a {inbox.lines.length ? <b>{inbox.lines.join(" o ")}</b> : "tu número del CRM"} los datos del cliente (nombre, celular, dirección, cuánto cobrar) y su <b>ubicación</b>.</li>
+        <li>Lo que mandes en 15 minutos se junta en una sola parada. Aparece aquí: revisa los datos y toca <b>Agregar a la ruta</b>.</li>
+      </ol>
+      <p className="rp-hint">Lo que llega de tus números no crea chat, no lo responde la IA y no se le escribe a nadie.</p>
+    </details>
+    <div className="rp-fwd"><label>Tus números que reenvían (9 dígitos, separados por coma)<input inputMode="tel" value={phones} placeholder="987654321" onChange={(e) => setPhones(e.target.value)} /></label>
+      <button type="button" className="sx-btn" disabled={saving} onClick={() => void save()}>{saving ? "Guardando…" : "Guardar"}</button></div>
+    {err ? <p className="sx-error">{err}</p> : null}{msg ? <p className="sx-notice">{msg}</p> : null}
+    {inbox.drafts.map((d) => <DraftCard key={d.id} draft={d} date={date} onDone={onChange} />)}
+  </section>;
+}
+
+function DraftCard({ draft, date, onDone }: { draft: Draft; date: string; onDone: () => void }) {
+  const [f, setF] = useState({ name: draft.name ?? "", phone: (draft.phone ?? "").replace(/^\+51/, ""), address: draft.address ?? "", district: draft.district ?? "",
+    reference: draft.reference ?? "", locationUrl: draft.locationUrl ?? "", total: draft.total ? String(draft.total) : "", items: draft.items ?? "", date });
+  const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
+  async function send(action: "approve" | "discard") {
+    if (action === "discard" && !window.confirm("¿Descartar esta parada reenviada?")) return;
+    setBusy(true); setErr("");
+    const r = await sendJson("/api/reparto", { action, id: draft.id, ...f }, { fallback: "No se pudo guardar." });
+    setBusy(false);
+    if (!r.ok) { setErr(r.error ?? ""); return; }
+    onDone();
+  }
+  const map = mapsUrl({ address: f.address, district: f.district, locationUrl: f.locationUrl || null });
+  return <article className="rp-draft">
+    <div className="rp-draft-grid">
+      <label>Nombre<input value={f.name} onChange={set("name")} /></label>
+      <label>Celular<input inputMode="tel" value={f.phone} onChange={set("phone")} /></label>
+      <label className="wide">Dirección<input value={f.address} onChange={set("address")} /></label>
+      <label>Distrito<input value={f.district} onChange={set("district")} /></label>
+      <label>Referencia<input value={f.reference} onChange={set("reference")} /></label>
+      <label>Cobrar (S/)<input inputMode="decimal" value={f.total} onChange={set("total")} placeholder="0 si ya pagó" /></label>
+      <label>Producto<input value={f.items} onChange={set("items")} /></label>
+      <label>Día de entrega<input type="date" value={f.date} onChange={set("date")} /></label>
+      <label className="wide">Ubicación (enlace)<input value={f.locationUrl} onChange={set("locationUrl")} placeholder="Llega solo si reenvías la ubicación" /></label>
+    </div>
+    <details><summary>Lo que reenviaste ({draft.texts.length})</summary><ul className="rp-texts">{draft.texts.map((t, i) => <li key={i}>{t}</li>)}</ul></details>
+    {err ? <p className="sx-error">{err}</p> : null}
+    <div className="rp-actions">
+      {map ? <a className="sx-ghost" href={map.url} target="_blank" rel="noreferrer">{map.exact ? "📍 Ver ubicación" : "🗺 Ver dirección en el mapa"}</a> : null}
+      <button type="button" className="sx-btn" disabled={busy} onClick={() => void send("approve")}>➕ Agregar a la ruta</button>
+      <button type="button" className="sx-ghost rp-bad" disabled={busy} onClick={() => void send("discard")}>Descartar</button>
+    </div>
+  </article>;
 }

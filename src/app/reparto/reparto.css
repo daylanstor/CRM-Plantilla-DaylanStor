@@ -37,3 +37,15 @@
 .rp-route{display:flex;justify-content:center;margin-top:10px;min-height:44px;align-items:center;text-decoration:none}
 .rp-card header{align-items:center}
 .rp-who{flex:1;min-width:0}
+.rp-howto{margin:8px 0;font-size:13.5px;color:#334155}
+.rp-howto summary{cursor:pointer;font-weight:700;color:#15803d}
+.rp-howto ol{margin:8px 0;padding-left:20px;display:grid;gap:6px;line-height:1.45}
+.rp-fwd{display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;margin:8px 0}
+.rp-fwd label{display:grid;gap:4px;font-size:12.5px;font-weight:600;flex:1;min-width:220px}
+.rp-draft{border:1px dashed #94a3b8;border-radius:12px;padding:12px;margin-top:10px;display:grid;gap:8px;background:#f8fafc}
+.rp-draft-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px}
+.rp-draft-grid label{display:grid;gap:3px;font-size:12px;font-weight:600;color:#334155}
+.rp-draft-grid .wide{grid-column:1/-1}
+.rp-draft-grid input{min-height:38px}
+.rp-texts{margin:6px 0;padding-left:18px;font-size:12.5px;color:#475569;white-space:pre-wrap;display:grid;gap:4px}
+.rp-tag{margin-left:6px;font-size:10.5px;font-weight:700;background:#e0e7ff;color:#3730a3;border-radius:99px;padding:1px 7px;vertical-align:middle}

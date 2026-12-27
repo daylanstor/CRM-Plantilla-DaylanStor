@@ -43,3 +43,19 @@ test("reparto: puntos del mapa y ruta", () => {
   assert.equal(u.searchParams.get("waypoints"), "Av 1, Comas, Lima, Perú");
   assert.equal(route.stops, 2);
 });
+
+test("reparto: texto reenviado por WhatsApp se convierte en parada", () => {
+  const district = (v) => (/ventanilla/i.test(v) ? "Ventanilla" : /comas/i.test(v) ? "Comas" : /\blima\b/i.test(v) ? "Cercado de Lima" : null);
+  const a = r.parseForward("Nombre: Rosa Pérez\nCel: 987 654 321\nDirección: Mz C2 Lote 15, Ventanilla\nRef: frente al parque\nCobrar: S/ 89.90\nProducto: Jabón x2", district);
+  assert.deepEqual(a, { name: "Rosa Pérez", phone: "+51987654321", address: "Mz C2 Lote 15, Ventanilla", reference: "frente al parque", total: 89.9, items: "Jabón x2", district: "Ventanilla" });
+  const b = r.parseForward("Juan Quispe\nAv. Túpac Amaru 123 Comas\n+51 912345678\ntotal 119.90\nhttps://maps.app.goo.gl/AbC123", district);
+  assert.equal(b.name, "Juan Quispe");
+  assert.equal(b.phone, "+51912345678");
+  assert.equal(b.district, "Comas");
+  assert.equal(b.total, 119.9);
+  assert.equal(b.locationUrl, "https://maps.app.goo.gl/AbC123");
+  assert.equal(r.parseForward("envío a Lima mañana", district).district, undefined);
+  const m = r.mergeForward({ name: "Rosa", locationUrl: "https://maps.app.goo.gl/x" }, { name: "Otra", phone: "+51900000001", locationUrl: "https://maps.google.com/?q=-11.87,-77.13" });
+  assert.deepEqual(m, { name: "Rosa", phone: "+51900000001", locationUrl: "https://maps.google.com/?q=-11.87,-77.13" });
+  assert.deepEqual(r.forwarderPhones("987654321, +51 912 345 678, 123, 987654321"), ["+51987654321", "+51912345678"]);
+});
