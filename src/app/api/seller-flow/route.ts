@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { adminOnly, getSession } from "@/lib/auth";
-import { flowState, publishDraft, restoreVersion, saveDraft, unpublish } from "@/lib/seller-flow";
+import { flowState, publishDraft, restoreVersion, saveDraft, setAppliesTo, unpublish } from "@/lib/seller-flow";
 import { cleanFlow, DEFAULT_FLOW } from "@/lib/seller-flow-rules";
 
 // Flujo del vendedor IA. Solo administradores: cambia lo que dice el bot a los clientes.
@@ -30,6 +30,9 @@ export async function POST(request: NextRequest) {
     if (parsed && !parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
     if (parsed?.ok) await saveDraft(parsed.flow, by);
     await publishDraft(by);
+  } else if (action === "appliesTo") {
+    const niche = typeof body?.niche === "string" && body.niche.trim() ? body.niche.trim().slice(0, 80) : null;
+    await setAppliesTo(niche);
   } else if (action === "unpublish") await unpublish();
   else if (action === "reset") await saveDraft(DEFAULT_FLOW, by);
   else if (action === "restore") {

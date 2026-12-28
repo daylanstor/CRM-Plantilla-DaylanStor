@@ -309,8 +309,8 @@ export async function createGeminiReply(input: { customerMessage: string; conver
   const postSale = orderPlaced && !promosAllowed(niche);
   // Cierre de compra. Juguetes: color y cantidad. Otras tiendas (jabón…): promo o cantidad, sin colores ni "qué producto".
   const toyStore = promosAllowed(niche);
-  // Flujo del vendedor publicado en el CRM: solo para otras tiendas (la de juguetes queda como estaba).
-  const flowBlock = toyStore ? "" : await publishedFlowPrompt();
+  // Flujo del vendedor publicado en el CRM: solo para el rubro elegido allí (hoy el jabón); lo demás queda como estaba.
+  const flowBlock = toyStore ? "" : await publishedFlowPrompt(niche);
   const itemFields = toyStore ? "color, cantidad" : "cuántos lleva (1, 2 o 3, según las promos de la ficha)";
   // Juguetes: la regla original, sin cambios.
   const toyPurchaseRule = "Si el cliente quiere comprar, atiende esa intención y no vuelvas a ofrecer la imagen. Si es de Lima o Callao (pago contra entrega, envío gratis, entrega de 11 a. m. a 6 p. m.): pide solo los datos que falten —color, cantidad, distrito, dirección con referencia y qué día quiere recibirlo—, uno o dos por mensaje; cuando ya los tengas todos, resume el pedido en una línea y pregunta si lo confirma. No digas que el pedido quedó registrado: el sistema envía el voucher cuando el cliente confirma. Si es de provincia (envío por agencia Shalom con adelanto por Yape, según la base): explica el envío en pocas líneas y pide solo los datos que falten —color, cantidad, nombre y apellido de quien recibe, DNI y la ciudad o agencia Shalom de destino—, uno o dos por mensaje; cuando ya los tengas, resume el pedido en una línea y pregunta si lo confirma. No digas que el pedido quedó registrado ni confirmes pagos: el sistema envía el voucher y un asesor valida los pagos.";

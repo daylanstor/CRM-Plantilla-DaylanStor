@@ -7,7 +7,7 @@ import { analyzeFlow, autoLayout, NODE_H, NODE_W, STAGE_KINDS, type Finding, typ
 
 // Flujo del vendedor: lienzo de nodos (arrastrar, zoom, deshacer), editor de cada etapa, borrador y publicación.
 type Version = { version: number; publishedAt: string; publishedBy: string | null };
-type State = { draft: Flow; isPublished: boolean; dirty: boolean; version: number; publishedAt: string | null; versions: Version[] };
+type State = { appliesTo: string | null; niches: Array<{ niche: string; product: string }>; draft: Flow; isPublished: boolean; dirty: boolean; version: number; publishedAt: string | null; versions: Version[] };
 type View = { x: number; y: number; z: number };
 
 const newId = (prefix: string) => `${prefix}${Math.random().toString(36).slice(2, 7)}`;
@@ -161,7 +161,7 @@ export default function VendedorFlujoView() {
       <Kpi label="estado" value={data ? (!data.isPublished ? "sin publicar" : unsaved ? "cambios sin publicar" : `publicado v${data.version}`) : "…"} tone={data && (!data.isPublished || unsaved) ? "warn" : undefined} />
       <Kpi label="etapas" value={flow?.stages.length ?? "…"} />
     </Hero>
-    <Help>Mientras no publiques, tu vendedor sigue exactamente como está. Al publicar, estas etapas se suman a sus reglas como guía: si algo choca con una regla obligatoria (precios, envío, datos aprobados), manda la regla. Se aplica a tus tiendas que no son de juguetes: la de juguetes queda como estaba. Para probar sin escribirle a nadie usa «Probar IA» (usa lo publicado).</Help>
+    <Help>Mientras no publiques, tu vendedor sigue exactamente como está. Al publicar, estas etapas se suman a sus reglas como guía: si algo choca con una regla obligatoria (precios, envío, datos aprobados), manda la regla. Solo se aplica al rubro que elijas en «Aplica solo a»: todo lo demás (por ejemplo los juguetes) queda como estaba. Para probar sin escribirle a nadie usa «Probar IA» (usa lo publicado).</Help>
     {error && <p className="sx-error">{error}</p>}
     {notice && <p className={/^(No|El |Debe|Cada|Hay|Máx|Esa)/.test(notice) ? "sx-error" : "sx-notice"}>{notice}</p>}
 
@@ -173,10 +173,23 @@ export default function VendedorFlujoView() {
           <a className="sx-ghost" href="/probar-ia">💬 Probar IA</a>
           <button className="sx-ghost" type="button" disabled={busy || !touched} onClick={() => void call(null, "Borrador guardado.", "PUT")}>Guardar borrador</button>
           <button className="sx-btn" type="button" disabled={busy || (!unsaved && data?.isPublished)}
-            onClick={() => { if (window.confirm("¿Publicar este flujo? Tu vendedor lo usará desde ya en los chats de tus tiendas (no juguetes).")) void call({ action: "publish", flow }, "Publicado. Tu vendedor ya usa este flujo."); }}>
+            onClick={() => { if (window.confirm("¿Publicar este flujo? Solo lo usarán los chats del producto elegido en «Aplica solo a».")) void call({ action: "publish", flow }, "Publicado. Tu vendedor ya usa este flujo."); }}>
             🚀 Publicar
           </button>
         </div>
+      </div>
+      <div className="vf-scope">
+        <label>Aplica solo a
+          <select value={data?.appliesTo ?? ""} disabled={busy} onChange={(e) => {
+            const v = e.target.value;
+            const name = data?.niches.find((n) => n.niche === v)?.product ?? "ningún producto";
+            if (window.confirm(v ? `¿Aplicar el flujo solo a «${name.slice(0, 50)}»? Los demás chats no cambian.` : "¿Quitar el flujo de todos los productos?")) void call({ action: "appliesTo", niche: v }, v ? "Listo: el flujo solo se aplica a ese producto." : "El flujo ya no se aplica a ningún producto.");
+          }}>
+            <option value="">Ningún producto (no se usa)</option>
+            {data?.niches.map((n) => <option key={n.niche} value={n.niche}>{n.product.slice(0, 60)}</option>)}
+          </select>
+        </label>
+        <small>{data?.appliesTo ? "El resto de tus productos sigue como estaba." : "Elige un producto para que el flujo se use en sus chats."}</small>
       </div>
       {findings && <div className="vf-find" role="status">
         <button type="button" className="vf-x" aria-label="Cerrar" onClick={() => setFindings(null)}>✕</button>
