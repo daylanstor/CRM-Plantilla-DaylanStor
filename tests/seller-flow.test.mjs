@@ -78,3 +78,13 @@ test("flujo: las ofertas de productos similares se limpian y entran al prompt co
   assert.doesNotMatch(r.flowPrompt(r.DEFAULT_FLOW), /VENTA ADICIONAL/);
   assert.equal(r.sameFlow(out, r.DEFAULT_FLOW), false);
 });
+test("flujo: los bloques de la biblioteca son válidos y no traen datos del negocio", () => {
+  assert.ok(r.BLOCK_TEMPLATES.length >= 10);
+  const ids = new Set(r.BLOCK_TEMPLATES.map((t) => t.id));
+  assert.equal(ids.size, r.BLOCK_TEMPLATES.length);
+  assert.ok(r.BLOCK_TEMPLATES.every((t) => t.stage.kind !== "entrada"));
+  const f = structuredClone(r.DEFAULT_FLOW);
+  for (const [i, t] of r.BLOCK_TEMPLATES.entries()) if (f.stages.length < 12) f.stages.push(r.stageFromTemplate(t, `b${i}`, 10, 10));
+  assert.equal(r.cleanFlow(f).ok, true);
+  assert.ok(r.BLOCK_TEMPLATES.every((t) => !/S\/\s?\d/.test(JSON.stringify(t.stage))));
+});

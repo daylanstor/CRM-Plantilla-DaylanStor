@@ -193,3 +193,26 @@ export function parseStage(raw: string, flow: Flow): string | null {
     return flow.stages.some((s) => s.id === id) ? id : null;
   } catch { return null; }
 }
+
+// Biblioteca de bloques: etapas ya prellenadas que se agregan al mapa y se editan. Textos genéricos: no traen precios ni datos del negocio.
+export type BlockTemplate = { id: string; label: string; hint: string; stage: Omit<Stage, "id" | "x" | "y"> };
+const blk = (id: string, label: string, hint: string, kind: StageKind, p: Partial<Stage> & { name?: string }): BlockTemplate =>
+  ({ id, label, hint, stage: { name: p.name ?? label, kind, objective: "", steps: "", extra: "", example: "", anywhere: false, data: [], ...p } });
+export const BLOCK_TEMPLATES: BlockTemplate[] = [
+  blk("asesoria", "Asesoría", "Preguntas para entender qué necesita", "asesoria", { objective: "Entender qué necesita el cliente con 1 o 2 preguntas clave antes de recomendar.", steps: "1. Pregunta qué busca o qué le molesta.\n2. Con su respuesta, recomienda lo que mejor encaja." }),
+  blk("catalogo", "Presentar el producto", "Beneficios y precio de la ficha", "catalogo", { anywhere: true, name: "Presentación del producto", objective: "Mostrar el beneficio primero y el precio con claridad, usando solo la ficha aprobada.", steps: "1. Da 1 o 2 detalles útiles de la ficha.\n2. Ofrece la foto o el video aprobados si los pide." }),
+  blk("variantes", "Colores o variantes", "Color, talla o presentación", "pedido", { name: "Color y cantidad", objective: "Confirmar qué variante y cuántas unidades quiere el cliente.", steps: "1. Pregunta la variante (color, talla o presentación) y la cantidad, uno o dos datos por mensaje.", data: [{ label: "Variante", required: true }, { label: "Cantidad", required: true }] }),
+  blk("lima", "Entrega en Lima", "Distrito, dirección y día", "entrega", { name: "Entrega en Lima y Callao", objective: "Recoger los datos de entrega de Lima según tus reglas de envío.", steps: "1. Explica la entrega de Lima como dice tu ficha de envíos.\n2. Pide solo los datos que falten, uno o dos por mensaje.", data: [{ label: "Distrito", required: true }, { label: "Dirección con referencia", required: true }, { label: "Día de entrega", required: true }] }),
+  blk("provincia", "Envío a provincia", "Agencia, DNI y ciudad", "entrega", { name: "Envío a provincia", objective: "Explicar el envío a provincia y recoger los datos del destinatario.", steps: "1. Explica el envío a provincia como dice tu ficha de envíos.\n2. Pide solo los datos que falten, uno o dos por mensaje.", data: [{ label: "Nombre y apellido de quien recibe", required: true }, { label: "DNI", required: true }, { label: "Ciudad o agencia de destino", required: true }] }),
+  blk("pago", "Pago", "Cómo y cuándo paga", "pedido", { name: "Pago", objective: "Decir cómo paga el cliente, usando solo los medios de pago aprobados.", steps: "1. Explica el medio de pago que corresponde a su entrega.\n2. Pide la captura del pago por este chat si hay adelanto.", extra: "No confirmes un pago como recibido: lo verifica un asesor." }),
+  blk("objeciones", "Dudas y objeciones", "Precio, confianza, «lo pienso»", "asesoria", { anywhere: true, name: "Dudas y objeciones", objective: "Responder con hechos aprobados cuando el cliente duda del precio, de la seriedad o dice que lo va a pensar.", steps: "1. Reconoce lo que siente, sin discutir.\n2. Responde con datos reales de la ficha o del proceso de entrega.\n3. Ofrece avanzar solo si muestra interés.", extra: "Nunca digas «garantizamos» ni prometas lo que no está aprobado." }),
+  blk("confirmacion", "Resumen y confirmación", "Resume el pedido y pide el sí", "pedido", { name: "Resumen y confirmación", objective: "Resumir el pedido en una línea y pedir que el cliente lo confirme.", steps: "1. Con todos los datos completos, resume el pedido en una línea.\n2. Pregunta si lo confirma.", extra: "No digas que el pedido quedó registrado: lo hace el sistema al confirmar." }),
+  blk("cierre", "Cierre de la venta", "Cerrar corto y seguro", "cierre", { name: "Cierre de la venta", objective: "Cerrar corto y seguro cuando el pedido ya quedó registrado, sin preguntas de relleno." }),
+  blk("seguimiento", "Seguimiento", "Si deja de responder", "asesoria", { anywhere: true, name: "Seguimiento", objective: "Retomar al cliente que dejó de responder, sin presionar.", steps: "1. Recuerda en una frase lo que le interesó.\n2. Ofrece ayuda para avanzar.", extra: "Respeta las promociones aprobadas y el horario de descanso." }),
+  blk("asesor", "Pasar a un asesor", "Reclamos y datos sin confirmar", "cierre", { anywhere: true, name: "Pasar a un asesor", objective: "Si hay un reclamo o un dato que no está aprobado, no vender y pasar a un asesor por el mismo chat.", steps: "1. Explica que un asesor continuará por este chat.\n2. No prometas solución, plazo ni política." }),
+  blk("despedida", "Despedida", "Cerrar la conversación", "cierre", { anywhere: true, name: "Despedida", objective: "Cerrar la conversación de forma cálida cuando el cliente se despide." }),
+  blk("vacio", "Bloque en blanco", "Empieza desde cero", "asesoria", { name: "Nueva etapa" }),
+];
+export function stageFromTemplate(t: BlockTemplate, id: string, x: number, y: number): Stage {
+  return { ...structuredClone(t.stage), id, x, y };
+}

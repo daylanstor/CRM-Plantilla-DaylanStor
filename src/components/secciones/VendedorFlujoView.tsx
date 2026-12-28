@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AppSidebar from "@/components/AppSidebar";
 import { Help, Hero, Kpi, useJson } from "@/components/secciones/kit";
 import { sendJson } from "@/lib/api-client";
-import { analyzeFlow, autoLayout, NODE_H, NODE_W, STAGE_KINDS, type Finding, type Flow, type Link, type Stage, type StageKind, type Upsell } from "@/lib/seller-flow-rules";
+import { analyzeFlow, autoLayout, BLOCK_TEMPLATES, stageFromTemplate, type BlockTemplate, NODE_H, NODE_W, STAGE_KINDS, type Finding, type Flow, type Link, type Stage, type StageKind, type Upsell } from "@/lib/seller-flow-rules";
 
 // Flujo del vendedor: lienzo de nodos (arrastrar, zoom, deshacer), editor de cada etapa, borrador y publicación.
 type Version = { version: number; publishedAt: string; publishedBy: string | null };
@@ -34,6 +34,7 @@ export default function VendedorFlujoView() {
   const [findings, setFindings] = useState<Finding[] | null>(null);
   const [guide, setGuide] = useState(false);
   const [live, setLive] = useState<string | null>(null);
+  const [menu, setMenu] = useState<{ from?: string } | null>(null);
   const past = useRef<Flow[]>([]);
   const future = useRef<Flow[]>([]);
   const lastEdit = useRef(0);
@@ -90,16 +91,15 @@ export default function VendedorFlujoView() {
     setNotice(ok); await reload(); return true;
   };
 
-  const addStage = (from?: Stage) => {
+  const addStage = (from: Stage | undefined, tpl: BlockTemplate) => {
     if (!flow) return;
     const id = newId("etapa");
     const base = from ?? stage ?? entry;
     const siblings = flow.stages.filter((s) => base && Math.abs((s.y ?? 0) - ((base.y ?? 0) + NODE_H + 90)) < 40).length;
-    const created: Stage = { id, name: "Nueva etapa", kind: "asesoria", objective: "", steps: "", extra: "", example: "", anywhere: false, data: [],
-      x: (base?.x ?? 0) + siblings * (NODE_W + 60), y: (base?.y ?? 0) + NODE_H + 90 };
-    const links = from ? [...flow.links, { id: newId("paso"), from: from.id, to: id, condition: "" }] : flow.links;
-    edit({ stages: [...flow.stages, created], links });
-    setSelected(id);
+    const created = stageFromTemplate(tpl, id, (base?.x ?? 0) + siblings * (NODE_W + 60), (base?.y ?? 0) + NODE_H + 90);
+    const links = from && !created.anywhere ? [...flow.links, { id: newId("paso"), from: from.id, to: id, condition: "" }] : flow.links;
+    edit({ ...flow, stages: [...flow.stages, created], links });
+    setSelected(id); setMenu(null);
   };
   const removeStage = (id: string) => {
     if (!flow) return;
@@ -211,11 +211,18 @@ export default function VendedorFlujoView() {
             <i />
             <button type="button" aria-label="Quitar la etapa elegida" disabled={!stage || stage.kind === "entrada"} onClick={() => stage && removeStage(stage.id)}>🗑</button>
           </div>
+          <button type="button" className="vf-addbtn" onPointerDown={(e) => e.stopPropagation()} onClick={() => setMenu(menu ? null : {})}>＋ Bloque</button>
+          {menu && <div className="vf-menu" onPointerDown={(e) => e.stopPropagation()} role="menu" aria-label="Agregar un bloque">
+            <header><b>Agregar un bloque</b><button type="button" className="vf-x" aria-label="Cerrar" onClick={() => setMenu(null)}>✕</button></header>
+            <small>{menu.from ? `Se une después de «${byId.get(menu.from)?.name ?? ""}».` : stage ? `Se coloca cerca de «${stage.name}».` : "Elige un tipo de bloque."}</small>
+            <div className="vf-menu-list">{BLOCK_TEMPLATES.map((t) => <button type="button" role="menuitem" key={t.id} onClick={() => addStage(menu.from ? byId.get(menu.from) : undefined, t)}>
+              <span className="vf-ico" style={{ background: KIND_COLOR[t.stage.kind] }}>{STAGE_KINDS[t.stage.kind].icon}</span><span><b>{t.label}</b><em>{t.hint}</em></span></button>)}</div>
+          </div>}
           <button type="button" className="vf-guide" onPointerDown={(e) => e.stopPropagation()} onClick={() => setGuide((g) => !g)}>? Ver la guía</button>
           {guide && <div className="vf-guide-box" onPointerDown={(e) => e.stopPropagation()}>
             <b>Cómo se usa</b>
             <p>Toca una tarjeta para editarla. Arrástrala para moverla. Arrastra el fondo para recorrer el mapa y usa Ctrl + rueda para el zoom.</p>
-            <p>El botón ＋ bajo cada tarjeta crea la siguiente etapa ya unida. La condición de cada paso se escribe en el panel.</p>
+            <p>«＋ Bloque» (o el ＋ bajo cada tarjeta) abre la biblioteca de bloques: eliges un tipo ya prellenado y se une a la etapa. Luego lo editas. La condición de cada paso se escribe en el panel.</p>
             <p>⌘ ordena todo solo; ⤢ lo ajusta a la pantalla.</p>
           </div>}
           <div className="vf-canvas" ref={canvas} onPointerDown={(e) => onDown(e)} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
@@ -237,7 +244,7 @@ export default function VendedorFlujoView() {
                 <header><span className="vf-ico" style={{ background: KIND_COLOR[s.kind] }}>{STAGE_KINDS[s.kind].icon}</span>
                   <div><b>{s.name}</b><small>{STAGE_KINDS[s.kind].label}{s.anywhere ? " · desde cualquier punto" : s.kind === "entrada" ? " · siempre primero" : ""}</small></div></header>
                 <p>{s.objective || "Sin objetivo todavía."}</p>
-                <button type="button" className="vf-plus" aria-label={`Agregar una etapa después de ${s.name}`} onClick={() => addStage(s)}>＋</button>
+                <button type="button" className="vf-plus" aria-label={`Agregar una etapa después de ${s.name}`} onClick={() => setMenu({ from: s.id })}>＋</button>
               </div>)}
             </div>
           </div>
