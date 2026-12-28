@@ -59,7 +59,7 @@ export default function VendedorFlujoView() {
   };
 
   const card = (s: Stage) => {
-    const into = flow?.links.find((l) => l.to === s.id && !s.anywhere && main.some((m) => m.id === l.from));
+    const into = s.anywhere ? undefined : (flow?.links.find((l) => l.to === s.id && main.some((m) => m.id === l.from)) ?? flow?.links.find((l) => l.to === s.id));
     return <div key={s.id}>
       {into && s.kind !== "entrada" && <div className="vf-link"><span>Si · {into.condition || "sin condición"}</span></div>}
       <button type="button" className={`vf-card${s.id === selected ? " on" : ""}`} onClick={() => setSelected(s.id)}>
