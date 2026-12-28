@@ -101,7 +101,8 @@ export function autoLayout(flow: Flow): Flow {
   const pos = new Map<string, { x: number; y: number }>();
   let maxX = 0;
   for (const [d, row] of byDepth) row.forEach((s, i) => { const x = Math.round((i - (row.length - 1) / 2) * gap); pos.set(s.id, { x, y: rowY(d) }); maxX = Math.max(maxX, x); });
-  side.forEach((s, i) => pos.set(s.id, { x: maxX + NODE_W + 140, y: rowY(0) + i * (NODE_H + 50) }));
+  let sideY = -Infinity;
+  side.forEach((s) => { sideY = Math.max(rowY(depth.get(s.id)!), sideY + NODE_H + 50); pos.set(s.id, { x: maxX + NODE_W + 200, y: sideY }); });
   return { ...flow, stages: flow.stages.map((s) => ({ ...s, ...pos.get(s.id)! })) };
 }
 
