@@ -12,7 +12,7 @@ export const STAGE_KINDS: Record<StageKind, { label: string; icon: string }> = {
 export type StageData = { label: string; required: boolean };
 export type Stage = {
   id: string; name: string; kind: StageKind; objective: string; steps: string; extra: string; example: string;
-  anywhere: boolean; data: StageData[];
+  anywhere: boolean; data: StageData[]; x?: number; y?: number;
 };
 export type Link = { id: string; from: string; to: string; condition: string };
 export type Flow = { stages: Stage[]; links: Link[] };
@@ -20,6 +20,7 @@ export type Flow = { stages: Stage[]; links: Link[] };
 export const FLOW_LIMITS = { stages: 12, links: 30, name: 60, objective: 600, steps: 1200, extra: 1200, example: 600, condition: 400, data: 12, dataLabel: 40 };
 
 const text = (v: unknown, max: number) => typeof v === "string" ? v.replace(/\r/g, "").trim().slice(0, max) : "";
+const coord = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= 5000 ? Math.round(v) : null);
 const slug = (v: unknown) => text(v, 40).toLowerCase().replace(/[^a-z0-9_-]/g, "");
 
 export function cleanFlow(raw: unknown): { ok: true; flow: Flow } | { ok: false; error: string } {
@@ -36,7 +37,8 @@ export function cleanFlow(raw: unknown): { ok: true; flow: Flow } | { ok: false;
     const data = (Array.isArray(s?.data) ? (s.data as Array<Record<string, unknown>>) : []).slice(0, FLOW_LIMITS.data)
       .map((d) => ({ label: text(d?.label, FLOW_LIMITS.dataLabel), required: d?.required !== false })).filter((d) => d.label);
     stages.push({ id, name, kind, objective: text(s?.objective, FLOW_LIMITS.objective), steps: text(s?.steps, FLOW_LIMITS.steps),
-      extra: text(s?.extra, FLOW_LIMITS.extra), example: text(s?.example, FLOW_LIMITS.example), anywhere: s?.anywhere === true, data });
+      extra: text(s?.extra, FLOW_LIMITS.extra), example: text(s?.example, FLOW_LIMITS.example), anywhere: s?.anywhere === true, data,
+      ...(coord(s?.x) !== null && coord(s?.y) !== null ? { x: coord(s?.x)!, y: coord(s?.y)! } : {}) });
   }
   if (stages.filter((s) => s.kind === "entrada").length !== 1) return { ok: false, error: "Debe haber exactamente una etapa de Saludo (la entrada)." };
   const ids = new Set(stages.map((s) => s.id));
@@ -67,8 +69,59 @@ export function orderedStages(flow: Flow): Stage[] {
   return out;
 }
 
+// Lo que se mueve en el lienzo (x, y) no cuenta como cambio del flujo: solo importa lo que lee el vendedor.
+const noPos = (f: Flow | null | undefined) => (f ? { ...f, stages: f.stages.map(({ x: _x, y: _y, ...rest }) => rest) } : null);
 export function sameFlow(a: Flow | null | undefined, b: Flow | null | undefined) {
-  return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  return JSON.stringify(noPos(a)) === JSON.stringify(noPos(b));
+}
+
+export const NODE_W = 260;
+export const NODE_H = 140;
+
+/** Ordena las tarjetas en el lienzo: una fila por nivel desde el saludo; las de «cualquier punto» en una columna a la derecha. */
+export function autoLayout(flow: Flow): Flow {
+  const entry = flow.stages.find((s) => s.kind === "entrada");
+  const depth = new Map<string, number>();
+  if (entry) {
+    depth.set(entry.id, 0);
+    const queue = [entry.id];
+    while (queue.length) {
+      const id = queue.shift()!;
+      for (const l of flow.links) if (l.from === id && !depth.has(l.to)) { depth.set(l.to, depth.get(id)! + 1); queue.push(l.to); }
+    }
+  }
+  const last = Math.max(0, ...depth.values());
+  for (const s of flow.stages) if (!depth.has(s.id)) depth.set(s.id, last + 1);
+  const main = flow.stages.filter((s) => !s.anywhere);
+  const side = flow.stages.filter((s) => s.anywhere).sort((a, b) => depth.get(a.id)! - depth.get(b.id)!);
+  const rowY = (d: number) => 90 + d * (NODE_H + 90);
+  const gap = NODE_W + 60;
+  const byDepth = new Map<number, Stage[]>();
+  for (const s of main) byDepth.set(depth.get(s.id)!, [...(byDepth.get(depth.get(s.id)!) ?? []), s]);
+  const pos = new Map<string, { x: number; y: number }>();
+  let maxX = 0;
+  for (const [d, row] of byDepth) row.forEach((s, i) => { const x = Math.round((i - (row.length - 1) / 2) * gap); pos.set(s.id, { x, y: rowY(d) }); maxX = Math.max(maxX, x); });
+  side.forEach((s, i) => pos.set(s.id, { x: maxX + NODE_W + 140, y: rowY(0) + i * (NODE_H + 50) }));
+  return { ...flow, stages: flow.stages.map((s) => ({ ...s, ...pos.get(s.id)! })) };
+}
+
+export type Finding = { level: "ok" | "warn"; text: string };
+/** Revisión rápida del flujo (botón «Analizar»). */
+export function analyzeFlow(flow: Flow): Finding[] {
+  const out: Finding[] = [];
+  const entry = flow.stages.find((s) => s.kind === "entrada");
+  const reach = new Set<string>(entry ? [entry.id] : []);
+  const queue = entry ? [entry.id] : [];
+  while (queue.length) { const id = queue.shift()!; for (const l of flow.links) if (l.from === id && !reach.has(l.to)) { reach.add(l.to); queue.push(l.to); } }
+  for (const s of flow.stages) {
+    if (!s.anywhere && !reach.has(s.id)) out.push({ level: "warn", text: `«${s.name}» no tiene ningún paso que llegue hasta ella: el vendedor no sabrá cuándo usarla.` });
+    if (!s.objective.trim()) out.push({ level: "warn", text: `«${s.name}» no tiene objetivo.` });
+    if (!flow.links.some((l) => l.from === s.id) && s.kind !== "cierre" && !s.anywhere) out.push({ level: "warn", text: `«${s.name}» no pasa a ninguna otra etapa.` });
+    if (s.kind === "pedido" && !s.data.length) out.push({ level: "warn", text: `«${s.name}» es de pedido pero no pide ningún dato.` });
+  }
+  if (!flow.stages.some((s) => s.kind === "cierre")) out.push({ level: "warn", text: "Falta una etapa de cierre." });
+  if (!out.length) out.push({ level: "ok", text: "Todo en orden: todas las etapas se alcanzan y tienen objetivo." });
+  return out;
 }
 
 /** Bloque que se suma al prompt del vendedor: guía de etapas. Las reglas obligatorias siguen mandando. */

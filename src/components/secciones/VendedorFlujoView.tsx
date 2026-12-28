@@ -1,16 +1,19 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AppSidebar from "@/components/AppSidebar";
 import { Help, Hero, Kpi, useJson } from "@/components/secciones/kit";
 import { sendJson } from "@/lib/api-client";
-import { orderedStages, STAGE_KINDS, type Flow, type Link, type Stage, type StageKind } from "@/lib/seller-flow-rules";
+import { analyzeFlow, autoLayout, NODE_H, NODE_W, STAGE_KINDS, type Finding, type Flow, type Link, type Stage, type StageKind } from "@/lib/seller-flow-rules";
 
-// Flujo del vendedor: mapa de etapas con sus condiciones de paso, editor de cada etapa, borrador y publicación.
+// Flujo del vendedor: lienzo de nodos (arrastrar, zoom, deshacer), editor de cada etapa, borrador y publicación.
 type Version = { version: number; publishedAt: string; publishedBy: string | null };
 type State = { draft: Flow; isPublished: boolean; dirty: boolean; version: number; publishedAt: string | null; versions: Version[] };
+type View = { x: number; y: number; z: number };
 
 const newId = (prefix: string) => `${prefix}${Math.random().toString(36).slice(2, 7)}`;
 const when = (iso: string) => new Date(iso).toLocaleString("es-PE", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+const clampZoom = (z: number) => Math.min(1.6, Math.max(0.3, Math.round(z * 100) / 100));
+const KIND_COLOR: Record<StageKind, string> = { entrada: "#d1fae5", asesoria: "#e5e7eb", catalogo: "#fef3c7", entrega: "#ffedd5", pedido: "#fef9c3", cierre: "#dbeafe" };
 
 export default function VendedorFlujoView() {
   const { data, error, reload } = useJson<State>("/api/seller-flow");
@@ -19,16 +22,48 @@ export default function VendedorFlujoView() {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [touched, setTouched] = useState(false);
+  const [view, setView] = useState<View>({ x: 0, y: 0, z: 0.85 });
+  const [findings, setFindings] = useState<Finding[] | null>(null);
+  const [guide, setGuide] = useState(false);
+  const past = useRef<Flow[]>([]);
+  const future = useRef<Flow[]>([]);
+  const lastEdit = useRef(0);
+  const [, tick] = useState(0);
+  const canvas = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ kind: "pan" | "node"; id?: string; sx: number; sy: number; ox: number; oy: number; moved: boolean } | null>(null);
+  const fitted = useRef(false);
 
-  useEffect(() => { if (data) { setFlow(data.draft); setTouched(false); setSelected((s) => (data.draft.stages.some((x) => x.id === s) ? s : data.draft.stages[0]?.id ?? "")); } }, [data]);
+  const fit = useCallback((f: Flow) => {
+    const box = canvas.current?.getBoundingClientRect();
+    if (!box || !f.stages.length) return;
+    const xs = f.stages.map((s) => s.x ?? 0), ys = f.stages.map((s) => s.y ?? 0);
+    const minX = Math.min(...xs) - 40, maxX = Math.max(...xs) + NODE_W + 40, minY = Math.min(...ys) - 90, maxY = Math.max(...ys) + NODE_H + 60;
+    const z = clampZoom(Math.min(box.width / (maxX - minX), box.height / (maxY - minY), 1));
+    setView({ z, x: (box.width - (maxX - minX) * z) / 2 - minX * z, y: (box.height - (maxY - minY) * z) / 2 - minY * z });
+  }, []);
+
+  useEffect(() => {
+    if (!data) return;
+    const f = data.draft.stages.every((s) => s.x !== undefined && s.y !== undefined) ? data.draft : autoLayout(data.draft);
+    setFlow(f); setTouched(false); past.current = []; future.current = [];
+    setSelected((s) => (f.stages.some((x) => x.id === s) ? s : f.stages[0]?.id ?? ""));
+    if (!fitted.current) { fitted.current = true; requestAnimationFrame(() => fit(f)); }
+  }, [data, fit]);
+
   const stage = flow?.stages.find((s) => s.id === selected) ?? null;
-  const ordered = useMemo(() => (flow ? orderedStages(flow) : []), [flow]);
-  const main = ordered.filter((s) => !s.anywhere);
-  const anywhere = ordered.filter((s) => s.anywhere);
   const unsaved = touched || Boolean(data?.dirty);
+  const byId = useMemo(() => new Map((flow?.stages ?? []).map((s) => [s.id, s])), [flow]);
+  const entry = flow?.stages.find((s) => s.kind === "entrada");
 
-  const edit = (next: Flow) => { setFlow(next); setTouched(true); setNotice(""); };
+  const edit = (next: Flow) => {
+    if (flow && Date.now() - lastEdit.current > 700) { past.current.push(flow); if (past.current.length > 60) past.current.shift(); }
+    lastEdit.current = Date.now(); future.current = [];
+    setFlow(next); setTouched(true); setNotice(""); tick((n) => n + 1);
+  };
+  const undo = () => { const prev = past.current.pop(); if (prev && flow) { future.current.push(flow); setFlow(prev); setTouched(true); tick((n) => n + 1); } };
+  const redo = () => { const next = future.current.pop(); if (next && flow) { past.current.push(flow); setFlow(next); setTouched(true); tick((n) => n + 1); } };
   const patch = (id: string, change: Partial<Stage>) => flow && edit({ ...flow, stages: flow.stages.map((s) => (s.id === id ? { ...s, ...change } : s)) });
+
   const call = async (body: Record<string, unknown> | null, ok: string, method: "POST" | "PUT" = "POST") => {
     setBusy(true); setNotice("");
     const r = await sendJson("/api/seller-flow", body ?? { flow }, { method });
@@ -36,19 +71,25 @@ export default function VendedorFlujoView() {
     if (!r.ok) { setNotice(r.error ?? "No se pudo guardar."); return false; }
     setNotice(ok); await reload(); return true;
   };
-  const addStage = () => {
+
+  const addStage = (from?: Stage) => {
     if (!flow) return;
     const id = newId("etapa");
-    edit({ ...flow, stages: [...flow.stages, { id, name: "Nueva etapa", kind: "asesoria", objective: "", steps: "", extra: "", example: "", anywhere: false, data: [] }] });
+    const base = from ?? stage ?? entry;
+    const siblings = flow.stages.filter((s) => base && Math.abs((s.y ?? 0) - ((base.y ?? 0) + NODE_H + 90)) < 40).length;
+    const created: Stage = { id, name: "Nueva etapa", kind: "asesoria", objective: "", steps: "", extra: "", example: "", anywhere: false, data: [],
+      x: (base?.x ?? 0) + siblings * (NODE_W + 60), y: (base?.y ?? 0) + NODE_H + 90 };
+    const links = from ? [...flow.links, { id: newId("paso"), from: from.id, to: id, condition: "" }] : flow.links;
+    edit({ stages: [...flow.stages, created], links });
     setSelected(id);
   };
   const removeStage = (id: string) => {
     if (!flow) return;
-    const s = flow.stages.find((x) => x.id === id);
-    if (!s || s.kind === "entrada") return;
+    const s = byId.get(id);
+    if (!s || s.kind === "entrada") { setNotice("El saludo es la entrada del flujo: no se puede quitar."); return; }
     if (!window.confirm(`¿Quitar la etapa «${s.name}»? También se quitan sus pasos.`)) return;
     edit({ stages: flow.stages.filter((x) => x.id !== id), links: flow.links.filter((l) => l.from !== id && l.to !== id) });
-    setSelected(flow.stages[0].id);
+    setSelected(entry?.id ?? "");
   };
   const outgoing = (id: string) => flow?.links.filter((l) => l.from === id) ?? [];
   const setLink = (id: string, change: Partial<Link>) => flow && edit({ ...flow, links: flow.links.map((l) => (l.id === id ? { ...l, ...change } : l)) });
@@ -58,32 +99,69 @@ export default function VendedorFlujoView() {
     if (to) edit({ ...flow, links: [...flow.links, { id: newId("paso"), from, to, condition: "" }] });
   };
 
-  const card = (s: Stage) => {
-    const into = s.anywhere ? undefined : (flow?.links.find((l) => l.to === s.id && main.some((m) => m.id === l.from)) ?? flow?.links.find((l) => l.to === s.id));
-    return <div key={s.id}>
-      {into && s.kind !== "entrada" && <div className="vf-link"><span>Si · {into.condition || "sin condición"}</span></div>}
-      <button type="button" className={`vf-card${s.id === selected ? " on" : ""}`} onClick={() => setSelected(s.id)}>
-        <span className="vf-ico">{STAGE_KINDS[s.kind].icon}</span>
-        <b>{s.name}</b><small>{STAGE_KINDS[s.kind].label}{s.anywhere ? " · desde cualquier punto" : s.kind === "entrada" ? " · siempre primero" : ""}</small>
-        <p>{s.objective || "Sin objetivo todavía."}</p>
-      </button>
-    </div>;
+  // ── lienzo: arrastrar tarjetas, mover el fondo y zoom ──
+  const onDown = (e: React.PointerEvent, id?: string) => {
+    if ((e.target as HTMLElement).closest("button.vf-plus")) return;
+    e.stopPropagation();
+    (canvas.current as HTMLDivElement).setPointerCapture(e.pointerId);
+    const s = id ? byId.get(id) : undefined;
+    drag.current = { kind: id ? "node" : "pan", id, sx: e.clientX, sy: e.clientY, ox: id ? s?.x ?? 0 : view.x, oy: id ? s?.y ?? 0 : view.y, moved: false };
   };
+  const onMove = (e: React.PointerEvent) => {
+    const d = drag.current; if (!d) return;
+    const dx = e.clientX - d.sx, dy = e.clientY - d.sy;
+    if (!d.moved && Math.hypot(dx, dy) < 4) return;
+    d.moved = true;
+    if (d.kind === "pan") setView((v) => ({ ...v, x: d.ox + dx, y: d.oy + dy }));
+    else if (flow && d.id) {
+      const x = Math.round(d.ox + dx / view.z), y = Math.round(d.oy + dy / view.z);
+      setFlow({ ...flow, stages: flow.stages.map((s) => (s.id === d.id ? { ...s, x, y } : s)) });
+    }
+  };
+  const onUp = () => {
+    const d = drag.current; drag.current = null;
+    if (!d) return;
+    if (d.kind === "node" && d.id) { if (!d.moved) setSelected(d.id); else setTouched(true); }
+  };
+  const zoomBy = (factor: number, cx?: number, cy?: number) => setView((v) => {
+    const z = clampZoom(v.z * factor); const box = canvas.current?.getBoundingClientRect();
+    const px = cx ?? (box ? box.width / 2 : 0), py = cy ?? (box ? box.height / 2 : 0);
+    return { z, x: px - ((px - v.x) / v.z) * z, y: py - ((py - v.y) / v.z) * z };
+  });
+  useEffect(() => {
+    const el = canvas.current; if (!el) return;
+    const wheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const box = el.getBoundingClientRect();
+      if (e.ctrlKey || e.metaKey) zoomBy(e.deltaY < 0 ? 1.1 : 0.9, e.clientX - box.left, e.clientY - box.top);
+      else setView((v) => ({ ...v, x: v.x - e.deltaX, y: v.y - e.deltaY }));
+    };
+    el.addEventListener("wheel", wheel, { passive: false });
+    return () => el.removeEventListener("wheel", wheel);
+  }, [flow !== null]);
+
+  const edges = useMemo(() => (flow?.links ?? []).flatMap((l) => {
+    const a = byId.get(l.from), b = byId.get(l.to);
+    if (!a || !b) return [];
+    const x1 = (a.x ?? 0) + NODE_W / 2, y1 = (a.y ?? 0) + NODE_H, x2 = (b.x ?? 0) + NODE_W / 2, y2 = b.y ?? 0;
+    const k = Math.max(50, Math.abs(y2 - y1) / 2);
+    return [{ l, d: `M${x1},${y1} C${x1},${y1 + k} ${x2},${y2 - k} ${x2},${y2}`, mx: (x1 + x2) / 2, my: (y1 + y2) / 2 }];
+  }), [flow, byId]);
 
   return <main className="app-shell"><AppSidebar /><section className="sx-page">
-    <Hero kicker="🧭 VENDEDOR IA" title="Flujo del vendedor" text="Las etapas por las que pasa tu vendedor: qué hace en cada una y cuándo pasa a la siguiente. Edita, prueba y publica cuando estés listo.">
+    <Hero kicker="🧭 VENDEDOR IA" title="Flujo del vendedor" text="Las etapas por las que pasa tu vendedor: qué hace en cada una y cuándo pasa a la siguiente. Arrastra, edita, prueba y publica cuando estés listo.">
       <Kpi label="estado" value={data ? (!data.isPublished ? "sin publicar" : unsaved ? "cambios sin publicar" : `publicado v${data.version}`) : "…"} tone={data && (!data.isPublished || unsaved) ? "warn" : undefined} />
       <Kpi label="etapas" value={flow?.stages.length ?? "…"} />
     </Hero>
     <Help>Mientras no publiques, tu vendedor sigue exactamente como está. Al publicar, estas etapas se suman a sus reglas como guía: si algo choca con una regla obligatoria (precios, envío, datos aprobados), manda la regla. Se aplica a tus tiendas que no son de juguetes: la de juguetes queda como estaba. Para probar sin escribirle a nadie usa «Probar IA» (usa lo publicado).</Help>
     {error && <p className="sx-error">{error}</p>}
-    {notice && <p className={/^(No|El|Debe|Cada|Hay|Máx|Esa)/.test(notice) ? "sx-error" : "sx-notice"}>{notice}</p>}
+    {notice && <p className={/^(No|El |Debe|Cada|Hay|Máx|Esa)/.test(notice) ? "sx-error" : "sx-notice"}>{notice}</p>}
 
     {flow && <>
       <div className="sx-toolbar">
         <div className="sx-tabs"><button type="button" className="on">Flujo</button></div>
         <div className="vf-actions">
-          <button className="sx-ghost" type="button" onClick={addStage} disabled={busy}>＋ Etapa</button>
+          <button className="sx-ghost" type="button" onClick={() => setFindings(analyzeFlow(flow))}>🔍 Analizar</button>
           <a className="sx-ghost" href="/probar-ia">💬 Probar IA</a>
           <button className="sx-ghost" type="button" disabled={busy || !touched} onClick={() => void call(null, "Borrador guardado.", "PUT")}>Guardar borrador</button>
           <button className="sx-btn" type="button" disabled={busy || (!unsaved && data?.isPublished)}
@@ -92,12 +170,56 @@ export default function VendedorFlujoView() {
           </button>
         </div>
       </div>
+      {findings && <div className="vf-find" role="status">
+        <button type="button" className="vf-x" aria-label="Cerrar" onClick={() => setFindings(null)}>✕</button>
+        {findings.map((f, i) => <p key={i} className={f.level}>{f.level === "ok" ? "✅" : "⚠️"} {f.text}</p>)}
+      </div>}
 
       <div className="vf-layout">
-        <section className="vf-map" aria-label="Mapa del flujo">
-          <div className="vf-col"><h3>Camino de la venta</h3>{main.map(card)}</div>
-          {anywhere.length > 0 && <div className="vf-col vf-side"><h3>Desde cualquier punto</h3>{anywhere.map(card)}</div>}
-        </section>
+        <div className="vf-stage">
+          <div className="vf-tools" onPointerDown={(e) => e.stopPropagation()}>
+            <button type="button" aria-label="Deshacer" disabled={!past.current.length} onClick={undo}>↶</button>
+            <button type="button" aria-label="Rehacer" disabled={!future.current.length} onClick={redo}>↷</button>
+            <i />
+            <button type="button" aria-label="Alejar" onClick={() => zoomBy(0.85)}>−</button>
+            <span>{Math.round(view.z * 100)}%</span>
+            <button type="button" aria-label="Acercar" onClick={() => zoomBy(1.15)}>＋</button>
+            <i />
+            <button type="button" aria-label="Ajustar a la pantalla" onClick={() => fit(flow)}>⤢</button>
+            <button type="button" aria-label="Ordenar automáticamente" onClick={() => { const f = autoLayout(flow); edit(f); requestAnimationFrame(() => fit(f)); }}>⌘</button>
+            <i />
+            <button type="button" aria-label="Quitar la etapa elegida" disabled={!stage || stage.kind === "entrada"} onClick={() => stage && removeStage(stage.id)}>🗑</button>
+          </div>
+          <button type="button" className="vf-guide" onPointerDown={(e) => e.stopPropagation()} onClick={() => setGuide((g) => !g)}>? Ver la guía</button>
+          {guide && <div className="vf-guide-box" onPointerDown={(e) => e.stopPropagation()}>
+            <b>Cómo se usa</b>
+            <p>Toca una tarjeta para editarla. Arrástrala para moverla. Arrastra el fondo para recorrer el mapa y usa Ctrl + rueda para el zoom.</p>
+            <p>El botón ＋ bajo cada tarjeta crea la siguiente etapa ya unida. La condición de cada paso se escribe en el panel.</p>
+            <p>⌘ ordena todo solo; ⤢ lo ajusta a la pantalla.</p>
+          </div>}
+          <div className="vf-canvas" ref={canvas} onPointerDown={(e) => onDown(e)} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
+            style={{ backgroundSize: `${22 * view.z}px ${22 * view.z}px`, backgroundPosition: `${view.x}px ${view.y}px` }}>
+            <div className="vf-world" style={{ transform: `translate(${view.x}px,${view.y}px) scale(${view.z})` }}>
+              <svg className="vf-svg" width="1" height="1" overflow="visible" aria-hidden="true">
+                <defs><marker id="vf-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#9ca3af" /></marker></defs>
+                {entry && <path d={`M${(entry.x ?? 0) + NODE_W / 2},${(entry.y ?? 0) - 36} L${(entry.x ?? 0) + NODE_W / 2},${entry.y ?? 0}`} stroke="#9ca3af" strokeWidth="2" fill="none" markerEnd="url(#vf-arrow)" />}
+                {edges.map((e) => <path key={e.l.id} d={e.d} stroke={e.l.from === selected || e.l.to === selected ? "#16a34a" : "#b6bcc6"} strokeWidth="2" fill="none" markerEnd="url(#vf-arrow)" />)}
+              </svg>
+              {entry && <div className="vf-start" style={{ left: (entry.x ?? 0) + NODE_W / 2 - 45, top: (entry.y ?? 0) - 70 }}>▶ Inicio</div>}
+              {edges.map((e) => <button type="button" key={`c${e.l.id}`} className="vf-chip" style={{ left: e.mx, top: e.my }}
+                onPointerDown={(ev) => ev.stopPropagation()} onClick={() => setSelected(e.l.from)} title={e.l.condition}>
+                <b>Si</b> {e.l.condition || "sin condición"}
+              </button>)}
+              {flow.stages.map((s) => <div key={s.id} className={`vf-node${s.id === selected ? " on" : ""}${s.anywhere ? " any" : ""}`} style={{ left: s.x ?? 0, top: s.y ?? 0, width: NODE_W, height: NODE_H }}
+                onPointerDown={(e) => onDown(e, s.id)}>
+                <header><span className="vf-ico" style={{ background: KIND_COLOR[s.kind] }}>{STAGE_KINDS[s.kind].icon}</span>
+                  <div><b>{s.name}</b><small>{STAGE_KINDS[s.kind].label}{s.anywhere ? " · desde cualquier punto" : s.kind === "entrada" ? " · siempre primero" : ""}</small></div></header>
+                <p>{s.objective || "Sin objetivo todavía."}</p>
+                <button type="button" className="vf-plus" aria-label={`Agregar una etapa después de ${s.name}`} onClick={() => addStage(s)}>＋</button>
+              </div>)}
+            </div>
+          </div>
+        </div>
 
         {stage && <aside className="vf-panel">
           <header><h2>{stage.name}</h2><span>{STAGE_KINDS[stage.kind].label}</span></header>
@@ -125,8 +247,8 @@ export default function VendedorFlujoView() {
               <select value={l.to} onChange={(e) => setLink(l.id, { to: e.target.value })}>
                 {flow.stages.filter((s) => s.id !== stage.id).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               </select>
-              <textarea rows={2} value={l.condition} placeholder="Ej. el cliente ya dijo qué producto quiere" onChange={(e) => setLink(l.id, { condition: e.target.value })} />
               <button type="button" className="vf-x" aria-label="Quitar paso" onClick={() => edit({ ...flow, links: flow.links.filter((x) => x.id !== l.id) })}>✕</button>
+              <textarea rows={2} value={l.condition} placeholder="Ej. el cliente ya dijo qué producto quiere" onChange={(e) => setLink(l.id, { condition: e.target.value })} />
             </div>)}
             <button type="button" className="sx-ghost" onClick={() => addLink(stage.id)} disabled={flow.stages.length < 2}>＋ Paso a otra etapa</button>
           </div>

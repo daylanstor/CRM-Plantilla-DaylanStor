@@ -42,3 +42,17 @@ test("flujo: sameFlow detecta cambios", () => {
   f.stages[0].name = "Hola";
   assert.equal(r.sameFlow(f, r.DEFAULT_FLOW), false);
 });
+test("flujo: el orden automático da posición a todas y mover no cuenta como cambio", () => {
+  const laid = r.autoLayout(r.DEFAULT_FLOW);
+  assert.ok(laid.stages.every((s) => Number.isFinite(s.x) && Number.isFinite(s.y)));
+  const entry = laid.stages.find((s) => s.kind === "entrada");
+  assert.ok(laid.stages.filter((s) => s.id !== entry.id).every((s) => s.y > entry.y || s.anywhere));
+  assert.equal(r.sameFlow(laid, r.DEFAULT_FLOW), true);
+  assert.equal(r.cleanFlow(laid).flow.stages[0].x, laid.stages[0].x);
+});
+test("flujo: analizar avisa de etapas sueltas", () => {
+  assert.equal(r.analyzeFlow(r.DEFAULT_FLOW).some((f) => f.level === "warn"), false);
+  const f = structuredClone(r.DEFAULT_FLOW);
+  f.links = f.links.filter((l) => l.to !== "entrega");
+  assert.ok(r.analyzeFlow(f).some((x) => /«Entrega y envío» no tiene ningún paso/.test(x.text)));
+});
