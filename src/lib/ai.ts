@@ -11,7 +11,7 @@ import { isComplaint, needsHumanForUnknown, parseAudioTranscript } from "@/lib/a
 import { isClosingMessage } from "@/lib/escalation-followup";
 import { discountReply, hasAssistantIntro, offeredColors, salvageModelText, unofferedColors, wantsDiscount } from "@/lib/reply-guards";
 import { promosAllowed } from "@/lib/followup-steps";
-import { publishedFlowPrompt } from "@/lib/seller-flow";
+import { publishedFlow } from "@/lib/seller-flow";
 
 export function isAiTestPhone(phone: string) {
   // Sin valor no hay respuestas automáticas (evita habilitarlas por accidente).
@@ -309,8 +309,9 @@ export async function createGeminiReply(input: { customerMessage: string; conver
   const postSale = orderPlaced && !promosAllowed(niche);
   // Cierre de compra. Juguetes: color y cantidad. Otras tiendas (jabón…): promo o cantidad, sin colores ni "qué producto".
   const toyStore = promosAllowed(niche);
-  // Flujo del vendedor publicado en el CRM: solo para el rubro elegido allí (hoy el jabón); lo demás queda como estaba.
-  const flowBlock = toyStore ? "" : await publishedFlowPrompt(niche);
+  // Flujo del vendedor publicado en el CRM para ESTE producto (rubro). Sin flujo publicado, el chat queda como estaba.
+  const flow = await publishedFlow(niche);
+  const flowBlock = flow.text;
   const itemFields = toyStore ? "color, cantidad" : "cuántos lleva (1, 2 o 3, según las promos de la ficha)";
   // Juguetes: la regla original, sin cambios.
   const toyPurchaseRule = "Si el cliente quiere comprar, atiende esa intención y no vuelvas a ofrecer la imagen. Si es de Lima o Callao (pago contra entrega, envío gratis, entrega de 11 a. m. a 6 p. m.): pide solo los datos que falten —color, cantidad, distrito, dirección con referencia y qué día quiere recibirlo—, uno o dos por mensaje; cuando ya los tengas todos, resume el pedido en una línea y pregunta si lo confirma. No digas que el pedido quedó registrado: el sistema envía el voucher cuando el cliente confirma. Si es de provincia (envío por agencia Shalom con adelanto por Yape, según la base): explica el envío en pocas líneas y pide solo los datos que falten —color, cantidad, nombre y apellido de quien recibe, DNI y la ciudad o agencia Shalom de destino—, uno o dos por mensaje; cuando ya los tengas, resume el pedido en una línea y pregunta si lo confirma. No digas que el pedido quedó registrado ni confirmes pagos: el sistema envía el voucher y un asesor valida los pagos.";
@@ -320,7 +321,7 @@ export async function createGeminiReply(input: { customerMessage: string; conver
 REGLAS OBLIGATORIAS:
 ${postSale ? `- VENTA YA CERRADA: el pedido de este cliente ya está registrado y recibió su voucher. Ahora tu trabajo es CERRAR, no vender ni preguntar:
   · Responde en 1 o 2 líneas, cálido y seguro. NO termines con preguntas ("¿alguna duda?", "¿en qué más te ayudo?", "¿algo más?"): eso abre dudas.
-  · No vuelvas a pedir datos que ya dio ni repitas el voucher. Si falta el adelanto, recuérdalo una sola vez en la misma frase (sin repetir el número de Yape si ya lo tiene).
+  ${flow.afterSale ? "· Excepción: si el FLUJO DE VENTA trae una oferta «DESPUÉS de la compra», hazla UNA sola vez, en una frase y como invitación (esto no cuenta como pregunta de relleno); si el cliente no responde a ella, no insistas.\n  " : ""}· No vuelvas a pedir datos que ya dio ni repitas el voucher. Si falta el adelanto, recuérdalo una sola vez en la misma frase (sin repetir el número de Yape si ya lo tiene).
   · Si agradece o dice "ok": despídete en una línea (ej. "¡Gracias a ti, Rosa! 💛 Apenas nos mandes tu captura, alistamos tu envío 📦").
   · Si duda de la seriedad ("¿es verdad?", "¿no me estarás mintiendo?"): tranquilízalo con hechos de la base, sin prometer nada que no esté ahí: le enviamos el voucher de envío de Shalom con su código, y el saldo lo paga recién cuando el paquete llega a su agencia. NUNCA digas "garantizamos" ni "te lo garantizo".
 ` : ""}- Usa únicamente la base de conocimiento proporcionada. El historial solo aporta contexto, no hechos comerciales.

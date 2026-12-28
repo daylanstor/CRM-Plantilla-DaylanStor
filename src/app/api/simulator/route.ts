@@ -39,7 +39,8 @@ export async function POST(request: Request) {
     if (!trackStage) return {};
     const lines = [...history.map((m) => ({ role: m.role, text: m.text })), { role: "client", text }, ...out.filter((m) => m.role === "ai" && m.text).map((m) => ({ role: m.role, text: m.text }))];
     const transcript = lines.slice(-14).map((m) => `${m.role === "client" ? "Cliente" : "Vendedor"}: ${m.text.slice(0, 300)}`).join("\n");
-    return { stage: await detectStage(transcript) };
+    const flowNiche = clean(body?.flowNiche, 80);
+    return flowNiche ? { stage: await detectStage(transcript, flowNiche) } : {};
   };
 
   try {

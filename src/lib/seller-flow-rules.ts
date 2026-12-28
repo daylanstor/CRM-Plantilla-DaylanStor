@@ -15,9 +15,10 @@ export type Stage = {
   anywhere: boolean; data: StageData[]; x?: number; y?: number;
 };
 export type Link = { id: string; from: string; to: string; condition: string };
-export type Flow = { stages: Stage[]; links: Link[] };
+export type Upsell = { id: string; product: string; when: "durante" | "despues"; instruction: string };
+export type Flow = { stages: Stage[]; links: Link[]; upsells?: Upsell[] };
 
-export const FLOW_LIMITS = { stages: 12, links: 30, name: 60, objective: 600, steps: 1200, extra: 1200, example: 600, condition: 400, data: 12, dataLabel: 40 };
+export const FLOW_LIMITS = { stages: 12, links: 30, name: 60, objective: 600, steps: 1200, extra: 1200, example: 600, condition: 400, data: 12, dataLabel: 40, upsells: 6, product: 160, upsell: 400 };
 
 const text = (v: unknown, max: number) => typeof v === "string" ? v.replace(/\r/g, "").trim().slice(0, max) : "";
 const coord = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= 5000 ? Math.round(v) : null);
@@ -49,7 +50,10 @@ export function cleanFlow(raw: unknown): { ok: true; flow: Flow } | { ok: false;
     if (!condition) return { ok: false, error: "Cada paso entre etapas necesita su condición (cuándo pasa)." };
     links.push({ id: slug(l?.id) || `${from}-${to}-${links.length}`, from, to, condition });
   }
-  return { ok: true, flow: { stages, links } };
+  const upsells: Upsell[] = (Array.isArray((r as { upsells?: unknown }).upsells) ? ((r as { upsells: unknown[] }).upsells as Array<Record<string, unknown>>) : []).slice(0, FLOW_LIMITS.upsells)
+    .map((u, i) => ({ id: slug(u?.id) || `of${i}`, product: text(u?.product, FLOW_LIMITS.product), when: (u?.when === "despues" ? "despues" : "durante") as Upsell["when"], instruction: text(u?.instruction, FLOW_LIMITS.upsell) }))
+    .filter((u) => u.product);
+  return { ok: true, flow: { stages, links, upsells } };
 }
 
 /** Etapas en el orden del camino: desde el saludo, siguiendo los pasos; el resto al final. */
@@ -71,6 +75,7 @@ export function orderedStages(flow: Flow): Stage[] {
 
 // Lo que se mueve en el lienzo (x, y) no cuenta como cambio del flujo: solo importa lo que lee el vendedor.
 const noPos = (f: Flow | null | undefined) => (f ? { ...f, stages: f.stages.map(({ x: _x, y: _y, ...rest }) => rest) } : null);
+export const afterSaleOffers = (flow: Flow) => (flow.upsells ?? []).filter((u) => u.when === "despues");
 export function sameFlow(a: Flow | null | undefined, b: Flow | null | undefined) {
   return JSON.stringify(noPos(a)) === JSON.stringify(noPos(b));
 }
@@ -120,13 +125,14 @@ export function analyzeFlow(flow: Flow): Finding[] {
     if (!flow.links.some((l) => l.from === s.id) && s.kind !== "cierre" && !s.anywhere) out.push({ level: "warn", text: `«${s.name}» no pasa a ninguna otra etapa.` });
     if (s.kind === "pedido" && !s.data.length) out.push({ level: "warn", text: `«${s.name}» es de pedido pero no pide ningún dato.` });
   }
+  for (const u of flow.upsells ?? []) if (!u.instruction.trim()) out.push({ level: "warn", text: `La oferta de «${u.product}» no dice cómo ofrecerla.` });
   if (!flow.stages.some((s) => s.kind === "cierre")) out.push({ level: "warn", text: "Falta una etapa de cierre." });
   if (!out.length) out.push({ level: "ok", text: "Todo en orden: todas las etapas se alcanzan y tienen objetivo." });
   return out;
 }
 
 /** Bloque que se suma al prompt del vendedor: guía de etapas. Las reglas obligatorias siguen mandando. */
-export function flowPrompt(flow: Flow): string {
+export function flowPrompt(flow: Flow, facts: Record<string, string> = {}): string {
   const stages = orderedStages(flow);
   const parts = stages.map((s, i) => {
     const out = flow.links.filter((l) => l.from === s.id);
@@ -142,7 +148,9 @@ export function flowPrompt(flow: Flow): string {
     }
     return lines.join("\n");
   });
-  return `FLUJO DE VENTA (guía por etapas). Ubica en qué etapa está el cliente y haz solo lo de esa etapa. Si algo de aquí choca con las REGLAS OBLIGATORIAS, mandan las reglas; no inventes datos que no estén en la base:\n${parts.join("\n").slice(0, 7000)}`;
+  const offers = (flow.upsells ?? []).map((u) => `- ${u.when === "despues" ? "DESPUÉS de la compra (con el pedido ya registrado)" : "DURANTE la compra (mientras arma el pedido)"}: ofrece «${u.product}».${u.instruction ? ` ${u.instruction.replace(/\n+/g, " ")}` : ""}${facts[u.product] ? ` Datos aprobados de ese producto: ${facts[u.product].replace(/\s+/g, " ")}` : ""}`);
+  const upsellText = offers.length ? `\n\nVENTA ADICIONAL (productos similares). Haz UNA sola oferta por conversación, en una frase y como invitación, solo si el cliente va bien; nunca si reclama, duda o dice que no. Usa solo los datos aprobados de arriba, sin inventar precios ni promos:\n${offers.join("\n")}` : "";
+  return `FLUJO DE VENTA (guía por etapas). Ubica en qué etapa está el cliente y haz solo lo de esa etapa. Si algo de aquí choca con las REGLAS OBLIGATORIAS, mandan las reglas; no inventes datos que no estén en la base:\n${parts.join("\n").slice(0, 7000)}${upsellText}`;
 }
 
 const st = (id: string, name: string, kind: StageKind, p: Partial<Stage> = {}): Stage =>
@@ -158,6 +166,7 @@ export const DEFAULT_FLOW: Flow = {
     st("cierre", "Cierre de la venta", "cierre", { objective: "Cerrar corto y seguro cuando el pedido ya quedó registrado, sin preguntas de relleno.", extra: "No digas «garantizamos». Si duda de la seriedad, responde con hechos: voucher de envío con código y saldo al recoger." }),
     st("despedida", "Despedida", "cierre", { anywhere: true, objective: "Cerrar la conversación de forma cálida cuando el cliente se despide." }),
   ],
+  upsells: [],
   links: [
     { id: "l1", from: "saludo", to: "asesoria", condition: "El cliente expresa una necesidad pero no nombra un producto concreto (ej. «¿qué me recomiendas?»)." },
     { id: "l2", from: "saludo", to: "catalogo", condition: "El cliente nombra o pregunta por un producto o categoría concreta." },

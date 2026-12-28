@@ -54,7 +54,7 @@ export function SimulatorChat({ onClose }: { onClose?: () => void }) {
     const withClient: State = { ...state, messages: [...state.messages, { role: "client", text, at: time() }] };
     setState(withClient); setDraft(""); setBusy(true); setError("");
     try {
-      const r = await sendJson("/api/simulator", { text, messages: before.messages.filter((m) => m.role !== "note"), memories: before.memories, orderDone: before.orderDone, trackStage: window.location.pathname.startsWith("/vendedor-flujo") },
+      const r = await sendJson("/api/simulator", { text, messages: before.messages.filter((m) => m.role !== "note"), memories: before.memories, orderDone: before.orderDone, trackStage: window.location.pathname.startsWith("/vendedor-flujo"), flowNiche: window.location.pathname.startsWith("/vendedor-flujo") ? localStorage.getItem("vf-niche") ?? "" : "" },
         { fallback: "No se pudo generar la respuesta." });
       if (!r.ok) throw new Error(r.error ?? "");
       const data = r.data;

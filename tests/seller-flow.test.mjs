@@ -64,3 +64,17 @@ test("flujo: la pregunta de etapa lista los ids y se lee la respuesta", () => {
   assert.equal(r.parseStage('{"stage":"inventada"}', r.DEFAULT_FLOW), null);
   assert.equal(r.parseStage("nada", r.DEFAULT_FLOW), null);
 });
+test("flujo: las ofertas de productos similares se limpian y entran al prompt con la ficha", () => {
+  const f = structuredClone(r.DEFAULT_FLOW);
+  f.upsells = [{ id: "a", product: "Crema X", when: "despues", instruction: "ofrécela como complemento" }, { id: "b", product: "", when: "durante", instruction: "x" }, { id: "c", product: "Pack Y", when: "raro", instruction: "" }];
+  const out = r.cleanFlow(f).flow;
+  assert.equal(out.upsells.length, 2);
+  assert.equal(out.upsells[1].when, "durante");
+  const text = r.flowPrompt(out, { "Crema X": "Crema hidratante 50 ml" });
+  assert.match(text, /DESPUÉS de la compra/);
+  assert.match(text, /Crema hidratante 50 ml/);
+  assert.match(text, /UNA sola oferta/);
+  assert.equal(r.afterSaleOffers(out).length, 1);
+  assert.doesNotMatch(r.flowPrompt(r.DEFAULT_FLOW), /VENTA ADICIONAL/);
+  assert.equal(r.sameFlow(out, r.DEFAULT_FLOW), false);
+});

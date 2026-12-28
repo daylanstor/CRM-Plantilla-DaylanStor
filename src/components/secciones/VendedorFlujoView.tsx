@@ -3,11 +3,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AppSidebar from "@/components/AppSidebar";
 import { Help, Hero, Kpi, useJson } from "@/components/secciones/kit";
 import { sendJson } from "@/lib/api-client";
-import { analyzeFlow, autoLayout, NODE_H, NODE_W, STAGE_KINDS, type Finding, type Flow, type Link, type Stage, type StageKind } from "@/lib/seller-flow-rules";
+import { analyzeFlow, autoLayout, NODE_H, NODE_W, STAGE_KINDS, type Finding, type Flow, type Link, type Stage, type StageKind, type Upsell } from "@/lib/seller-flow-rules";
 
 // Flujo del vendedor: lienzo de nodos (arrastrar, zoom, deshacer), editor de cada etapa, borrador y publicación.
 type Version = { version: number; publishedAt: string; publishedBy: string | null };
-type State = { appliesTo: string | null; niches: Array<{ niche: string; product: string }>; draft: Flow; isPublished: boolean; dirty: boolean; version: number; publishedAt: string | null; versions: Version[] };
+type State = { empty?: boolean; niche: string; niches: Array<{ niche: string; product: string }>; products: Array<{ title: string; niche: string | null }>; draft: Flow; isPublished: boolean; dirty: boolean; version: number; publishedAt: string | null; versions: Version[] };
 type View = { x: number; y: number; z: number };
 
 const newId = (prefix: string) => `${prefix}${Math.random().toString(36).slice(2, 7)}`;
@@ -16,7 +16,15 @@ const clampZoom = (z: number) => Math.min(1.6, Math.max(0.3, Math.round(z * 100)
 const KIND_COLOR: Record<StageKind, string> = { entrada: "#d1fae5", asesoria: "#e5e7eb", catalogo: "#fef3c7", entrega: "#ffedd5", pedido: "#fef9c3", cierre: "#dbeafe" };
 
 export default function VendedorFlujoView() {
-  const { data, error, reload } = useJson<State>("/api/seller-flow");
+  const [niche, setNiche] = useState<string | null>(null);
+  const { data, error, reload } = useJson<State>(niche === null ? null : `/api/seller-flow?niche=${encodeURIComponent(niche)}`);
+  useEffect(() => { setNiche(localStorage.getItem("vf-niche") ?? ""); }, []);
+  useEffect(() => { if (data?.niche && data.niche !== niche) { setNiche(data.niche); localStorage.setItem("vf-niche", data.niche); } }, [data, niche]);
+  const pickNiche = (n: string) => {
+    if (n === niche) return;
+    if (unsavedRef.current && !window.confirm("Tienes cambios sin guardar en este producto. ¿Cambiar de producto igual?")) return;
+    localStorage.setItem("vf-niche", n); fitted.current = false; setLive(null); setNiche(n);
+  };
   const [flow, setFlow] = useState<Flow | null>(null);
   const [selected, setSelected] = useState("");
   const [notice, setNotice] = useState("");
@@ -33,6 +41,7 @@ export default function VendedorFlujoView() {
   const canvas = useRef<HTMLDivElement>(null);
   const drag = useRef<{ kind: "pan" | "node"; id?: string; sx: number; sy: number; ox: number; oy: number; moved: boolean } | null>(null);
   const fitted = useRef(false);
+  const unsavedRef = useRef(false);
 
   const fit = useCallback((f: Flow) => {
     const box = canvas.current?.getBoundingClientRect();
@@ -60,6 +69,7 @@ export default function VendedorFlujoView() {
 
   const stage = flow?.stages.find((s) => s.id === selected) ?? null;
   const unsaved = touched || Boolean(data?.dirty);
+  unsavedRef.current = touched;
   const byId = useMemo(() => new Map((flow?.stages ?? []).map((s) => [s.id, s])), [flow]);
   const entry = flow?.stages.find((s) => s.kind === "entrada");
 
@@ -74,7 +84,7 @@ export default function VendedorFlujoView() {
 
   const call = async (body: Record<string, unknown> | null, ok: string, method: "POST" | "PUT" = "POST") => {
     setBusy(true); setNotice("");
-    const r = await sendJson("/api/seller-flow", body ?? { flow }, { method });
+    const r = await sendJson("/api/seller-flow", { ...(body ?? { flow }), niche: data?.niche }, { method });
     setBusy(false);
     if (!r.ok) { setNotice(r.error ?? "No se pudo guardar."); return false; }
     setNotice(ok); await reload(); return true;
@@ -99,6 +109,8 @@ export default function VendedorFlujoView() {
     edit({ stages: flow.stages.filter((x) => x.id !== id), links: flow.links.filter((l) => l.from !== id && l.to !== id) });
     setSelected(entry?.id ?? "");
   };
+  const offerChoices = (data?.products ?? []).filter((p) => p.niche !== data?.niche);
+  const setUpsell = (id: string, change: Partial<Upsell>) => flow && edit({ ...flow, upsells: (flow.upsells ?? []).map((u) => (u.id === id ? { ...u, ...change } : u)) });
   const outgoing = (id: string) => flow?.links.filter((l) => l.from === id) ?? [];
   const setLink = (id: string, change: Partial<Link>) => flow && edit({ ...flow, links: flow.links.map((l) => (l.id === id ? { ...l, ...change } : l)) });
   const addLink = (from: string) => {
@@ -161,35 +173,23 @@ export default function VendedorFlujoView() {
       <Kpi label="estado" value={data ? (!data.isPublished ? "sin publicar" : unsaved ? "cambios sin publicar" : `publicado v${data.version}`) : "…"} tone={data && (!data.isPublished || unsaved) ? "warn" : undefined} />
       <Kpi label="etapas" value={flow?.stages.length ?? "…"} />
     </Hero>
-    <Help>Mientras no publiques, tu vendedor sigue exactamente como está. Al publicar, estas etapas se suman a sus reglas como guía: si algo choca con una regla obligatoria (precios, envío, datos aprobados), manda la regla. Solo se aplica al rubro que elijas en «Aplica solo a»: todo lo demás (por ejemplo los juguetes) queda como estaba. Para probar sin escribirle a nadie usa «Probar IA» (usa lo publicado).</Help>
+    <Help>Mientras no publiques, tu vendedor sigue exactamente como está. Al publicar, estas etapas se suman a sus reglas como guía: si algo choca con una regla obligatoria (precios, envío, datos aprobados), manda la regla. Cada producto tiene su propio flujo (elige el producto arriba): publicar uno no cambia a los demás, y un producto sin flujo publicado queda como estaba. Para probar sin escribirle a nadie usa «Probar IA» (usa lo publicado).</Help>
     {error && <p className="sx-error">{error}</p>}
     {notice && <p className={/^(No|El |Debe|Cada|Hay|Máx|Esa)/.test(notice) ? "sx-error" : "sx-notice"}>{notice}</p>}
 
+    {data?.empty && <p className="sx-error">Todavía no hay productos aprobados. Crea y aprueba un producto en «Productos» para armar su flujo.</p>}
     {flow && <>
       <div className="sx-toolbar">
-        <div className="sx-tabs"><button type="button" className="on">Flujo</button></div>
+        <div className="sx-tabs" aria-label="Producto">{data?.niches.map((n) => <button key={n.niche} type="button" className={n.niche === data.niche ? "on" : ""} onClick={() => pickNiche(n.niche)} title={n.product}>{n.product.replace(/^[^\p{L}\p{N}]+/u, "").slice(0, 28)}</button>)}</div>
         <div className="vf-actions">
           <button className="sx-ghost" type="button" onClick={() => setFindings(analyzeFlow(flow))}>🔍 Analizar</button>
           <a className="sx-ghost" href="/probar-ia">💬 Probar IA</a>
           <button className="sx-ghost" type="button" disabled={busy || !touched} onClick={() => void call(null, "Borrador guardado.", "PUT")}>Guardar borrador</button>
           <button className="sx-btn" type="button" disabled={busy || (!unsaved && data?.isPublished)}
-            onClick={() => { if (window.confirm("¿Publicar este flujo? Solo lo usarán los chats del producto elegido en «Aplica solo a».")) void call({ action: "publish", flow }, "Publicado. Tu vendedor ya usa este flujo."); }}>
+            onClick={() => { if (window.confirm("¿Publicar el flujo de este producto? Solo lo usarán sus chats; los demás productos no cambian.")) void call({ action: "publish", flow }, "Publicado. Tu vendedor ya usa este flujo."); }}>
             🚀 Publicar
           </button>
         </div>
-      </div>
-      <div className="vf-scope">
-        <label>Aplica solo a
-          <select value={data?.appliesTo ?? ""} disabled={busy} onChange={(e) => {
-            const v = e.target.value;
-            const name = data?.niches.find((n) => n.niche === v)?.product ?? "ningún producto";
-            if (window.confirm(v ? `¿Aplicar el flujo solo a «${name.slice(0, 50)}»? Los demás chats no cambian.` : "¿Quitar el flujo de todos los productos?")) void call({ action: "appliesTo", niche: v }, v ? "Listo: el flujo solo se aplica a ese producto." : "El flujo ya no se aplica a ningún producto.");
-          }}>
-            <option value="">Ningún producto (no se usa)</option>
-            {data?.niches.map((n) => <option key={n.niche} value={n.niche}>{n.product.slice(0, 60)}</option>)}
-          </select>
-        </label>
-        <small>{data?.appliesTo ? "El resto de tus productos sigue como estaba." : "Elige un producto para que el flujo se use en sus chats."}</small>
       </div>
       {findings && <div className="vf-find" role="status">
         <button type="button" className="vf-x" aria-label="Cerrar" onClick={() => setFindings(null)}>✕</button>
@@ -277,6 +277,24 @@ export default function VendedorFlujoView() {
           {stage.kind !== "entrada" && <button type="button" className="vf-del" onClick={() => removeStage(stage.id)}>Quitar esta etapa</button>}
         </aside>}
       </div>
+
+      <section className="sx-card vf-upsell">
+        <h2>Productos similares <small>ofrécelos durante o después de la compra</small></h2>
+        <p>Una sola oferta por conversación, como invitación y solo con los datos aprobados del producto. Si el cliente reclama o duda, no se ofrece.</p>
+        {(flow.upsells ?? []).map((u) => <div className="vf-offer" key={u.id}>
+          <select value={u.product} onChange={(e) => setUpsell(u.id, { product: e.target.value })}>
+            {!offerChoices.some((p) => p.title === u.product) && <option value={u.product}>{u.product.slice(0, 60)}</option>}
+            {offerChoices.map((p) => <option key={p.title} value={p.title}>{p.title.slice(0, 60)}</option>)}
+          </select>
+          <select value={u.when} onChange={(e) => setUpsell(u.id, { when: e.target.value as Upsell["when"] })}>
+            <option value="durante">Durante la compra</option><option value="despues">Después de la compra</option>
+          </select>
+          <button type="button" className="vf-x" aria-label="Quitar oferta" onClick={() => edit({ ...flow, upsells: (flow.upsells ?? []).filter((x) => x.id !== u.id) })}>✕</button>
+          <textarea rows={2} value={u.instruction} placeholder="Cómo ofrecerlo. Ej.: «ofrécelo como complemento ideal, sin presionar»" onChange={(e) => setUpsell(u.id, { instruction: e.target.value })} />
+        </div>)}
+        {offerChoices.length === 0 ? <p>No hay otros productos aprobados para ofrecer.</p>
+          : (flow.upsells ?? []).length < 6 && <button type="button" className="sx-ghost" onClick={() => edit({ ...flow, upsells: [...(flow.upsells ?? []), { id: newId("of"), product: offerChoices[0].title, when: "despues", instruction: "" }] })}>＋ Producto similar</button>}
+      </section>
 
       <section className="sx-card vf-history">
         <h2>Versiones publicadas <small>{data?.isPublished ? `activa: v${data.version}${data.publishedAt ? ` · ${when(data.publishedAt)}` : ""}` : "ninguna activa"}</small></h2>

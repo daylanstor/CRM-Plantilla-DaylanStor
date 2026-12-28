@@ -59,3 +59,8 @@
 .vf-scope label{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:650;color:#334155}
 .vf-scope select{max-width:340px}
 .vf-scope small{color:var(--sx-muted);font-size:12.5px}
+
+.vf-upsell{margin-top:18px}
+.vf-offer{display:grid;grid-template-columns:minmax(0,1fr) 200px auto;gap:8px;align-items:center;padding:10px;margin-bottom:8px;border-radius:12px;background:#f8fafc}
+.vf-offer textarea{grid-column:1/4;width:100%;box-sizing:border-box;border:1px solid var(--sx-line);border-radius:9px;padding:8px 10px;font:inherit;font-size:13px;resize:vertical}
+@media(max-width:700px){.vf-offer{grid-template-columns:1fr auto}.vf-offer textarea{grid-column:1/3}}
