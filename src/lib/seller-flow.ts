@@ -1,0 +1,55 @@
+import { db } from "@/lib/database";
+import { cleanFlow, DEFAULT_FLOW, flowPrompt, sameFlow, type Flow } from "@/lib/seller-flow-rules";
+
+// Flujo del vendedor IA: borrador editable, publicación y versiones. Sin publicar, el vendedor no cambia.
+type Row = { draft: unknown; published: unknown; version: number; draft_updated_at: string | null; published_at: string | null };
+const parse = (raw: unknown): Flow | null => { const r = cleanFlow(raw); return r.ok ? r.flow : null; };
+
+export async function flowState() {
+  const [row] = (await db()`SELECT draft, published, version, draft_updated_at, published_at FROM seller_flow WHERE id = 1`) as unknown as Row[];
+  const published = parse(row?.published);
+  const draft = parse(row?.draft) ?? published ?? DEFAULT_FLOW;
+  const versions = await db()`SELECT version, published_at AS "publishedAt", published_by AS "publishedBy" FROM seller_flow_versions ORDER BY version DESC LIMIT 15`;
+  return { draft, isPublished: Boolean(published), dirty: !sameFlow(draft, published), version: row?.version ?? 0,
+    publishedAt: row?.published_at ?? null, draftUpdatedAt: row?.draft_updated_at ?? null, versions };
+}
+
+export async function saveDraft(flow: Flow, by: string) {
+  await db()`UPDATE seller_flow SET draft = ${JSON.stringify(flow)}::text::jsonb, draft_updated_at = now(), updated_by = ${by} WHERE id = 1`;
+  cache = null;
+}
+
+export async function publishDraft(by: string) {
+  const [row] = (await db()`SELECT draft, version FROM seller_flow WHERE id = 1`) as unknown as Row[];
+  const flow = parse(row?.draft) ?? DEFAULT_FLOW;
+  const version = (row?.version ?? 0) + 1;
+  await db()`INSERT INTO seller_flow_versions (version, flow, published_by) VALUES (${version}, ${JSON.stringify(flow)}::text::jsonb, ${by})`;
+  await db()`UPDATE seller_flow SET published = ${JSON.stringify(flow)}::text::jsonb, draft = ${JSON.stringify(flow)}::text::jsonb, version = ${version}, published_at = now(), updated_by = ${by} WHERE id = 1`;
+  cache = null;
+  return version;
+}
+
+export async function unpublish() { await db()`UPDATE seller_flow SET published = NULL WHERE id = 1`; cache = null; }
+
+/** Carga una versión anterior en el borrador (no la publica hasta que se pulse Publicar). */
+export async function restoreVersion(version: number, by: string) {
+  const [row] = await db()`SELECT flow FROM seller_flow_versions WHERE version = ${version}`;
+  const flow = parse(row?.flow);
+  if (!flow) return false;
+  await saveDraft(flow, by);
+  return true;
+}
+
+let cache: { at: number; text: string } | null = null;
+/** Texto del flujo publicado para el prompt ("" si no hay flujo publicado). Se guarda 30 s en memoria. */
+export async function publishedFlowPrompt(): Promise<string> {
+  if (cache && Date.now() - cache.at < 30_000) return cache.text;
+  let text = "";
+  try {
+    const [row] = (await db()`SELECT published FROM seller_flow WHERE id = 1`) as unknown as Array<{ published: unknown }>;
+    const flow = parse(row?.published);
+    text = flow ? flowPrompt(flow) : "";
+  } catch { text = ""; }
+  cache = { at: Date.now(), text };
+  return text;
+}

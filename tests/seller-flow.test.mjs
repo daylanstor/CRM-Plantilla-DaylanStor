@@ -1,0 +1,44 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import ts from "typescript";
+
+const source = readFileSync(new URL("../src/lib/seller-flow-rules.ts", import.meta.url), "utf8");
+const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
+const mod = { exports: {} }; new Function("module", "exports", outputText)(mod, mod.exports);
+const r = mod.exports;
+
+test("flujo de ejemplo: es válido y empieza por el saludo", () => {
+  const out = r.cleanFlow(r.DEFAULT_FLOW);
+  assert.equal(out.ok, true);
+  assert.equal(r.orderedStages(out.flow)[0].kind, "entrada");
+  assert.equal(r.orderedStages(out.flow).length, out.flow.stages.length);
+});
+test("flujo: exige un solo saludo y condición en cada paso", () => {
+  const f = structuredClone(r.DEFAULT_FLOW);
+  f.stages[1].kind = "entrada";
+  assert.equal(r.cleanFlow(f).ok, false);
+  const g = structuredClone(r.DEFAULT_FLOW);
+  g.links[0].condition = "  ";
+  assert.equal(r.cleanFlow(g).ok, false);
+  assert.equal(r.cleanFlow({ stages: [], links: [] }).ok, false);
+});
+test("flujo: descarta pasos rotos y ids repetidos", () => {
+  const f = structuredClone(r.DEFAULT_FLOW);
+  f.links.push({ id: "x", from: "saludo", to: "no-existe", condition: "algo" });
+  assert.equal(r.cleanFlow(f).flow.links.length, r.DEFAULT_FLOW.links.length);
+  f.stages.push({ ...f.stages[1] });
+  assert.equal(r.cleanFlow(f).ok, false);
+});
+test("flujo: el texto del prompt lista etapas y condiciones, y las reglas mandan", () => {
+  const text = r.flowPrompt(r.DEFAULT_FLOW);
+  assert.match(text, /mandan las reglas/);
+  assert.match(text, /Pasa a «Recomendación de productos» cuando/);
+  assert.ok(text.length < 9000);
+});
+test("flujo: sameFlow detecta cambios", () => {
+  const f = structuredClone(r.DEFAULT_FLOW);
+  assert.equal(r.sameFlow(f, r.DEFAULT_FLOW), true);
+  f.stages[0].name = "Hola";
+  assert.equal(r.sameFlow(f, r.DEFAULT_FLOW), false);
+});

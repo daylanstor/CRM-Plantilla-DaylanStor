@@ -34,6 +34,7 @@ export const NAV_GROUPS: NavGroup[] = [
   ] },
   { title: "VENDEDOR IA", items: [
     { href: "/knowledge", icon: "✧", label: "Vendedor IA" },
+    { href: "/vendedor-flujo", icon: "🧭", label: "Flujo del vendedor" },
     { href: "/probar-ia", icon: "💬", label: "Probar IA" },
     { href: "/equipo-ia", icon: "🤖", label: "Equipo IA" },
   ] },
