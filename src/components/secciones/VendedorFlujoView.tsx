@@ -25,6 +25,7 @@ export default function VendedorFlujoView() {
   const [view, setView] = useState<View>({ x: 0, y: 0, z: 0.85 });
   const [findings, setFindings] = useState<Finding[] | null>(null);
   const [guide, setGuide] = useState(false);
+  const [live, setLive] = useState<string | null>(null);
   const past = useRef<Flow[]>([]);
   const future = useRef<Flow[]>([]);
   const lastEdit = useRef(0);
@@ -49,6 +50,13 @@ export default function VendedorFlujoView() {
     setSelected((s) => (f.stages.some((x) => x.id === s) ? s : f.stages[0]?.id ?? ""));
     if (!fitted.current) { fitted.current = true; requestAnimationFrame(() => fit(f)); }
   }, [data, fit]);
+
+  // La prueba del bot (panel flotante) avisa en qué etapa va la IA después de cada respuesta.
+  useEffect(() => {
+    const on = (e: Event) => setLive((e as CustomEvent<{ stage: string | null }>).detail?.stage ?? null);
+    window.addEventListener("sandbox-stage", on);
+    return () => window.removeEventListener("sandbox-stage", on);
+  }, []);
 
   const stage = flow?.stages.find((s) => s.id === selected) ?? null;
   const unsaved = touched || Boolean(data?.dirty);
@@ -203,15 +211,16 @@ export default function VendedorFlujoView() {
               <svg className="vf-svg" width="1" height="1" overflow="visible" aria-hidden="true">
                 <defs><marker id="vf-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#9ca3af" /></marker></defs>
                 {entry && <path d={`M${(entry.x ?? 0) + NODE_W / 2},${(entry.y ?? 0) - 36} L${(entry.x ?? 0) + NODE_W / 2},${entry.y ?? 0}`} stroke="#9ca3af" strokeWidth="2" fill="none" markerEnd="url(#vf-arrow)" />}
-                {edges.map((e) => <path key={e.l.id} d={e.d} stroke={e.l.from === selected || e.l.to === selected ? "#16a34a" : "#b6bcc6"} strokeWidth="2" fill="none" markerEnd="url(#vf-arrow)" />)}
+                {edges.map((e) => <path key={e.l.id} d={e.d} stroke={e.l.to === live ? "#2563eb" : e.l.from === selected || e.l.to === selected ? "#16a34a" : "#b6bcc6"} strokeWidth={e.l.to === live ? 3 : 2} fill="none" markerEnd="url(#vf-arrow)" />)}
               </svg>
               {entry && <div className="vf-start" style={{ left: (entry.x ?? 0) + NODE_W / 2 - 45, top: (entry.y ?? 0) - 70 }}>▶ Inicio</div>}
               {edges.map((e) => <button type="button" key={`c${e.l.id}`} className="vf-chip" style={{ left: e.mx, top: e.my }}
                 onPointerDown={(ev) => ev.stopPropagation()} onClick={() => setSelected(e.l.from)} title={e.l.condition}>
                 <b>Si</b> {e.l.condition || "sin condición"}
               </button>)}
-              {flow.stages.map((s) => <div key={s.id} className={`vf-node${s.id === selected ? " on" : ""}${s.anywhere ? " any" : ""}`} style={{ left: s.x ?? 0, top: s.y ?? 0, width: NODE_W, height: NODE_H }}
+              {flow.stages.map((s) => <div key={s.id} className={`vf-node${s.id === selected ? " on" : ""}${s.anywhere ? " any" : ""}${s.id === live ? " live" : ""}`} style={{ left: s.x ?? 0, top: s.y ?? 0, width: NODE_W, height: NODE_H }}
                 onPointerDown={(e) => onDown(e, s.id)}>
+                {s.id === live && <span className="vf-here">🤖 La IA va aquí</span>}
                 <header><span className="vf-ico" style={{ background: KIND_COLOR[s.kind] }}>{STAGE_KINDS[s.kind].icon}</span>
                   <div><b>{s.name}</b><small>{STAGE_KINDS[s.kind].label}{s.anywhere ? " · desde cualquier punto" : s.kind === "entrada" ? " · siempre primero" : ""}</small></div></header>
                 <p>{s.objective || "Sin objetivo todavía."}</p>

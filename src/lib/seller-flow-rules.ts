@@ -167,3 +167,20 @@ export const DEFAULT_FLOW: Flow = {
     { id: "l6", from: "entrega", to: "cierre", condition: "Ya están los datos de entrega y el pedido quedó registrado." },
   ],
 };
+
+/** Pregunta corta a la IA: en qué etapa del flujo está la conversación (solo para marcarla en el mapa durante la prueba). */
+export function stagePrompt(flow: Flow, transcript: string): string {
+  const list = orderedStages(flow).map((s) => {
+    const when = flow.links.filter((l) => l.to === s.id).map((l) => l.condition.replace(/\s+/g, " ")).filter(Boolean).join(" | ");
+    return `- id: ${s.id} · ${s.name} (${STAGE_KINDS[s.kind].label}${s.anywhere ? ", puede pasar en cualquier momento" : ""}). Objetivo: ${(s.objective || "—").replace(/\s+/g, " ").slice(0, 200)}${when ? ` Se llega aquí cuando: ${when.slice(0, 300)}` : ""}`;
+  }).join("\n");
+  return `Un vendedor por WhatsApp sigue un flujo de etapas. Según la conversación, di en qué etapa está AHORA (después de su última respuesta).\n\nETAPAS:\n${list}\n\nCONVERSACIÓN:\n${transcript.slice(-3500)}\n\nResponde solo JSON: {"stage":"<id exacto de la lista>"}`;
+}
+export function parseStage(raw: string, flow: Flow): string | null {
+  const m = /\{[\s\S]*\}/.exec(raw);
+  if (!m) return null;
+  try {
+    const id = String((JSON.parse(m[0]) as { stage?: unknown }).stage ?? "");
+    return flow.stages.some((s) => s.id === id) ? id : null;
+  } catch { return null; }
+}

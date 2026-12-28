@@ -1,5 +1,6 @@
 import { db } from "@/lib/database";
-import { cleanFlow, DEFAULT_FLOW, flowPrompt, sameFlow, type Flow } from "@/lib/seller-flow-rules";
+import { generateContent } from "@/lib/ai-provider";
+import { cleanFlow, DEFAULT_FLOW, flowPrompt, parseStage, sameFlow, stagePrompt, type Flow } from "@/lib/seller-flow-rules";
 
 // Flujo del vendedor IA: borrador editable, publicación y versiones. Sin publicar, el vendedor no cambia.
 type Row = { draft: unknown; published: unknown; version: number; draft_updated_at: string | null; published_at: string | null };
@@ -52,4 +53,18 @@ export async function publishedFlowPrompt(): Promise<string> {
   } catch { text = ""; }
   cache = { at: Date.now(), text };
   return text;
+}
+
+/** En qué etapa del borrador va la conversación de prueba (para marcarla en el mapa). Nunca falla: si no puede, devuelve null. */
+export async function detectStage(transcript: string): Promise<string | null> {
+  try {
+    const model = process.env.GOOGLE_AI_MODEL; if (!model) return null;
+    const [row] = (await db()`SELECT draft, published FROM seller_flow WHERE id = 1`) as unknown as Array<{ draft: unknown; published: unknown }>;
+    const flow = parse(row?.draft) ?? parse(row?.published) ?? DEFAULT_FLOW;
+    const r = await generateContent(model, [{ text: stagePrompt(flow, transcript) }], { temperature: 0, maxOutputTokens: 60, json: true }, 15000);
+    if (!r.ok) return null;
+    const parts = r.payload?.candidates?.[0]?.content?.parts;
+    const text = Array.isArray(parts) ? parts.map((p: { text?: string }) => p.text ?? "").join("") : "";
+    return parseStage(text, flow);
+  } catch { return null; }
 }

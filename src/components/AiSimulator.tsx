@@ -54,10 +54,11 @@ export function SimulatorChat({ onClose }: { onClose?: () => void }) {
     const withClient: State = { ...state, messages: [...state.messages, { role: "client", text, at: time() }] };
     setState(withClient); setDraft(""); setBusy(true); setError("");
     try {
-      const r = await sendJson("/api/simulator", { text, messages: before.messages.filter((m) => m.role !== "note"), memories: before.memories, orderDone: before.orderDone },
+      const r = await sendJson("/api/simulator", { text, messages: before.messages.filter((m) => m.role !== "note"), memories: before.memories, orderDone: before.orderDone, trackStage: window.location.pathname.startsWith("/vendedor-flujo") },
         { fallback: "No se pudo generar la respuesta." });
       if (!r.ok) throw new Error(r.error ?? "");
       const data = r.data;
+      if (data.stage) window.dispatchEvent(new CustomEvent("sandbox-stage", { detail: { stage: String(data.stage) } }));
       const replies: SimMessage[] = (data.messages ?? []).map((m: SimMessage) => ({ ...m, at: time() }));
       // En la prueba también suena la caja cuando la IA cierra la compra (voucher).
       if (data.orderDone && !before.orderDone) void new Audio("/sounds/compra.mp3").play().catch(() => {});
@@ -99,7 +100,7 @@ export function SimulatorChat({ onClose }: { onClose?: () => void }) {
     }
     setState({ ...state, messages: [...state.messages, ...add], province: { ...province, stage } });
   };
-  const reset = () => { if (!state.messages.length || window.confirm("¿Empezar una prueba nueva? Se borra este chat de práctica.")) { setState(empty); setError(""); } };
+  const reset = () => { if (!state.messages.length || window.confirm("¿Empezar una prueba nueva? Se borra este chat de práctica.")) { setState(empty); setError(""); window.dispatchEvent(new CustomEvent("sandbox-stage", { detail: { stage: null } })); } };
 
   return <>
     <div className="sim-phone">

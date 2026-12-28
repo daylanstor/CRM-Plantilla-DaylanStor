@@ -56,3 +56,11 @@ test("flujo: analizar avisa de etapas sueltas", () => {
   f.links = f.links.filter((l) => l.to !== "entrega");
   assert.ok(r.analyzeFlow(f).some((x) => /«Entrega y envío» no tiene ningún paso/.test(x.text)));
 });
+test("flujo: la pregunta de etapa lista los ids y se lee la respuesta", () => {
+  const text = r.stagePrompt(r.DEFAULT_FLOW, "Cliente: hola");
+  assert.match(text, /id: catalogo/);
+  assert.equal(r.parseStage('{"stage":"pedido"}', r.DEFAULT_FLOW), "pedido");
+  assert.equal(r.parseStage('```json\n{"stage":"entrega"}\n```', r.DEFAULT_FLOW), "entrega");
+  assert.equal(r.parseStage('{"stage":"inventada"}', r.DEFAULT_FLOW), null);
+  assert.equal(r.parseStage("nada", r.DEFAULT_FLOW), null);
+});

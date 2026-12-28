@@ -8,6 +8,7 @@ import { limaVoucher, mayContainOrderData, provinceVoucher } from "@/lib/lima-or
 import { nextShowcase } from "@/lib/showcase";
 import { promosAllowed } from "@/lib/followup-steps";
 import { splitLastQuestion } from "@/lib/ai-queue";
+import { detectStage } from "@/lib/seller-flow";
 
 // Chat de prueba (Probar IA): el dueño escribe como cliente y la IA responde con las mismas reglas,
 // productos y fotos que en WhatsApp. No envía nada por WhatsApp ni guarda mensajes, pedidos ni etiquetas.
@@ -32,6 +33,14 @@ export async function POST(request: Request) {
   const orderDone = body?.orderDone === true;
   const out: SimMessage[] = [];
   let tokens = 0;
+  // Solo si la prueba se abre desde «Flujo del vendedor»: marca en qué etapa va la IA. No cambia lo que responde.
+  const trackStage = body?.trackStage === true;
+  const stageOf = async () => {
+    if (!trackStage) return {};
+    const lines = [...history.map((m) => ({ role: m.role, text: m.text })), { role: "client", text }, ...out.filter((m) => m.role === "ai" && m.text).map((m) => ({ role: m.role, text: m.text }))];
+    const transcript = lines.slice(-14).map((m) => `${m.role === "client" ? "Cliente" : "Vendedor"}: ${m.text.slice(0, 300)}`).join("\n");
+    return { stage: await detectStage(transcript) };
+  };
 
   try {
     // 1) Pedido de Lima: mismo extractor que en WhatsApp, pero sin guardar el pedido.
@@ -45,13 +54,13 @@ export async function POST(request: Request) {
       if (extracted?.order) {
         out.push({ role: "ai", text: limaVoucher(extracted.order, extracted.raw?.hasLocation !== true) });
         out.push({ role: "note", text: `En WhatsApp aquí se registraría el pedido: ${extracted.order.items.map((i) => `${i.quantity} × ${i.name}`).join(", ")} · S/ ${extracted.order.totalPen} contra entrega · ${extracted.order.deliveryDay} · ${extracted.order.district}. Además se pone la etiqueta "Compró". En esta prueba no se guarda nada.` });
-        return NextResponse.json({ messages: out, memories, orderDone: true, tokens });
+        return NextResponse.json({ messages: out, memories, orderDone: true, tokens, ...(await stageOf()) });
       }
       if (extracted?.province && payment) {
         const p = extracted.province;
         out.push({ role: "ai", text: provinceVoucher(p, payment) });
         out.push({ role: "note", text: `En WhatsApp aquí se registraría el pedido de provincia: ${p.items.map((i) => `${i.quantity} × ${i.name}`).join(", ")} · total S/ ${p.totalPen} · adelanto S/ ${p.advancePen} · Shalom ${p.agency}, con la etiqueta "Adelanto pendiente". Abajo puedes simular el pago ficticio y los pasos del asesor.` });
-        return NextResponse.json({ messages: out, memories, orderDone: true, province: { order: p, payment, stage: "advance" }, tokens });
+        return NextResponse.json({ messages: out, memories, orderDone: true, province: { order: p, payment, stage: "advance" }, tokens, ...(await stageOf()) });
       }
     }
 
@@ -124,7 +133,7 @@ export async function POST(request: Request) {
       if (split) out.push({ role: "ai", text: split.question });
     }
     if (!out.length) out.push({ role: "note", text: "La IA no respondió a este mensaje (en WhatsApp tampoco enviaría nada)." });
-    return NextResponse.json({ messages: out, memories: nextMemories.slice(0, 8), orderDone, tokens });
+    return NextResponse.json({ messages: out, memories: nextMemories.slice(0, 8), orderDone, tokens, ...(await stageOf()) });
   } catch (error) {
     console.error("[simulator]", error instanceof Error ? error.message.slice(0, 200) : "error");
     return NextResponse.json({ error: error instanceof Error ? error.message.slice(0, 200) : "No se pudo generar la respuesta." }, { status: 500 });
