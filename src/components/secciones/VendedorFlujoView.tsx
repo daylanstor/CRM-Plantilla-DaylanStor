@@ -3,11 +3,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AppSidebar from "@/components/AppSidebar";
 import { Help, Hero, Kpi, useJson } from "@/components/secciones/kit";
 import { sendJson } from "@/lib/api-client";
-import { analyzeFlow, autoLayout, BLOCK_TEMPLATES, stageFromTemplate, type BlockTemplate, NODE_H, NODE_W, STAGE_KINDS, type Finding, type Flow, type Link, type Stage, type StageKind, type Upsell } from "@/lib/seller-flow-rules";
+import { analyzeFlow, autoLayout, BLOCK_TEMPLATES, MEDIA_LABELS, stageFromTemplate, type BlockTemplate, NODE_H, NODE_W, STAGE_KINDS, type Finding, type Flow, type Link, type Stage, type StageKind, type Upsell } from "@/lib/seller-flow-rules";
 
 // Flujo del vendedor: lienzo de nodos (arrastrar, zoom, deshacer), editor de cada etapa, borrador y publicación.
 type Version = { version: number; publishedAt: string; publishedBy: string | null };
-type State = { empty?: boolean; niche: string; niches: Array<{ niche: string; product: string }>; products: Array<{ title: string; niche: string | null }>; draft: Flow; isPublished: boolean; dirty: boolean; version: number; publishedAt: string | null; versions: Version[] };
+type State = { empty?: boolean; niche: string; niches: Array<{ niche: string; product: string; assets?: Array<{ key: string; kind: "image" | "video"; url: string }> }>; products: Array<{ title: string; niche: string | null }>; draft: Flow; isPublished: boolean; dirty: boolean; version: number; publishedAt: string | null; versions: Version[] };
 type View = { x: number; y: number; z: number };
 
 const newId = (prefix: string) => `${prefix}${Math.random().toString(36).slice(2, 7)}`;
@@ -262,6 +262,17 @@ export default function VendedorFlujoView() {
           <label>Instrucciones adicionales<textarea rows={3} value={stage.extra} onChange={(e) => patch(stage.id, { extra: e.target.value })} /></label>
           <label>Ejemplo de respuesta<textarea rows={3} value={stage.example} onChange={(e) => patch(stage.id, { example: e.target.value })} placeholder="Un mensaje real, con el tono y el largo que usarías tú." /></label>
 
+          <div className="vf-block"><h4>Fotos y videos</h4>
+            <p className="vf-hint">Lo que la IA envía en esta etapa. Solo archivos aprobados de la ficha del producto.</p>
+            {(data?.niches.find((n) => n.niche === data.niche)?.assets ?? []).length ? <div className="vf-media">
+              {(data?.niches.find((n) => n.niche === data.niche)?.assets ?? []).map((a) => {
+                const on = (stage.media ?? []).includes(a.key);
+                return <label key={a.key} className={on ? "on" : ""}>
+                  <input type="checkbox" checked={on} onChange={(e) => patch(stage.id, { media: e.target.checked ? [...(stage.media ?? []), a.key].slice(0, 6) : (stage.media ?? []).filter((k) => k !== a.key) })} />
+                  {a.kind === "video" ? <video src={a.url} muted preload="metadata" /> : /* eslint-disable-next-line @next/next/no-img-element */ <img src={a.url} alt="" loading="lazy" />}
+                  <span>{MEDIA_LABELS(a.key)}</span></label>;
+              })}</div> : <p className="vf-hint">Este producto no tiene fotos ni videos aprobados en su ficha.</p>}
+          </div>
           <div className="vf-block"><h4>Datos que recoge</h4>
             {stage.data.map((d, i) => <div className="vf-data" key={i}>
               <input value={d.label} maxLength={40} onChange={(e) => patch(stage.id, { data: stage.data.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)) })} />

@@ -1,7 +1,7 @@
 import { db } from "@/lib/database";
 import { generateContent } from "@/lib/ai-provider";
 import { nicheKey } from "@/lib/niches";
-import { afterSaleOffers, cleanFlow, DEFAULT_FLOW, flowPrompt, parseStage, sameFlow, stagePrompt, type Flow } from "@/lib/seller-flow-rules";
+import { afterSaleOffers, cleanFlow, DEFAULT_FLOW, flowPrompt, hasFlowMedia, resolveMedia, parseStage, sameFlow, stagePrompt, type Flow } from "@/lib/seller-flow-rules";
 
 // Flujo del vendedor IA, uno por producto (rubro): borrador editable, publicación y versiones.
 // Sin publicar, el vendedor de ese producto no cambia. Un rubro sin flujo publicado queda exactamente como estaba.
@@ -10,9 +10,13 @@ const parse = (raw: unknown): Flow | null => { const r = cleanFlow(raw); return 
 
 /** Productos aprobados: sus rubros (uno por rubro, con un producto de ejemplo) y la lista completa para ofrecer productos similares. */
 export async function catalogChoices() {
-  const rows = await db()`SELECT title, niche FROM knowledge_entries WHERE category = 'PRODUCTO' AND status = 'APPROVED' ORDER BY title`;
-  const niches: Array<{ niche: string; product: string }> = [];
-  for (const r of rows) if (r.niche && !niches.some((n) => nicheKey(n.niche) === nicheKey(String(r.niche)))) niches.push({ niche: String(r.niche), product: String(r.title) });
+  const rows = await db()`SELECT title, niche, media_url AS "mediaUrl", video_url AS "videoUrl", colors_url AS "colorsUrl", followup_images AS "followupImages" FROM knowledge_entries WHERE category = 'PRODUCTO' AND status = 'APPROVED' ORDER BY title`;
+  const niches: Array<{ niche: string; product: string; assets: Array<{ key: string; kind: "image" | "video"; url: string }> }> = [];
+  for (const r of rows) if (r.niche && !niches.some((n) => nicheKey(n.niche) === nicheKey(String(r.niche)))) {
+    const keys = ["foto", "video", "colores", ...((r.followupImages as string[] | null) ?? []).map((_, i) => `extra${i + 1}`)];
+    const assets = keys.flatMap((key) => resolveMedia([key], r).map((a) => ({ key, ...a })));
+    niches.push({ niche: String(r.niche), product: String(r.title), assets });
+  }
   return { niches, products: rows.map((r) => ({ title: String(r.title), niche: r.niche ? String(r.niche) : null })) };
 }
 
@@ -91,4 +95,25 @@ export async function detectStage(transcript: string, niche: string): Promise<st
     const text = Array.isArray(parts) ? parts.map((p: { text?: string }) => p.text ?? "").join("") : "";
     return parseStage(text, flow);
   } catch { return null; }
+}
+
+/**
+ * Multimedia por etapa. Solo actúa si el flujo PUBLICADO del rubro tiene bloques con foto/video: detecta en qué etapa va la
+ * conversación y devuelve los archivos de esa etapa que aún no se enviaron. Sin multimedia en el flujo devuelve null y todo sigue igual.
+ */
+export async function flowMedia(niche: string | null | undefined, transcript: string, product: Parameters<typeof resolveMedia>[1], sentUrls: string[]): Promise<{ item: { kind: "image" | "video"; url: string } | null } | null> {
+  try {
+    const key = nicheKey(niche); const model = process.env.GOOGLE_AI_MODEL;
+    if (!key || !model) return null;
+    const rows = (await db()`SELECT niche, published FROM seller_flows WHERE published IS NOT NULL`) as unknown as Array<{ niche: string; published: unknown }>;
+    const flow = parse(rows.find((r) => nicheKey(r.niche) === key)?.published);
+    if (!flow || !hasFlowMedia(flow)) return null;
+    const r = await generateContent(model, [{ text: stagePrompt(flow, transcript) }], { temperature: 0, maxOutputTokens: 60, json: true }, 15000);
+    if (!r.ok) return { item: null };
+    const parts = r.payload?.candidates?.[0]?.content?.parts;
+    const id = parseStage(Array.isArray(parts) ? parts.map((p: { text?: string }) => p.text ?? "").join("") : "", flow);
+    const stage = flow.stages.find((s) => s.id === id);
+    const sent = new Set(sentUrls);
+    return { item: resolveMedia(stage?.media, product).find((m) => !sent.has(m.url)) ?? null };
+  } catch { return { item: null }; }
 }

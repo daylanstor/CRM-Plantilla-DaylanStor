@@ -12,7 +12,7 @@ export const STAGE_KINDS: Record<StageKind, { label: string; icon: string }> = {
 export type StageData = { label: string; required: boolean };
 export type Stage = {
   id: string; name: string; kind: StageKind; objective: string; steps: string; extra: string; example: string;
-  anywhere: boolean; data: StageData[]; x?: number; y?: number;
+  anywhere: boolean; data: StageData[]; media?: string[]; x?: number; y?: number;
 };
 export type Link = { id: string; from: string; to: string; condition: string };
 export type Upsell = { id: string; product: string; when: "durante" | "despues"; instruction: string };
@@ -24,6 +24,20 @@ const text = (v: unknown, max: number) => typeof v === "string" ? v.replace(/\r/
 const coord = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= 5000 ? Math.round(v) : null);
 const slug = (v: unknown) => text(v, 40).toLowerCase().replace(/[^a-z0-9_-]/g, "");
 
+/** Multimedia de una etapa: claves de lo aprobado en la ficha del producto (foto principal, video, imagen de colores, fotos extra). */
+export const MEDIA_KEY = /^(foto|video|colores|extra\d{1,2})$/;
+export const cleanMedia = (raw: unknown): string[] => [...new Set((Array.isArray(raw) ? raw : []).map((k) => String(k)).filter((k) => MEDIA_KEY.test(k)))].slice(0, 6);
+/** Convierte las claves de una etapa en archivos reales de la ficha (los que no existen se omiten). */
+export function resolveMedia(keys: string[] | undefined, product: { mediaUrl?: string | null; videoUrl?: string | null; colorsUrl?: string | null; followupImages?: string[] | null }): Array<{ kind: "image" | "video"; url: string }> {
+  const out: Array<{ kind: "image" | "video"; url: string }> = [];
+  for (const k of keys ?? []) {
+    const extra = /^extra(\d+)$/.exec(k);
+    const url = k === "foto" ? product.mediaUrl : k === "video" ? product.videoUrl : k === "colores" ? product.colorsUrl : extra ? product.followupImages?.[Number(extra[1]) - 1] : null;
+    if (url) out.push({ kind: k === "video" ? "video" : "image", url: String(url) });
+  }
+  return out;
+}
+export const MEDIA_LABELS = (k: string) => k === "foto" ? "Foto principal" : k === "video" ? "Video" : k === "colores" ? "Imagen de colores" : `Foto extra ${k.replace("extra", "")}`;
 export function cleanFlow(raw: unknown): { ok: true; flow: Flow } | { ok: false; error: string } {
   const r = (raw ?? {}) as { stages?: unknown; links?: unknown };
   if (!Array.isArray(r.stages) || !r.stages.length) return { ok: false, error: "El flujo necesita al menos una etapa." };
@@ -39,6 +53,7 @@ export function cleanFlow(raw: unknown): { ok: true; flow: Flow } | { ok: false;
       .map((d) => ({ label: text(d?.label, FLOW_LIMITS.dataLabel), required: d?.required !== false })).filter((d) => d.label);
     stages.push({ id, name, kind, objective: text(s?.objective, FLOW_LIMITS.objective), steps: text(s?.steps, FLOW_LIMITS.steps),
       extra: text(s?.extra, FLOW_LIMITS.extra), example: text(s?.example, FLOW_LIMITS.example), anywhere: s?.anywhere === true, data,
+      ...(cleanMedia(s?.media).length ? { media: cleanMedia(s?.media) } : {}),
       ...(coord(s?.x) !== null && coord(s?.y) !== null ? { x: coord(s?.x)!, y: coord(s?.y)! } : {}) });
   }
   if (stages.filter((s) => s.kind === "entrada").length !== 1) return { ok: false, error: "Debe haber exactamente una etapa de Saludo (la entrada)." };
@@ -141,6 +156,7 @@ export function flowPrompt(flow: Flow, facts: Record<string, string> = {}): stri
     if (s.steps) lines.push(`   Pasos: ${s.steps.replace(/\n+/g, " ")}`);
     if (s.extra) lines.push(`   Además: ${s.extra.replace(/\n+/g, " ")}`);
     if (s.data.length) lines.push(`   Datos: ${s.data.map((d) => `${d.label}${d.required ? " (obligatorio)" : ""}`).join(", ")}`);
+    if (s.media?.length) lines.push(`   Multimedia: en esta etapa el sistema envía solo (${s.media.map(MEDIA_LABELS).join(", ").toLowerCase()}). Acompáñalo con tu texto; no pegues enlaces ni digas que no puedes enviarlo.`);
     if (s.example) lines.push(`   Ejemplo de respuesta: ${s.example.replace(/\n+/g, " ")}`);
     for (const l of out) {
       const target = flow.stages.find((x) => x.id === l.to)?.name;
@@ -201,6 +217,7 @@ const blk = (id: string, label: string, hint: string, kind: StageKind, p: Partia
 export const BLOCK_TEMPLATES: BlockTemplate[] = [
   blk("asesoria", "Asesoría", "Preguntas para entender qué necesita", "asesoria", { objective: "Entender qué necesita el cliente con 1 o 2 preguntas clave antes de recomendar.", steps: "1. Pregunta qué busca o qué le molesta.\n2. Con su respuesta, recomienda lo que mejor encaja." }),
   blk("catalogo", "Presentar el producto", "Beneficios y precio de la ficha", "catalogo", { anywhere: true, name: "Presentación del producto", objective: "Mostrar el beneficio primero y el precio con claridad, usando solo la ficha aprobada.", steps: "1. Da 1 o 2 detalles útiles de la ficha.\n2. Ofrece la foto o el video aprobados si los pide." }),
+  blk("multimedia", "Foto o video", "Envía foto o video aprobados", "catalogo", { anywhere: true, name: "Foto y video del producto", objective: "Mostrar al cliente la foto o el video aprobados del producto mientras le explicas, sin inventar nada que no se vea en ellos.", steps: "1. Explica en una frase lo que va a ver.\n2. El sistema envía lo elegido abajo (elige qué archivos).", media: ["foto"] }),
   blk("variantes", "Colores o variantes", "Color, talla o presentación", "pedido", { name: "Color y cantidad", objective: "Confirmar qué variante y cuántas unidades quiere el cliente.", steps: "1. Pregunta la variante (color, talla o presentación) y la cantidad, uno o dos datos por mensaje.", data: [{ label: "Variante", required: true }, { label: "Cantidad", required: true }] }),
   blk("lima", "Entrega en Lima", "Distrito, dirección y día", "entrega", { name: "Entrega en Lima y Callao", objective: "Recoger los datos de entrega de Lima según tus reglas de envío.", steps: "1. Explica la entrega de Lima como dice tu ficha de envíos.\n2. Pide solo los datos que falten, uno o dos por mensaje.", data: [{ label: "Distrito", required: true }, { label: "Dirección con referencia", required: true }, { label: "Día de entrega", required: true }] }),
   blk("provincia", "Envío a provincia", "Agencia, DNI y ciudad", "entrega", { name: "Envío a provincia", objective: "Explicar el envío a provincia y recoger los datos del destinatario.", steps: "1. Explica el envío a provincia como dice tu ficha de envíos.\n2. Pide solo los datos que falten, uno o dos por mensaje.", data: [{ label: "Nombre y apellido de quien recibe", required: true }, { label: "DNI", required: true }, { label: "Ciudad o agencia de destino", required: true }] }),
@@ -216,3 +233,6 @@ export const BLOCK_TEMPLATES: BlockTemplate[] = [
 export function stageFromTemplate(t: BlockTemplate, id: string, x: number, y: number): Stage {
   return { ...structuredClone(t.stage), id, x, y };
 }
+
+/** ¿Algún bloque del flujo envía multimedia? Solo entonces el flujo controla qué foto o video se envía. */
+export const hasFlowMedia = (flow: Flow) => flow.stages.some((s) => (s.media?.length ?? 0) > 0);

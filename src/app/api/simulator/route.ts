@@ -6,6 +6,7 @@ import { asksToResend } from "@/lib/product-intent";
 import { extractLimaOrder, loadProvincePayment } from "@/lib/lima-order";
 import { limaVoucher, mayContainOrderData, provinceVoucher } from "@/lib/lima-order-rules";
 import { nextShowcase } from "@/lib/showcase";
+import { flowMedia } from "@/lib/seller-flow";
 import { promosAllowed } from "@/lib/followup-steps";
 import { splitLastQuestion } from "@/lib/ai-queue";
 import { detectStage } from "@/lib/seller-flow";
@@ -124,10 +125,15 @@ export async function POST(request: Request) {
       // Presentación visual: igual que en WhatsApp, la explicación va con una foto o el video en los primeros mensajes.
       const title = reply.interestProduct || nextMemories.find((m) => m.kind === "PRODUCT_INTEREST")?.subject || "";
       if (candidate && title && process.env.AI_SHOWCASE_ENABLED !== "false") {
-        const rows = await db()`SELECT media_url AS "mediaUrl", video_url AS "videoUrl", colors_url AS "colorsUrl", followup_images AS "followupImages"
+        const rows = await db()`SELECT media_url AS "mediaUrl", video_url AS "videoUrl", colors_url AS "colorsUrl", followup_images AS "followupImages", niche
           FROM knowledge_entries WHERE status='APPROVED' AND category='PRODUCTO' AND title=${title} LIMIT 1`;
-        const item = nextShowcase({ product: rows[0] ? { mediaUrl: rows[0].mediaUrl, videoUrl: rows[0].videoUrl, colorsUrl: rows[0].colorsUrl, followupImages: rows[0].followupImages } : null,
-          sentUrls: history.filter((m) => m.role === "ai" && m.mediaUrl).map((m) => String(m.mediaUrl)), customerText: text,
+        const sentUrls = history.filter((m) => m.role === "ai" && m.mediaUrl).map((m) => String(m.mediaUrl));
+        // Si el flujo publicado de este producto tiene bloques con foto/video, ellos deciden qué se envía; si no, la presentación de siempre.
+        const planned = rows[0] ? await flowMedia(rows[0].niche ? String(rows[0].niche) : null,
+          [...history.slice(-8).map((m) => `${m.role === "client" ? "Cliente" : "Vendedor"}: ${m.text.slice(0, 300)}`), `Cliente: ${text.slice(0, 300)}`, `Vendedor: ${candidate.slice(0, 300)}`].join("\n"),
+          { mediaUrl: rows[0].mediaUrl, videoUrl: rows[0].videoUrl, colorsUrl: rows[0].colorsUrl, followupImages: rows[0].followupImages }, sentUrls) : null;
+        const item = planned ? planned.item : nextShowcase({ product: rows[0] ? { mediaUrl: rows[0].mediaUrl, videoUrl: rows[0].videoUrl, colorsUrl: rows[0].colorsUrl, followupImages: rows[0].followupImages } : null,
+          sentUrls, customerText: text,
           aiMessagesSoFar: history.filter((m) => m.role === "ai").length, purchaseStage: memories.some((m) => m.kind === "PURCHASE_INTENT") || reply.purchaseIntent });
         if (item) out.push({ role: "ai", kind: item.kind, mediaUrl: item.url, text: "" });
       }

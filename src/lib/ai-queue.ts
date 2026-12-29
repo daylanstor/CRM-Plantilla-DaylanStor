@@ -12,6 +12,7 @@ import { isFreshCommercialIntent, isIndependentQuestion } from "@/lib/agent-cont
 import { attachLocationToLimaOrder, registerProvincePaymentProof, tryRegisterLimaOrder } from "@/lib/lima-order";
 import { notifyPaymentProof } from "@/lib/telegram";
 import { nextShowcase } from "@/lib/showcase";
+import { flowMedia } from "@/lib/seller-flow";
 import { notify } from "@/lib/push";
 import { promosAllowed } from "@/lib/followup-steps";
 
@@ -449,10 +450,18 @@ async function sendShowcase(job: ClaimedJob, phone: string, reply: { interestPro
   ]);
   const title = reply.interestProduct || String(memories.find((m) => m.kind === "PRODUCT_INTEREST")?.subject ?? "");
   if (!title) return;
-  const rows = await db()`SELECT media_url AS "mediaUrl", video_url AS "videoUrl", colors_url AS "colorsUrl", followup_images AS "followupImages"
+  const rows = await db()`SELECT media_url AS "mediaUrl", video_url AS "videoUrl", colors_url AS "colorsUrl", followup_images AS "followupImages", niche
     FROM knowledge_entries WHERE status='APPROVED' AND category='PRODUCTO' AND title=${title} LIMIT 1`;
-  const item = nextShowcase({ product: rows[0] ? { mediaUrl: rows[0].mediaUrl, videoUrl: rows[0].videoUrl, colorsUrl: rows[0].colorsUrl, followupImages: rows[0].followupImages } : null,
-    sentUrls: sentMedia.map((m) => String(m.mediaUrl)), customerText: batch, aiMessagesSoFar: priorAiCount,
+  const sentUrls = sentMedia.map((m) => String(m.mediaUrl));
+  // Si el flujo publicado de este producto tiene bloques con foto/video, ellos deciden qué se envía; si no, la presentación de siempre.
+  let planned: Awaited<ReturnType<typeof flowMedia>> = null;
+  if (rows[0]) {
+    const recent = await db()`SELECT direction, body FROM messages WHERE conversation_id=${job.conversationId} AND content_type='text' AND body IS NOT NULL ORDER BY created_at DESC LIMIT 10`;
+    const transcript = recent.reverse().map((m) => `${m.direction === "INBOUND" ? "Cliente" : "Vendedor"}: ${String(m.body).slice(0, 300)}`).join("\n");
+    planned = await flowMedia(rows[0].niche ? String(rows[0].niche) : null, transcript, { mediaUrl: rows[0].mediaUrl, videoUrl: rows[0].videoUrl, colorsUrl: rows[0].colorsUrl, followupImages: rows[0].followupImages }, sentUrls);
+  }
+  const item = planned ? planned.item : nextShowcase({ product: rows[0] ? { mediaUrl: rows[0].mediaUrl, videoUrl: rows[0].videoUrl, colorsUrl: rows[0].colorsUrl, followupImages: rows[0].followupImages } : null,
+    sentUrls, customerText: batch, aiMessagesSoFar: priorAiCount,
     purchaseStage: reply.purchaseIntent || memories.some((m) => m.kind === "PURCHASE_INTENT") });
   if (!item || !await stillCurrent(job)) return;
   const appUrl = (process.env.APP_BASE_URL ?? "").replace(/\/$/, "");

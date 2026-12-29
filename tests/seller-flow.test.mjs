@@ -88,3 +88,16 @@ test("flujo: los bloques de la biblioteca son válidos y no traen datos del nego
   assert.equal(r.cleanFlow(f).ok, true);
   assert.ok(r.BLOCK_TEMPLATES.every((t) => !/S\/\s?\d/.test(JSON.stringify(t.stage))));
 });
+test("flujo: multimedia por etapa se limpia, se resuelve y entra al prompt", () => {
+  const f = structuredClone(r.DEFAULT_FLOW);
+  f.stages[1].media = ["foto", "video", "foto", "hack", "extra2"];
+  const c = r.cleanFlow(f);
+  assert.equal(c.ok, true);
+  assert.deepEqual(c.flow.stages[1].media, ["foto", "video", "extra2"]);
+  assert.equal(r.hasFlowMedia(c.flow), true);
+  assert.equal(r.hasFlowMedia(r.DEFAULT_FLOW), false);
+  const items = r.resolveMedia(c.flow.stages[1].media, { mediaUrl: "/a.jpg", videoUrl: "/v.mp4", followupImages: ["/x.jpg", "/y.jpg"] });
+  assert.deepEqual(items, [{ kind: "image", url: "/a.jpg" }, { kind: "video", url: "/v.mp4" }, { kind: "image", url: "/y.jpg" }]);
+  assert.deepEqual(r.resolveMedia(["video"], {}), []);
+  assert.match(r.flowPrompt(c.flow), /Multimedia: en esta etapa el sistema envía solo/);
+});
